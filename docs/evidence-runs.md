@@ -59,28 +59,25 @@ review**, not stay in Review Desk.
 Withdrawn the same day: the earlier question of where evidence sits in the seven layers. It
 was asked of the old trail, and the five tabs have no layers to number.
 
-## Decision needed — Patrick
+## Where a posted screenshot lives
 
-> **Where does a screenshot live once it is in a GitHub review: a branch in the PR's own
-> repository (A), the artifact page shared with the organisation (B), or attached by hand (C)?**
+**On the repository's `pr-assets` branch, as every Deverge PR image already does.** GitHub has
+no API for the drag-and-drop upload, so the PR descriptions Claude has written with images commit
+them to a long-lived `pr-assets` branch and link them raw: `devergehq/email-client` and
+`devergehq/fini` under `pr-assets/pr-<n>/`, `Trilogy-Care/tc-portal` under
+`pr-assets/<ticket>/`. A review uses the same branch and the folder the repository already uses,
+naming each file by its evidence id:
 
-GitHub has no public API for uploading an image to a comment, and the evidence page is private,
-so the author of a PR cannot open it. The image has to be hosted somewhere the PR's readers can
-see, and nowhere wider.
+```text
+pr-assets/pr-514/E-12-empty-definition-export.png
+https://raw.githubusercontent.com/<owner>/<repo>/pr-assets/pr-514/E-12-empty-definition-export.png
+```
 
-| | A · An evidence branch in the PR's repo · recommended | B · The page, shared with the org | C · Attached by hand |
-|---|---|---|---|
-| How | At sign-off, commit the attached shots to `review-evidence/<pr>` and link each as `…/blob/review-evidence/<pr>/E-12.png?raw=true` | link `artifact_url#E-12`; nothing inline | the reviewer drags each image into GitHub's box after posting |
-| Who can see it | exactly those who can see the repo | the org on claude.ai, which the author may not be in | those who can see the PR |
-| Inline in the thread | yes | no, a link | yes |
-| Cost | one branch per PR, deleted after merge; a push at sign-off | none | a manual step per image, every review |
-| Risk | a shot carrying personal data lands in git history | the page's every item is exposed together | forgotten |
-
-**Why A.** It is the only option that is inline, automatic and no wider than the repository. The
-push happens at sign-off, under the reviewer's name, like the post itself. Two things are
-unproven and are acceptance criteria rather than assumptions: that GitHub renders a
-private-repo `?raw=true` image inline in a review comment for a reader with access, and that a
-branch push is allowed on the client repositories where reviews are posted.
+The commit happens at sign-off, under the reviewer's name, like the post itself; nothing is
+pushed before. Only the images the posted findings cite are committed, never the run's whole
+`shots/`. The image is visible to exactly those who can see the repository, and those images
+have rendered inline in those PRs for the people reading them. Settled by existing practice,
+16 December 2026, rather than by a new decision.
 
 ## How a run reaches the store
 
@@ -225,8 +222,8 @@ and the rows the re-run plan would repeat, so the banner can name them.
 12. A finding citing a screenshot shows it under the code; one citing only a DB or log item
     shows that record instead, and no image.
 13. Signing off a draft with one cited screenshot attaches exactly that image to the posted
-    review; until sign-off nothing is pushed or uploaded. **Probe first:** the
-    image renders inline for a reader of the private repository.
+    review; until sign-off nothing is pushed or uploaded. The image is committed to
+    `pr-assets/<folder>/E-12-….png` and the review links it raw.
 14. A screenshot whose evidence item fails the secret check is not attached, and the draft's
     check names it.
 15. `GET …/files/../../etc/passwd` and any path resolving outside `dir` answer 404.
@@ -241,7 +238,7 @@ and the rows the re-run plan would repeat, so the banner can name them.
 | 3 | Overview: the band, the added question, the stale banner (S20, S23) | review-desk | 2 |
 | 4 | Understanding: *Proof* column, *Workflows, as driven*, *Spec against ticket*, *Not verified* lines (S21) | review-desk | 2 |
 | 5 | Findings: the screenshot or record under the code, the list's picture mark, *Open E-n* (S22, S22b) | review-desk | 2 |
-| 7 | Draft: screenshots in the GitHub preview, the secrets check, and attaching at sign-off (S25), once the hosting decision is made | review-desk | 5 |
+| 7 | Draft: screenshots in the GitHub preview, the secrets check, and committing them to `pr-assets` at sign-off (S25) | review-desk | 5 |
 | 6 | The review worker calls `evidence put` after each run, and `finding add --evidence` for cited items | locus (`workers/review.md`) | 1 |
 
 +++ Agent notes: where each piece lands
