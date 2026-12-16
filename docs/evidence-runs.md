@@ -1,7 +1,12 @@
-**Title for filing:** Review Desk reads evidence runs: the requirements, the matrix and the proof beside the code review
+**Title for filing:** Review Desk reads evidence runs: the proof inside Overview, Understanding and Findings
 
 **Status: proposed, 16 December 2026. Nothing here is built.** Written for filing as one
 parent issue and six children (the breakdown is at the end). It is a plan, not a record.
+
+**Revised later on 16 December 2026** for Review Desk's five tabs (Overview, Understanding,
+Findings, Draft, Replies). The first version placed evidence in the old seven-layer trail and
+asked a layer question that no longer applies. The screens are drawn in `review-desk.pen` as
+**S20–S24**, beside the S-series they extend.
 
 ## Summary
 
@@ -13,44 +18,52 @@ requirement ↔ evidence ↔ status, findings and a verdict. A private page is r
 review worker runs one at `workers/review.md` step 8 whenever the change can be exercised.
 
 Review Desk today shows what a review *read*. It cannot show what the change *did* when it was
-run, and it cannot say which requirements the change meets. This plan has Review Desk
-**ingest the evidence document**, store every run of it, and draw it in four places:
+run, and it cannot say which requirements the change meets. **The run's own page stays the full
+record**: every screenshot, every recording, every run. Review Desk stores each run's document,
+links to the page, and draws what a review needs from it **inside the tabs that already ask each
+question**, with no tab of its own:
 
-- **Overview:** the verdict in one line.
-- **Understanding:** the requirement trace, feeding the bands that already exist.
-- **A new Evidence tab:** the matrix, with its change from run to run, and the evidence itself.
-- **Findings:** each finding links to the evidence that proves it, as `E-14`.
+| Tab | What it gains | Frame |
+|---|---|---|
+| **Overview** | A band under the bottom line: the run's headline, four numbers, the E-ids this review cites, *Open the evidence page*. One more question in *What you'd be asked*: "Does it work when you run it?" | S20 |
+| **Understanding** | A *Proof* column on *Ticket against what was built*; a new band, *Spec against ticket*, for what the ticket dropped or added; rows not run join *Not verified* | S21 |
+| **Findings** | *How it was checked* names the run, and the proof sits under the code: the file, screenshot or recording | S22 |
+| **Overview, after a push** | The band goes stale and names the rows a re-run would repeat | S23 |
+| **Draft, Replies** | Nothing new. A posted finding already says *Ran* | S24 |
 
 ```mermaid
 flowchart LR
   W["review worker, step 8"] -->|drives the change| R["evidence-run"]
   R --> J["site/evidence.json<br/>evidence-run/v1"]
-  R --> P["private artifact page"]
+  R --> P["private artifact page<br/>the full record"]
   J -->|review-desk evidence put| S[("store: evidence_runs")]
-  S --> O["Overview: verdict line"]
-  S --> U["Understanding: criteria, trace, not verified"]
-  S --> E["Evidence tab: matrix, runs, items"]
-  S --> F["Findings: E-14 chips"]
+  S --> O["Overview: band, stale banner"]
+  S --> U["Understanding: proof column,<br/>spec against ticket, not verified"]
+  S --> F["Findings: proof under the code"]
+  O -.->|Open the evidence page| P
+  F -.->|Open E-12| P
 ```
 
 ## Decision needed — Patrick
 
-> **Where does evidence sit in the seven layers: on layer 1 as facts (A), as an eighth layer
-> renumbered into place (B), or as an eighth layer appended (C)?**
+> **Does evidence live only in the tabs that already ask each question (A), or does it also get
+> its own Evidence tab (B)?**
 
-| | A · Layer 1's facts, plus its own record · recommended | B · Eight layers, renumbered | C · Eight layers, appended |
-|---|---|---|---|
-| What changes | `layer set --layer 1` gains facts such as `Evidence=7 of 9 rows met`; the document gets its own table and tab | `evidence` becomes layer 5; code review moves to 6, draft to 7, harvest to 8 | `evidence` is layer 8, drawn between 4 and 5 |
-| Contract | additive only | `ReviewLayer.number` max 7 → 8; every `--layer 5/6/7` in every worker changes meaning | max 7 → 8; display order no longer equals number |
-| Workers in flight | unaffected | **a worker on the old brief writes the wrong layer, silently** | unaffected |
-| Where it reads true | step 8 is "run things", and layer 1 already holds its tests | the trail reads in the order the work happens | the trail reads in order; the numbers do not |
+| | A · Woven into the tabs, the page holds the rest · recommended | B · Woven, plus an Evidence tab |
+|---|---|---|
+| Overview, Understanding, Findings | S20–S23, as drawn | the same |
+| The matrix, its run-to-run history, every flow | on the evidence page, one click away | a sixth tab, a workbench like Findings |
+| What the reader learns where | each question answered where it is asked | the same answers, and a second place to find them |
+| Cost | three bands and a card | those, plus a tab with its own filters, `?evidence=` and media serving for every item |
 
-**Why A.** Layer 1 already records step 8's results (tests, static analysis, the description
-lint), so an evidence run is more of the same step, not a new step. Writing `--layer 5` would
-mean something different the day B ships, and nothing would fail. A keeps every number, and
-the evidence still gets a first-class home: its own record, its own tab, and its own line on
-Overview. If the trail should later read *Evidence* as a step, B can follow as its own change
-with a migration of the briefs.
+**Why A.** The five tabs are organised by the questions a reviewer asks, and an evidence run
+answers three of them: does it work, does it match what was asked, and how do you know. A sixth
+tab would organise by *where the answer came from*, which is the shape the five tabs replaced.
+The page already draws the matrix, the history and the lightbox, so B would build them twice.
+B stays open if a reviewer finds themselves leaving the desk for the page on every review.
+
+**Withdrawn, 16 December 2026:** the earlier question of where evidence sits in the seven
+layers (A, B or C). It was asked of the old trail, and the five tabs have no layers to number.
 
 ## How a run reaches the store
 
@@ -65,7 +78,7 @@ One new table, **`evidence_runs`**, one row per run of a review's evidence:
 | `head_sha` | `run.head_sha` | must equal the round's head, or the put is refused (below) |
 | `scope` | `full` or `surgical` | |
 | `decision`, `headline` | from `verdict` | what Overview draws without opening the document |
-| `rows_total`, `rows_met`, `open_blockers` | counted at ingest | Overview's line and the layer-1 fact |
+| `rows_total`, `rows_met`, `rows_not_run`, `open_blockers` | counted at ingest | Overview's four numbers, without opening the document |
 | `artifact_url` | `run.artifact_url`, or `--artifact` | the published page |
 | `dir` | the evidence directory on this machine | files are served from here, never copied into the DB |
 | `document` | the whole `evidence.json`, as written | the screens read this; it is the contract |
@@ -91,9 +104,7 @@ review-desk evidence put --review "$REVIEW" --file "$EV/site/evidence.json" \
    gate before one does.
 3. **Refuses a head that is not the round's head.** Evidence from another commit belongs to
    another round. Exit 1, naming both shas.
-4. Upserts the row. It then writes layer 1's fact, `Evidence=<met> of <rows> rows met · <decision>`,
-   **adding it to the facts already there rather than replacing them**, which is
-   the one difference from a session's own `layer set`.
+4. Upserts the row.
 5. Prints the row as JSON with `--json`.
 
 `review-desk evidence show --review N [--run K] [--json]` reads it back. The worker uses it
@@ -120,26 +131,29 @@ sequenceDiagram
 ## What the dashboard draws
 
 **Nothing is drawn that the document does not hold**, in keeping with the derived answer line
-of the Understanding tab. A review with no evidence draws no Evidence tab, not an empty one.
-Its *Not verified* band says "No evidence run" only when layer 1 records a reason.
+of the Understanding tab. A review with no evidence run draws no band, not an empty one.
 
 | Where | What | From |
 |---|---|---|
-| **Header and Overview** | One line: `Evidence · Request changes · 7 of 9 rows met · run 2` linking to the tab, plus *Open the page* for the artifact | the row's counted columns |
-| **Understanding · *Ticket against what was built*** | When the review recorded no `criteria`, the evidence's `acceptance[]` draws there, each with its status and E-ids. A recorded criterion always wins | `document.acceptance` |
-| **Understanding · new band *Requirements trace*** | The three layers as counts, then the trace notes: *Mistranslated*, *Dropped*, *Ticket only*, *Beyond the ticket*, *Decided otherwise*, *Consistent* | `document.requirements`, `trace_notes` |
-| **Understanding · *Not verified*** | `plan.not_run` lines appended under the review's own sentence or file map, labelled *From the evidence run* | `document.plan.not_run` |
-| **Evidence tab (new)** | **The matrix**, one row a requirement: original, ticket, what the change does, evidence, status by run (`Not met → Met`, a carried run drawn faint). Rows that moved in the newest run are marked, and *Moved* filters to them. Then **flows**, each with its video and steps. Then **the verdict and what is missing** | `document.matrix`, `flows`, `evidence`, `verdict` |
-| **Findings** | A finding with evidence ids draws them as chips under *How it was checked*. A chip opens the item beside the finding: the screenshot, the request and response, or the rows. `verification` reads *Ran* | `finding.evidence_ids` (below) |
+| **Overview · band** (S20) | *From the evidence run · run N · read at <sha>*, the verdict's headline, four numbers (ticket criteria met, drifts from the spec, evidence items, not run), the E-ids this review's findings cite, and *Open the evidence page* | the row's counted columns, `verdict.headline`, `findings[].evidence_ids` |
+| **Overview · *What you'd be asked*** (S20) | "Does it work when you run it?", answered from the verdict, linking to *Understanding › Ticket* | `verdict` |
+| **Understanding · *Ticket against what was built*** (S21) | A *Proof* column: each criterion's E-ids, or *not run*. *Observed* comes from the matrix when the review recorded none. A recorded criterion always wins | `document.acceptance`, `matrix` |
+| **Understanding · new band *Spec against ticket*** (S21) | One row per drift: *Dropped*, *Beyond the ticket*, *Mistranslated*, *Decided otherwise*, with the ids it joins (`spec §4.2 → —`), one plain line and its proof. *Consistent* notes are not drawn | `trace_notes` |
+| **Understanding · *Not verified*** (S21) | `plan.not_run` lines and not-run rows appended under the review's own, ending *From the evidence run* | `plan.not_run`, `matrix` |
+| **Findings · selected finding** (S22) | Under the code, *From the evidence run*: the cited item's card (a file's first line, a screenshot, a recording's poster), the other E-ids in a row, and *Open E-12*. The finding's basis reads *Ran* | `finding.evidence_ids`, `evidence[]` |
+| **Overview · stale banner** (S23) | When the round's head is not the run's head: which commit moved, which files the run's flows touch, and how many rows and flows a re-run would repeat. The band's numbers go grey | `flows[].touches` against the round's changed files |
 
-**The evidence tab follows the shell's rules**: a row is a row, every item has one address
-(`?evidence=E-14`, beside `?finding=F9`), and a page may fold an earlier run's items but never
-remove them.
+**Every E-id links to the page**, at `<artifact_url>#E-12`, which opens the item in the page's
+lightbox with what cites it. Review Desk draws one card per cited item and never a gallery.
 
-**Media is served from `dir`, by the local server only**, at
+**Media for that card is served from `dir`, by the local server only**, at
 `GET /reviews/{id}/evidence/{run}/files/{path}`. The path must resolve inside `dir`. Anything
-else is a 404, as is a review whose `dir` has been moved or cleaned. The item is then drawn
-with *File no longer on this machine*, linking to the artifact page, which keeps its own copy.
+else is a 404, as is a review whose `dir` has been moved or cleaned. The card then reads
+*File no longer on this machine* and still links to the page, which keeps its own copy.
+
+**Rounds.** A new commit opens a new round, which has no run of its own until the worker
+re-runs. Until then `getReview.evidence` returns the review's newest run with `stale: true`
+and the rows the re-run plan would repeat, so the banner can name them.
 
 ## Contract changes (all additive)
 
@@ -148,7 +162,7 @@ with *File no longer on this machine*, linking to the artifact page, which keeps
 | `GET /reviews/{id}/evidence` | new: the review's runs, newest first, as `EvidenceRunSummary` (the counted columns, no document) |
 | `GET /reviews/{id}/evidence/{run}` | new: `EvidenceRun`, whose `document` is `$ref` to the vendored `evidence-run.v1.schema.json` |
 | `GET /reviews/{id}/evidence/{run}/files/{path}` | new: the file, by content type; 404 outside `dir` |
-| `getReview` | adds `evidence: EvidenceRunSummary \| null`, the newest run, so Overview needs no second call |
+| `getReview` | adds `evidence: EvidenceRunSummary \| null`, the review's newest run, with `stale: bool` and `stale_rows: string[]` (rows whose flows touch files changed since its head), so Overview needs no second call |
 | `Finding` | adds `evidence_ids: string[]`, empty by default. `finding add` and `finding edit` take `--evidence E-14` (repeatable). `harvest` leaves it alone |
 
 `validate-examples.mjs` gains an example for each, made from Locus's
@@ -162,7 +176,8 @@ with *File no longer on this machine*, linking to the artifact page, which keeps
 - **Posting evidence to GitHub.** The posted review carries the artifact link and E-ids in its
   prose (review-craft, "Cite the evidence by id"). Review Desk still never writes to GitHub
   except through a sign-off.
-- **Layer renumbering** (option B), unless Patrick picks it.
+- **An Evidence tab** (option B), unless Patrick picks it. The matrix, its history and the
+  flows stay on the page.
 
 ## Acceptance criteria
 
@@ -173,26 +188,29 @@ with *File no longer on this machine*, linking to the artifact page, which keeps
    nothing.
 4. A second put of the same `run_n` replaces the row; a put of a lower `run_n` than the newest
    recorded exits 1.
-5. After a put, layer 1's facts include `Evidence=…`, and the facts that were there before are
-   still there.
-6. `getReview.evidence` is null for a review with no run, and the dashboard draws no Evidence
-   tab for it.
-7. On the run-2 example, the Evidence tab shows M-7 as `Not met → Met`, and *Moved* filters the
-   matrix to exactly the rows whose latest status differs from the run before.
-8. `?evidence=E-37` opens that item, and E-13 from run 1 still opens, under the folded run 1.
-9. A finding with `--evidence E-13` draws the chip, and the chip opens E-13 beside it.
-10. `GET …/files/../../etc/passwd` and any path resolving outside `dir` answer 404.
-11. The contract lints and every new example validates (`npm test` in `contract/`).
+5. On round 1 with the run-1 example, Overview draws the band with its four numbers and
+   *Open the evidence page*, and *What you'd be asked* carries "Does it work when you run it?".
+6. `getReview.evidence` is null for a review with no run, and Overview draws no band.
+7. Understanding's ticket table shows each criterion's E-ids in *Proof*, and *not run* for a
+   criterion the run did not reach; that criterion also appears under *Not verified*.
+8. *Spec against ticket* draws one row per non-consistent trace note and no row for
+   `consistent`.
+9. A finding recorded with `--evidence E-12` shows E-12's card under its code, and *Open E-12*
+   goes to `<artifact_url>#E-12`.
+10. On round 2 before a re-run, Overview shows the stale banner naming the rows in
+    `stale_rows`, and the band's numbers are grey.
+11. `GET …/files/../../etc/passwd` and any path resolving outside `dir` answer 404.
+12. The contract lints and every new example validates (`npm test` in `contract/`).
 
 ## Breakdown
 
 | # | Issue | Repo | Depends on |
 |---|---|---|---|
-| 1 | Store and CLI: `evidence_runs`, `evidence put` / `show`, schema and secret gates, layer-1 fact | review-desk | — |
-| 2 | Contract and server: three operations, `getReview.evidence`, `Finding.evidence_ids`, file serving | review-desk | 1 |
-| 3 | Evidence tab: matrix with run delta, flows, items, verdict, `?evidence=` | review-desk | 2 |
-| 4 | Findings chips and the item beside the finding | review-desk | 2 |
-| 5 | Understanding bands: criteria fallback, *Requirements trace*, *Not verified* lines; Overview line | review-desk | 2 |
+| 1 | Store and CLI: `evidence_runs`, `evidence put` / `show`, schema and secret gates | review-desk | — |
+| 2 | Contract and server: three operations, `getReview.evidence` with `stale`, `Finding.evidence_ids`, file serving | review-desk | 1 |
+| 3 | Overview: the band, the added question, the stale banner (S20, S23) | review-desk | 2 |
+| 4 | Understanding: *Proof* column, *Spec against ticket* band, *Not verified* lines (S21) | review-desk | 2 |
+| 5 | Findings: the proof card under the code, *Open E-n* (S22) | review-desk | 2 |
 | 6 | The review worker calls `evidence put` after each run, and `finding add --evidence` for cited items | locus (`workers/review.md`) | 1 |
 
 +++ Agent notes: where each piece lands
@@ -204,12 +222,12 @@ with *File no longer on this machine*, linking to the artifact page, which keeps
   `evidence-run.v1.schema.json` into `contract/` and `$ref` it.
 - Server: the local server's operation table (`README.md` → "Which operations are answered").
   File serving needs the same path-escape care as anything that reads a path off the record.
-- Web: `web/app/utils/reviewTabs.ts` (the tab and `?evidence=`), `theCase.ts` (`CASE_BANDS`
-  for the new band), `findings.ts` (`basisOf` reads *Ran* when `evidence_ids` is non-empty),
-  and a new `evidence.ts` for the matrix delta: `history[-2]` → `history[-1]` unless
-  `history[-1].carried`.
-- Design: `docs/design.md`'s shell rules apply as written. The Evidence tab is a workbench
-  (list beside the selected item), like Findings.
+- Web: `theCase.ts` (`CASE_BANDS` gains *Spec against ticket* between *Ticket against what
+  was built* and *Approach*), `findings.ts` (`basisOf` reads *Ran* when `evidence_ids` is
+  non-empty), and a new `evidence.ts` for the band's numbers and the stale rows. No change to
+  `reviewTabs.ts`: there is no new tab.
+- Design: `review-desk.pen`, frames S20–S24 (16 December 2026). `docs/design.md`'s shell rules
+  apply as written.
 - Locus side: the contract reading is `skills/evidence-run/contract.md` → "Reading it from
   another tool".
 
