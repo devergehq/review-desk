@@ -63,8 +63,8 @@ was asked of the old trail, and the five tabs have no layers to number.
 
 **On the repository's `pr-assets` branch, as every Deverge PR image already does.** GitHub has
 no API for the drag-and-drop upload, so the PR descriptions Claude has written with images commit
-them to a long-lived `pr-assets` branch and link them raw: `devergehq/email-client` and
-`devergehq/fini` under `pr-assets/pr-<n>/`, `Trilogy-Care/tc-portal` under
+them to a long-lived `pr-assets` branch and link them raw: `devergehq/fini` (once
+`email-client`) under `pr-assets/pr-<n>/`, `Trilogy-Care/tc-portal` under
 `pr-assets/<ticket>/`. A review uses the same branch and the folder the repository already uses,
 naming each file by its evidence id:
 
