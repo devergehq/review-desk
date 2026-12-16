@@ -6,7 +6,7 @@ parent issue and six children (the breakdown is at the end). It is a plan, not a
 **Revised later on 16 December 2026** for Review Desk's five tabs (Overview, Understanding,
 Findings, Draft, Replies). The first version placed evidence in the old seven-layer trail and
 asked a layer question that no longer applies. The screens are drawn in `review-desk.pen` as
-**S20–S24**, beside the S-series they extend.
+**S20–S25** (and S22b), beside the S-series they extend.
 
 ## Summary
 
@@ -27,9 +27,10 @@ question**, with no tab of its own:
 |---|---|---|
 | **Overview** | A band under the bottom line: the run's headline, four numbers, the E-ids this review cites, *Open the evidence page*. One more question in *What you'd be asked*: "Does it work when you run it?" | S20 |
 | **Understanding** | A *Proof* column on *Ticket against what was built*; a new band, *Spec against ticket*, for what the ticket dropped or added; rows not run join *Not verified* | S21 |
-| **Findings** | *How it was checked* names the run, and the proof sits under the code: the file, screenshot or recording | S22 |
+| **Understanding** | A new band, *Workflows, as driven*: every flow the run drove as a strip of its screens, the failing screen outlined, each flow's status and criterion | S21 |
+| **Findings** | The proof sits under the code: the **screenshot** where the problem shows on screen, else the rows, log line or request the run recorded | S22, S22b |
+| **Draft** | A finding with a screenshot **carries it into the GitHub review**, under its prose, with its E-id. Attached only at sign-off | S25 |
 | **Overview, after a push** | The band goes stale and names the rows a re-run would repeat | S23 |
-| **Draft, Replies** | Nothing new. A posted finding already says *Ran* | S24 |
 
 ```mermaid
 flowchart LR
@@ -39,31 +40,47 @@ flowchart LR
   J -->|review-desk evidence put| S[("store: evidence_runs")]
   S --> O["Overview: band, stale banner"]
   S --> U["Understanding: proof column,<br/>spec against ticket, not verified"]
-  S --> F["Findings: proof under the code"]
+  S --> F["Findings: screenshot or record<br/>under the code"]
+  S --> D["Draft: screenshot in the<br/>GitHub review, at sign-off"]
   O -.->|Open the evidence page| P
   F -.->|Open E-12| P
 ```
 
+## Decided — Patrick, 16 December 2026
+
+**Option A: no Evidence tab.** Evidence enriches the tabs that already ask each question, and
+the page keeps the rest. Patrick's reasons, in short: the review's own reading of the
+requirements is useful but is *its* reading; the run shows what the ticket actually asked, what
+is met, partly met and not met, and the proof. Understanding should show the purpose, the real
+requirements, how each is met and **every workflow with its screens**; a finding should carry a
+**screenshot** where the problem can be seen; and **that screenshot should reach the GitHub
+review**, not stay in Review Desk.
+
+Withdrawn the same day: the earlier question of where evidence sits in the seven layers. It
+was asked of the old trail, and the five tabs have no layers to number.
+
 ## Decision needed — Patrick
 
-> **Does evidence live only in the tabs that already ask each question (A), or does it also get
-> its own Evidence tab (B)?**
+> **Where does a screenshot live once it is in a GitHub review: a branch in the PR's own
+> repository (A), the artifact page shared with the organisation (B), or attached by hand (C)?**
 
-| | A · Woven into the tabs, the page holds the rest · recommended | B · Woven, plus an Evidence tab |
-|---|---|---|
-| Overview, Understanding, Findings | S20–S23, as drawn | the same |
-| The matrix, its run-to-run history, every flow | on the evidence page, one click away | a sixth tab, a workbench like Findings |
-| What the reader learns where | each question answered where it is asked | the same answers, and a second place to find them |
-| Cost | three bands and a card | those, plus a tab with its own filters, `?evidence=` and media serving for every item |
+GitHub has no public API for uploading an image to a comment, and the evidence page is private,
+so the author of a PR cannot open it. The image has to be hosted somewhere the PR's readers can
+see, and nowhere wider.
 
-**Why A.** The five tabs are organised by the questions a reviewer asks, and an evidence run
-answers three of them: does it work, does it match what was asked, and how do you know. A sixth
-tab would organise by *where the answer came from*, which is the shape the five tabs replaced.
-The page already draws the matrix, the history and the lightbox, so B would build them twice.
-B stays open if a reviewer finds themselves leaving the desk for the page on every review.
+| | A · An evidence branch in the PR's repo · recommended | B · The page, shared with the org | C · Attached by hand |
+|---|---|---|---|
+| How | At sign-off, commit the attached shots to `review-evidence/<pr>` and link each as `…/blob/review-evidence/<pr>/E-12.png?raw=true` | link `artifact_url#E-12`; nothing inline | the reviewer drags each image into GitHub's box after posting |
+| Who can see it | exactly those who can see the repo | the org on claude.ai, which the author may not be in | those who can see the PR |
+| Inline in the thread | yes | no, a link | yes |
+| Cost | one branch per PR, deleted after merge; a push at sign-off | none | a manual step per image, every review |
+| Risk | a shot carrying personal data lands in git history | the page's every item is exposed together | forgotten |
 
-**Withdrawn, 16 December 2026:** the earlier question of where evidence sits in the seven
-layers (A, B or C). It was asked of the old trail, and the five tabs have no layers to number.
+**Why A.** It is the only option that is inline, automatic and no wider than the repository. The
+push happens at sign-off, under the reviewer's name, like the post itself. Two things are
+unproven and are acceptance criteria rather than assumptions: that GitHub renders a
+private-repo `?raw=true` image inline in a review comment for a reader with access, and that a
+branch push is allowed on the client repositories where reviews are posted.
 
 ## How a run reaches the store
 
@@ -140,7 +157,10 @@ of the Understanding tab. A review with no evidence run draws no band, not an em
 | **Understanding · *Ticket against what was built*** (S21) | A *Proof* column: each criterion's E-ids, or *not run*. *Observed* comes from the matrix when the review recorded none. A recorded criterion always wins | `document.acceptance`, `matrix` |
 | **Understanding · new band *Spec against ticket*** (S21) | One row per drift: *Dropped*, *Beyond the ticket*, *Mistranslated*, *Decided otherwise*, with the ids it joins (`spec §4.2 → —`), one plain line and its proof. *Consistent* notes are not drawn | `trace_notes` |
 | **Understanding · *Not verified*** (S21) | `plan.not_run` lines and not-run rows appended under the review's own, ending *From the evidence run* | `plan.not_run`, `matrix` |
-| **Findings · selected finding** (S22) | Under the code, *From the evidence run*: the cited item's card (a file's first line, a screenshot, a recording's poster), the other E-ids in a row, and *Open E-12*. The finding's basis reads *Ran* | `finding.evidence_ids`, `evidence[]` |
+| **Understanding · new band *Workflows, as driven*** (S21) | One card per flow: its name, status and criterion, then its steps as a strip of screen thumbnails with E-id and caption. A failing flow is washed red and its failing screen outlined. A thumbnail opens the page at its E-id | `flows[]`, `flows[].steps[].evidence`, `evidence[]` (kind `screenshot`) |
+| **Findings · list** (S22) | A picture mark on a row whose finding cites a screenshot | `finding.evidence_ids` |
+| **Findings · selected finding** (S22, S22b) | Under the code, *From the evidence run*: **the screenshot** when one is cited, with the one line that says what is wrong in it; otherwise the recorded rows, log line or request as a dark card. Then the other E-ids in a row, and *Open E-12*. The finding's basis reads *Ran* | `finding.evidence_ids`, `evidence[]` |
+| **Draft · GitHub preview** (S25) | Each posted finding that cites a screenshot shows it under its prose, captioned with its E-id and run. A check, *Screenshots, checked for secrets*, counts what will be attached. A note says where it will live | `finding.evidence_ids`, `evidence[]` |
 | **Overview · stale banner** (S23) | When the round's head is not the run's head: which commit moved, which files the run's flows touch, and how many rows and flows a re-run would repeat. The band's numbers go grey | `flows[].touches` against the round's changed files |
 
 **Every E-id links to the page**, at `<artifact_url>#E-12`, which opens the item in the page's
@@ -173,10 +193,11 @@ and the rows the re-run plan would repeat, so the banner can name them.
 - **Running an evidence pass from the dashboard.** The session runs it, as it runs every
   other step. The dashboard reads the result.
 - **Editing the document in Review Desk.** A correction is a re-run, so the history stays true.
-- **Posting evidence to GitHub.** The posted review carries the artifact link and E-ids in its
-  prose (review-craft, "Cite the evidence by id"). Review Desk still never writes to GitHub
-  except through a sign-off.
-- **An Evidence tab** (option B), unless Patrick picks it. The matrix, its history and the
+- **Posting evidence to GitHub outside a sign-off.** Screenshots reach GitHub only with the
+  review they belong to, when the reviewer signs off (S25). Review Desk never writes to GitHub
+  otherwise.
+- **Recordings in the review.** A recording stays on the page; the review links its E-id.
+- **An Evidence tab.** Decided against, 16 December 2026 (option A). The matrix, its history and the
   flows stay on the page.
 
 ## Acceptance criteria
@@ -199,8 +220,17 @@ and the rows the re-run plan would repeat, so the banner can name them.
    goes to `<artifact_url>#E-12`.
 10. On round 2 before a re-run, Overview shows the stale banner naming the rows in
     `stale_rows`, and the band's numbers are grey.
-11. `GET …/files/../../etc/passwd` and any path resolving outside `dir` answer 404.
-12. The contract lints and every new example validates (`npm test` in `contract/`).
+11. Understanding draws one *Workflows, as driven* card per flow, with one thumbnail per step
+    screenshot, and the not-met flow's failing screen outlined.
+12. A finding citing a screenshot shows it under the code; one citing only a DB or log item
+    shows that record instead, and no image.
+13. Signing off a draft with one cited screenshot attaches exactly that image to the posted
+    review; until sign-off nothing is pushed or uploaded. **Probe first:** the
+    image renders inline for a reader of the private repository.
+14. A screenshot whose evidence item fails the secret check is not attached, and the draft's
+    check names it.
+15. `GET …/files/../../etc/passwd` and any path resolving outside `dir` answer 404.
+16. The contract lints and every new example validates (`npm test` in `contract/`).
 
 ## Breakdown
 
@@ -209,8 +239,9 @@ and the rows the re-run plan would repeat, so the banner can name them.
 | 1 | Store and CLI: `evidence_runs`, `evidence put` / `show`, schema and secret gates | review-desk | — |
 | 2 | Contract and server: three operations, `getReview.evidence` with `stale`, `Finding.evidence_ids`, file serving | review-desk | 1 |
 | 3 | Overview: the band, the added question, the stale banner (S20, S23) | review-desk | 2 |
-| 4 | Understanding: *Proof* column, *Spec against ticket* band, *Not verified* lines (S21) | review-desk | 2 |
-| 5 | Findings: the proof card under the code, *Open E-n* (S22) | review-desk | 2 |
+| 4 | Understanding: *Proof* column, *Workflows, as driven*, *Spec against ticket*, *Not verified* lines (S21) | review-desk | 2 |
+| 5 | Findings: the screenshot or record under the code, the list's picture mark, *Open E-n* (S22, S22b) | review-desk | 2 |
+| 7 | Draft: screenshots in the GitHub preview, the secrets check, and attaching at sign-off (S25), once the hosting decision is made | review-desk | 5 |
 | 6 | The review worker calls `evidence put` after each run, and `finding add --evidence` for cited items | locus (`workers/review.md`) | 1 |
 
 +++ Agent notes: where each piece lands
@@ -226,7 +257,7 @@ and the rows the re-run plan would repeat, so the banner can name them.
   was built* and *Approach*), `findings.ts` (`basisOf` reads *Ran* when `evidence_ids` is
   non-empty), and a new `evidence.ts` for the band's numbers and the stale rows. No change to
   `reviewTabs.ts`: there is no new tab.
-- Design: `review-desk.pen`, frames S20–S24 (16 December 2026). `docs/design.md`'s shell rules
+- Design: `review-desk.pen`, frames S20–S25 and S22b (16 December 2026). `docs/design.md`'s shell rules
   apply as written.
 - Locus side: the contract reading is `skills/evidence-run/contract.md` → "Reading it from
   another tool".
