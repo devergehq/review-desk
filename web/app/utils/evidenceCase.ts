@@ -129,15 +129,38 @@ export function runAcceptance(document: EvidenceDocument | null | undefined): Ru
   return listOf<RunAcceptance>(document, 'acceptance')
 }
 
+/** The run's criterion id a recorded criterion names, `AC-3`, in its text or its note. */
+function namedAcceptance(criterion: Pick<AcceptanceCriterion, 'text' | 'note'>): string | null {
+  return `${criterion.text ?? ''} ${criterion.note ?? ''}`.match(/\bAC-\d+\b/)?.[0] ?? null
+}
+
 /**
- * **The proof for each criterion the review recorded**, by position.
+ * **The proof for each criterion the review recorded**: by the run's id where the criterion
+ * names one, else by position.
  *
- * The review and the run each copy the ticket's criteria in the ticket's order, and neither
- * names the other's: so a recorded criterion is matched to the run's criterion at the same
- * position, and only when the two lists are the same length. Lists of different lengths are
- * two readings of the ticket, and matching them would put one criterion's proof beside
- * another — so nothing is matched, and *Proof* reads *—*.
+ * Review-craft has the reviewer name a ticket criterion by the run's id (`AC-3`; Locus
+ * `7f28f87`, lenses L7), and a criterion that does is matched to that one. A review written
+ * before that rule names none, and the review and the run each copy the ticket's criteria in
+ * the ticket's order: so such a criterion is matched to the run's at the same position, and
+ * only when the two lists are the same length. Lists of different lengths are two readings
+ * of the ticket, and matching them would put one criterion's proof beside another — so a
+ * criterion neither rule matches reads *—*.
  */
+export function proofForCriteria(
+  criteria: readonly Pick<AcceptanceCriterion, 'position' | 'text' | 'note'>[],
+  document: EvidenceDocument | null | undefined,
+): Map<number, CriterionProof> {
+  const run = runAcceptance(document)
+  const byId = new Map(run.map(criterion => [criterion.id, criterion]))
+  const proofs = proofByPosition(criteria, document)
+  for (const criterion of criteria) {
+    const named = byId.get(namedAcceptance(criterion) ?? '')
+    if (named) proofs.set(criterion.position, proofOf(document, named))
+  }
+  return proofs
+}
+
+/** The position fallback of `proofForCriteria`: same-length lists only. */
 export function proofByPosition(
   criteria: readonly Pick<AcceptanceCriterion, 'position'>[],
   document: EvidenceDocument | null | undefined,
@@ -286,6 +309,8 @@ export interface SpecDrift {
   /** The spec's ids → the ticket's and the work's; `—` for a side that names none. */
   joins: string
   text: string
+  /** What shows the drift on screen, when the run says (`trace_notes[].evidence`, `7f28f87`). */
+  ids: string[]
 }
 
 const DRIFT_HEADINGS: Record<string, string> = {
@@ -307,7 +332,7 @@ const DRIFT_HEADINGS: Record<string, string> = {
 export function specDrifts(document: EvidenceDocument | null | undefined): SpecDrift[] {
   const layer = new Map(listOf<{ id: string, layer?: string }>(document, 'requirements')
     .map(requirement => [requirement.id, requirement.layer ?? '']))
-  return listOf<{ kind: string, text: string, requirements?: string[] }>(document, 'trace_notes')
+  return listOf<{ kind: string, text: string, requirements?: string[], evidence?: string[] }>(document, 'trace_notes')
     .filter(note => note.kind !== 'consistent')
     .map((note) => {
       const ids = note.requirements ?? []
@@ -319,6 +344,7 @@ export function specDrifts(document: EvidenceDocument | null | undefined): SpecD
         says: DRIFT_HEADINGS[note.kind] ?? note.kind.replace(/_/g, ' '),
         joins: `${side(spec)} → ${side(rest)}`,
         text: note.text,
+        ids: [...new Set(note.evidence ?? [])],
       }
     })
 }

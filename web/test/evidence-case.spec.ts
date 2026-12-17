@@ -4,6 +4,7 @@ import sample from '../app/data/evidence.json'
 import {
   flowCards,
   proofByPosition,
+  proofForCriteria,
   proofOf,
   runAcceptance,
   runNotVerified,
@@ -23,7 +24,7 @@ interface Loose {
   evidence: Item[]
   flows: { id: string, title: string, run: number, video?: string }[]
   requirements: { id: string, layer: string }[]
-  trace_notes: { kind: string, requirements?: string[], text: string }[]
+  trace_notes: { kind: string, requirements?: string[], text: string, evidence?: string[] }[]
   plan: { not_run: { item: string, why: string }[] }
 }
 
@@ -69,6 +70,38 @@ describe('Ticket against what was built: proof', () => {
     expect(proofByPosition(four, run).get(3)?.id).toBe('AC-3')
     expect(proofByPosition(four.slice(0, 3), run).size).toBe(0)
     expect(proofByPosition(four, null).size).toBe(0)
+  })
+})
+
+describe('Matching a recorded criterion by the run\'s id', () => {
+  it('matches a criterion that names AC-n to that one, whatever its position or the list\'s length', () => {
+    const run = doc(fresh())
+    const recorded = [
+      { position: 1, text: 'AC-3: the loyalty line shows', note: null },
+      { position: 2, text: 'Codes are case-insensitive', note: 'Run calls this AC-1' },
+    ]
+    const proofs = proofForCriteria(recorded, run)
+    expect(proofs.get(1)?.id).toBe('AC-3')
+    expect(proofs.get(2)?.id).toBe('AC-1')
+  })
+
+  it('falls back to position for a criterion that names none, when the lengths agree', () => {
+    const run = doc(fresh())
+    const recorded = [1, 2, 3, 4].map(position => ({ position, text: `criterion ${position}`, note: null }))
+    recorded[0]!.text = 'names AC-4'
+    const proofs = proofForCriteria(recorded, run)
+    expect(proofs.get(1)?.id).toBe('AC-4')
+    expect(proofs.get(2)?.id).toBe('AC-2')
+  })
+
+  it('matches nothing when no id is named and the lengths differ', () => {
+    const proofs = proofForCriteria([{ position: 1, text: 'one', note: null }], doc(fresh()))
+    expect(proofs.size).toBe(0)
+  })
+
+  it('ignores an id the run does not hold', () => {
+    const proofs = proofForCriteria([{ position: 1, text: 'AC-99', note: null }], doc(fresh()))
+    expect(proofs.size).toBe(0)
   })
 })
 
@@ -151,6 +184,17 @@ describe('Spec against ticket', () => {
       { kind: 'dropped', requirements: ['FR-1'], text: 'b' },
     ]
     expect(specDrifts(doc(run)).map(drift => drift.joins)).toEqual(['FR-1 → T1', 'FR-1 → —'])
+  })
+})
+
+describe('Spec against ticket: what shows a drift', () => {
+  it('carries a note\'s evidence ids, each once, and none when it names none', () => {
+    const run = fresh()
+    run.trace_notes = [
+      { kind: 'dropped', text: 'a', evidence: ['E-3', 'E-3', 'E-5'] },
+      { kind: 'mistranslated', text: 'b' },
+    ]
+    expect(specDrifts(doc(run)).map(drift => drift.ids)).toEqual([['E-3', 'E-5'], []])
   })
 })
 

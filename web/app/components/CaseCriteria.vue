@@ -19,7 +19,7 @@ import type { CriterionObserved } from '~/utils/theCase'
  * **With an evidence run, S21's *Proof* column** (DEV-1552): each criterion's evidence ids,
  * linked into the run's page, or *not run*; and under *Observed*, what a criterion waits on
  * outside this change. The run's criteria are matched to the review's by position
- * (`proofByPosition` says why). Where the review recorded none, the run's own are the rows.
+ * by the run's id where a criterion names one, else by position (`proofForCriteria` says why). Where the review recorded none, the run's own are the rows.
  * S21's *Claimed* and *How* are still not drawn: the run does not hold them either.
  *
  * **A review that recorded no criteria, and has no run, says so**, rather than dropping the band: the rail
@@ -65,7 +65,7 @@ const rows = computed<Row[]>(() => {
       } as Row
     })
   }
-  const proofs = proofByPosition(criteria, document)
+  const proofs = proofForCriteria(criteria, document)
   return [...criteria]
     .sort((one, other) => one.position - other.position)
     .map(criterion => ({

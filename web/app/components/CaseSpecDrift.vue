@@ -9,10 +9,12 @@ import type { EvidenceDocument } from '~/types/desk'
  *
  * One row per such note, as the run wrote it: its kind, the ids it joins (the spec's on the
  * left, the ticket's and the work's on the right, `—` for a side that names none), and its
- * line. **A `consistent` note draws no row**: it records the absence of a drift.
+ * line, then what shows it on screen when the run names that. **A `consistent` note draws no row**: it records the absence of a drift.
  */
-const { document } = defineProps<{
+const { document, page = null } = defineProps<{
   document: EvidenceDocument
+  /** The run's published page, which each id links into. */
+  page?: string | null
 }>()
 
 const drifts = computed(() => specDrifts(document))
@@ -53,6 +55,12 @@ const meta = computed(() => drifts.value.length
         <span class="kind">{{ drift.says }}</span>
         <span class="rd-mono joins">{{ drift.joins }}</span>
         <span class="text">{{ drift.text }}</span>
+        <EvidenceIds
+          v-if="drift.ids.length"
+          class="proof"
+          :ids="drift.ids"
+          :page="page"
+        />
       </li>
     </ul>
   </section>
@@ -84,7 +92,7 @@ const meta = computed(() => drifts.value.length
 /* S21: the kind marked in red at the left, the ids, then the line. One column on a phone. */
 .drift {
   display: grid;
-  grid-template-columns: 150px minmax(0, 160px) minmax(0, 1fr);
+  grid-template-columns: 150px minmax(0, 160px) minmax(0, 1fr) auto;
   gap: 6px 16px;
   align-items: baseline;
   padding: 12px 16px;

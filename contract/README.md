@@ -49,8 +49,8 @@ Review Desk validates every `evidence put` against it and serves the document un
 | | |
 |---|---|
 | `$id` | `https://github.com/devergehq/locus/skills/evidence-run/schema/evidence-run.v1.schema.json` |
-| Taken from | `devergehq/locus` at `92e6613` (PR #130), 18 December 2026 |
-| sha256 | `277511065560ae9e74182378d92bd265726cd81fcab3c6a0ff86d6f8fd77eca0` |
+| Taken from | `devergehq/locus` at `7f28f87` (PR #130), 18 December 2026 |
+| sha256 | `6f7720796d4be45438a5ff68f66e3a20c5a6408a8f9c10277ac4fb1e22f0acc8` |
 
 A test in `crates/store/tests/evidence_runs.rs` fails when the file and the hash disagree. To
 take a newer one, copy it from Locus and change both rows. A v2 is a new file beside this one.

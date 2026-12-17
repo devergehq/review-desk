@@ -192,7 +192,10 @@ function headline(brief: Brief): string {
             :document="runDocument"
             :page="runPage"
           />
-          <CaseSpecDrift :document="runDocument" />
+          <CaseSpecDrift
+            :document="runDocument"
+            :page="runPage"
+          />
         </template>
         <CaseNotVerified
           :not-checked="data.not_checked"
@@ -301,7 +304,10 @@ function headline(brief: Brief): string {
             :document="runDocument"
             :page="runPage"
           />
-          <CaseSpecDrift :document="runDocument" />
+          <CaseSpecDrift
+            :document="runDocument"
+            :page="runPage"
+          />
         </template>
         <CaseNotVerified
           :not-checked="data.not_checked"
@@ -371,7 +377,10 @@ function headline(brief: Brief): string {
                   :document="runDocument"
                   :page="runPage"
                 />
-                <CaseSpecDrift :document="runDocument" />
+                <CaseSpecDrift
+                  :document="runDocument"
+                  :page="runPage"
+                />
               </template>
               <CaseChosen
                 :brief="data.brief"
