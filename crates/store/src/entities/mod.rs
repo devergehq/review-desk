@@ -8,6 +8,7 @@ pub(crate) mod brief_structure;
 pub(crate) mod composition;
 pub(crate) mod decision;
 pub(crate) mod draft;
+pub(crate) mod evidence_run;
 mod finding;
 mod finding_evidence;
 mod fresh_session;

@@ -556,6 +556,31 @@ findings, the outcomes and the draft.
 review-desk review show --review "$REVIEW" --json
 ```
 
+### Recording an evidence run
+
+`evidence put` records what the change did when it was run: one `evidence-run/v1` document,
+written by Locus's `evidence-run` skill, stored exactly as written (DEV-1549).
+[docs/evidence-runs.md](docs/evidence-runs.md) says what each screen draws from it.
+
+```sh
+review-desk evidence put --review "$REVIEW" --file "$EV/site/evidence.json"
+review-desk evidence show --review "$REVIEW" --json   # the document, byte for byte
+review-desk evidence show --review "$REVIEW" --run 1
+```
+
+Give it the rendered `site/evidence.json`. `--artifact` names the published page when the
+document does not, and must start `https://`. `--dir` is where the document's files are, and
+defaults to the directory `--file` is in; they are read from there and never copied.
+
+Putting the same run again replaces it. **Refused, with nothing recorded:**
+
+| `code` | Why |
+| -- | -- |
+| `secret_in_evidence` | It still holds a credential. The JSON path is named, never the value |
+| `not_the_evidence_contract` | It does not validate against `contract/evidence-run.v1.schema.json` |
+| `evidence_off_head` | It was run on a commit that is not the round's head |
+| `older_evidence_run` | The round already holds a later run |
+
 ### The draft
 
 `draft put` stores the review body and marks it ready for the developer. The file is
@@ -2205,6 +2230,7 @@ needs (version 4).
 | Brief option | One alternative considered: a key, a title, the argument each way, and whether it is what was built |
 | Draft | The review body, its status, the event chosen at approval, who approved it and when, the note it was sent back with, when it was posted, and what the lint said |
 | Rule exception | An accepted exception to a rule, with the reason. The rule stays in force |
+| Evidence run | What the change did when it was run: the `evidence-run/v1` document as written, the commit, the verdict, its counts, its page and where its files are. Migration 30 |
 | Message | What the developer and the review's session said on one step: who, which kind (`ask`, `send_back` or `reply`), the words, what it answers, and when and by which session it was read. Migration 22 |
 
 A review is unique on repository, pull request number and round. A review has one
@@ -2224,6 +2250,7 @@ the next change is a new entry.
 | 3 | What the harvester needs to read a posted review's outcomes back from GitHub |
 | 4 | What the local API contract needs: the draft, the per-layer status, the structured option map, rule exceptions, and the twelve columns the four screens read |
 | 5 | The one fact a brief could not hold: whether the developer has to confirm it at all |
+| 30 | `evidence_runs`: one row per evidence run, the document whole and its counts. Versions 6 to 29 are described where they are declared |
 
 A brief written before migration 5 requires confirmation, which is the only honest
 backfill: it was written under a rule that said the developer confirms, and defaulting it

@@ -6,6 +6,7 @@ holds no implementation of either.
 | File | What it is |
 |---|---|
 | `openapi.yaml` | OpenAPI 3.1 for the local JSON API. 30 operations. |
+| `evidence-run.v1.schema.json` | Locus's `evidence-run/v1`, vendored. Never edited here: see below. |
 | `examples/` | One example response per endpoint, one request body per write, and the error shape. A `.<variant>.` form adds a second shape where one example cannot show an optional field both present and absent. `getReview.response.round-two.json` is the second round of the same pull request as the canonical one. |
 | `validate-examples.mjs` | Checks every example against its schema, and fails when an endpoint has no example. |
 
@@ -39,6 +40,20 @@ against `getInbox` and `listRepos`, which take no input and so have no 4xx to de
 rule is left on because it is doing real work on the other twenty-two operations — including
 `listReviewTimings`, which takes a repository and therefore declares a 400 like every other
 read that takes one. CI gates on errors, which is what redocly exits non-zero for.
+
+## The vendored evidence schema
+
+`evidence-run.v1.schema.json` is a copy of the schema Locus's `evidence-run` skill writes to.
+Review Desk validates every `evidence put` against it and serves the document unchanged.
+
+| | |
+|---|---|
+| `$id` | `https://github.com/devergehq/locus/skills/evidence-run/schema/evidence-run.v1.schema.json` |
+| Taken from | `devergehq/locus` at `febb1a7`, 18 December 2026 |
+| sha256 | `be8dff5224c176c17be7d71e99e1be6bae8de9edeeac002482e383e562e94591` |
+
+A test in `crates/store/tests/evidence_runs.rs` fails when the file and the hash disagree. To
+take a newer one, copy it from Locus and change both rows. A v2 is a new file beside this one.
 
 ## Who may sign off
 

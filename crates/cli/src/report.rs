@@ -10,6 +10,8 @@ use serde_json::Value;
 #[derive(Debug)]
 pub struct Report {
     document: Value,
+    /// The document already as text, where its exact characters are the answer.
+    raw: Option<String>,
     plain: String,
 }
 
@@ -18,6 +20,17 @@ impl Report {
     pub fn new(document: Value, plain: impl Into<String>) -> Self {
         Report {
             document,
+            raw: None,
+            plain: plain.into(),
+        }
+    }
+
+    /// An answer whose JSON is printed in the characters given: one document, already
+    /// serialised, holding something that must come back byte for byte.
+    pub fn raw(document: String, plain: impl Into<String>) -> Self {
+        Report {
+            document: Value::Null,
+            raw: Some(document),
             plain: plain.into(),
         }
     }
@@ -31,6 +44,7 @@ impl Report {
     pub fn silent() -> Self {
         Report {
             document: Value::Null,
+            raw: None,
             plain: String::new(),
         }
     }
@@ -42,7 +56,10 @@ impl Report {
         }
 
         if json {
-            println!("{}", self.document);
+            match &self.raw {
+                Some(raw) => println!("{raw}"),
+                None => println!("{}", self.document),
+            }
         } else if !self.plain.is_empty() {
             println!("{}", self.plain);
         }

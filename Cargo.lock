@@ -1094,6 +1094,8 @@ name = "review-desk-store"
 version = "0.1.0"
 dependencies = [
  "hmac",
+ "jsonschema",
+ "regex",
  "review-desk-store",
  "rusqlite",
  "serde",
