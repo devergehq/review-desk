@@ -37,6 +37,13 @@ const ajv = new Ajv2020({ strict: false, allErrors: true });
 addFormats(ajv);
 ajv.addSchema(spec, 'openapi.yaml');
 
+// The evidence-run/v1 schema, vendored from Locus (contract/README.md). `EvidenceRun.document`
+// refers to it as a file beside this one, and that is the key it is registered under.
+ajv.addSchema(
+  JSON.parse(fs.readFileSync(path.join(here, 'evidence-run.v1.schema.json'), 'utf8')),
+  'evidence-run.v1.schema.json'
+);
+
 const problems = [];
 const checked = [];
 
@@ -148,7 +155,15 @@ for (const [route, item] of Object.entries(spec.paths ?? {})) {
       expected.add(path.basename(responseFile));
       const responsePointer = `/paths/${escape(route)}/${method}/responses/${escape(successCode)}`;
       const pointer = schemaRefFor(responsePointer, deref(operation.responses[successCode]));
-      if (!pointer) {
+      const content = deref(operation.responses[successCode])?.content ?? {};
+      const onlyBinary =
+        Object.keys(content).length > 0 &&
+        Object.values(content).every((media) => media?.schema?.format === 'binary');
+      if (!pointer && onlyBinary) {
+        // A file, not a document (getEvidenceFile): there is no JSON to give an example
+        // of, and the server's own tests check what it serves.
+        checked.push(`${id} ${successCode} response (binary, no example)`);
+      } else if (!pointer) {
         problems.push(`${id}: the ${successCode} response declares no application/json schema`);
       } else if (!fs.existsSync(responseFile)) {
         problems.push(`${id}: missing example ${path.relative(here, responseFile)}`);

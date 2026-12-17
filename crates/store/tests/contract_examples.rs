@@ -2470,6 +2470,44 @@ fn every_response_example_can_be_produced_from_the_store() {
     fields += check("listReviewTimings", &review_timing_rows(&store));
     fields += check("listReviews", &review_list(&store));
 
+    // **An evidence run (DEV-1550)**, the synthetic one the examples were written from, on a
+    // review of its own at the commit it was run on. The row's fields are the server's
+    // `wire::evidence_run`; the document is served as it was put.
+    {
+        // A store of its own, so this review is not one the inbox checks below count.
+        let (_evidence_store_dir, store) = temp_store();
+        let at_run = store
+            .create_review(common::new_review("example/larder", 42, "9cf7e93", 1))
+            .expect("a review at the run's head")
+            .id;
+        let evidence_dir = tempfile::TempDir::new().expect("a directory");
+        let run = store
+            .put_evidence_run(
+                at_run,
+                &review_desk_store::NewEvidenceRun {
+                    document: include_str!("fixtures/evidence/synthetic.evidence.json").to_string(),
+                    artifact_url: Some("https://claude.ai/artifact/example".to_string()),
+                    dir: evidence_dir.path().to_path_buf(),
+                },
+            )
+            .expect("the synthetic run");
+        let row = json!({
+            "review_id": run.review_id, "run": run.run_n, "head_sha": run.head_sha,
+            "scope": run.scope, "decision": run.decision, "headline": run.headline,
+            "criteria_total": run.criteria_total, "criteria_met": run.criteria_met,
+            "drifts": run.drifts, "evidence_total": run.evidence_total,
+            "rows_total": run.rows_total, "rows_met": run.rows_met,
+            "rows_not_run": run.rows_not_run, "open_blockers": run.open_blockers,
+            "artifact_url": run.artifact_url, "schema": run.schema, "put_at": run.put_at,
+        });
+        fields += check("listEvidenceRuns", &json!({ "runs": [row.clone()] }));
+        let mut whole = row;
+        whole["document"] = store
+            .evidence_value(at_run, run.run_n)
+            .expect("the document");
+        fields += check("getEvidenceRun", &whole);
+    }
+
     // The groups those two checks read must not have been empty, or they checked
     // nothing: an empty array has no leaf paths, so a vacuous group would pass
     // silently. Asserted here, before anything below retires a rule out of one.
@@ -3073,6 +3111,8 @@ fn every_response_example_is_checked() {
         "foldRound",
         "addFinding",
         "dismissSuggestion",
+        "listEvidenceRuns",
+        "getEvidenceRun",
     ]
     .into_iter()
     .collect();

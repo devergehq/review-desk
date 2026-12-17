@@ -269,6 +269,7 @@ impl Store {
         Ok(Finding {
             hunk: self.finding_hunk(finding.review_id, finding.seq)?,
             fix_references: self.finding_fix_references(finding.review_id, finding.seq)?,
+            evidence_ids: self.finding_evidence_ids(finding.review_id, finding.seq)?,
             ..finding
         })
     }
@@ -328,11 +329,13 @@ impl Store {
             by_finding.entry(seq).or_default().push(reference);
         }
 
+        let mut cited = self.evidence_ids_of_review(review_id)?;
         Ok(findings
             .into_iter()
             .map(|finding| Finding {
                 hunk: hunks.remove(&finding.seq),
                 fix_references: by_finding.remove(&finding.seq).unwrap_or_default(),
+                evidence_ids: cited.remove(&finding.seq).unwrap_or_default(),
                 ..finding
             })
             .collect())

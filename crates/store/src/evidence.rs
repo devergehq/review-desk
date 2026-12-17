@@ -346,3 +346,141 @@ fn secret_pairs(text: &str) -> Vec<String> {
         })
         .collect()
 }
+
+/* --------------------------------- a re-run's plan --------------------------------- */
+
+/// A row's status that a surgical re-run goes back for. `met` and `outside` are settled
+/// unless a change touches the flow that showed them.
+const OPEN_STATUSES: &[&str] = &["partial", "not_met", "diverges", "not_run"];
+
+/// The matrix rows a surgical re-run would repeat, in the document's order: Locus's
+/// `rerun.py plan`, ported so the stale banner names what the worker will actually run.
+///
+/// Every open row; every row an open finding of the run cites; and every row a flow covers
+/// when that flow's `touches` match one of `changed`. A flow that names no `touches` touches
+/// every file, as `rerun.py` says: a flow nobody scoped cannot be skipped honestly.
+pub fn rerun_rows(document: &Value, changed: &[String]) -> Vec<String> {
+    let touched = touched_flows(document, changed);
+    let touched: Vec<&str> = touched.iter().map(String::as_str).collect();
+    rows_to_repeat(document, &touched)
+}
+
+/// The flows whose `touches` match one of `changed`, in the document's order. A flow that
+/// names no `touches` touches every file, so it is here whenever anything changed.
+pub fn touched_flows(document: &Value, changed: &[String]) -> Vec<String> {
+    list(document, "flows")
+        .iter()
+        .filter(|flow| {
+            let globs: Vec<&str> = list(flow, "touches")
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            if globs.is_empty() {
+                return !changed.is_empty();
+            }
+            changed
+                .iter()
+                .any(|file| globs.iter().any(|glob| fnmatch(glob, file)))
+        })
+        .filter_map(|flow| flow["id"].as_str().map(str::to_string))
+        .collect()
+}
+
+fn rows_to_repeat(document: &Value, touched: &[&str]) -> Vec<String> {
+    let cited_by_open: Vec<&str> = list(document, "findings")
+        .iter()
+        .filter(|finding| is_open(finding))
+        .flat_map(|finding| list(finding, "matrix"))
+        .filter_map(Value::as_str)
+        .collect();
+
+    let flow_of: std::collections::HashMap<&str, &str> = list(document, "evidence")
+        .iter()
+        .filter_map(|item| Some((item["id"].as_str()?, item["flow"].as_str()?)))
+        .collect();
+
+    list(document, "matrix")
+        .iter()
+        .filter(|row| {
+            let id = row["id"].as_str().unwrap_or_default();
+            let status = row["status"].as_str().unwrap_or_default();
+            let flows = list(row, "flows").iter().filter_map(Value::as_str).chain(
+                list(row, "evidence")
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter_map(|item| flow_of.get(item).copied()),
+            );
+            OPEN_STATUSES.contains(&status)
+                || cited_by_open.contains(&id)
+                || flows.into_iter().any(|flow| touched.contains(&flow))
+        })
+        .filter_map(|row| row["id"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// Python's `fnmatch.fnmatch` on POSIX, which is what `rerun.py` matches `touches` with:
+/// `*` crosses `/`, so `src/**` and `src/*` both match `src/a/b.ts`.
+pub fn fnmatch(pattern: &str, name: &str) -> bool {
+    let mut regex = String::from("(?s)^");
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        match chars[i] {
+            '*' => regex.push_str(".*"),
+            '?' => regex.push('.'),
+            '[' => {
+                // A class runs to the next `]`, a `]` straight after `[` or `[!` included.
+                let mut j = i + 1;
+                if j < chars.len() && chars[j] == '!' {
+                    j += 1;
+                }
+                if j < chars.len() && chars[j] == ']' {
+                    j += 1;
+                }
+                while j < chars.len() && chars[j] != ']' {
+                    j += 1;
+                }
+                if j >= chars.len() {
+                    regex.push_str("\\[");
+                } else {
+                    let inner: String = chars[i + 1..j].iter().collect();
+                    let (negated, inner) = match inner.strip_prefix('!') {
+                        Some(rest) => (true, rest.to_string()),
+                        None => (false, inner),
+                    };
+                    let inner = inner.replace('\\', "\\\\").replace('[', "\\[");
+                    regex.push('[');
+                    if negated {
+                        regex.push('^');
+                    }
+                    regex.push_str(&inner);
+                    regex.push(']');
+                    i = j;
+                }
+            }
+            other => regex.push_str(&regex::escape(&other.to_string())),
+        }
+        i += 1;
+    }
+    regex.push('$');
+    Regex::new(&regex).is_ok_and(|compiled| compiled.is_match(name))
+}
+
+/// Every file the document names, as written: each item's `file` and `thumb`. The only
+/// paths Review Desk will serve from a run's directory.
+pub fn named_files(document: &Value) -> Vec<String> {
+    list(document, "evidence")
+        .iter()
+        .flat_map(|item| [&item["file"], &item["thumb"]])
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect()
+}
+
+/// Every evidence id the document holds.
+pub fn evidence_ids(document: &Value) -> Vec<String> {
+    list(document, "evidence")
+        .iter()
+        .filter_map(|item| item["id"].as_str().map(str::to_string))
+        .collect()
+}

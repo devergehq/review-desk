@@ -5,7 +5,7 @@ holds no implementation of either.
 
 | File | What it is |
 |---|---|
-| `openapi.yaml` | OpenAPI 3.1 for the local JSON API. 30 operations. |
+| `openapi.yaml` | OpenAPI 3.1 for the local JSON API. 36 operations. |
 | `evidence-run.v1.schema.json` | Locus's `evidence-run/v1`, vendored. Never edited here: see below. |
 | `examples/` | One example response per endpoint, one request body per write, and the error shape. A `.<variant>.` form adds a second shape where one example cannot show an optional field both present and absent. `getReview.response.round-two.json` is the second round of the same pull request as the canonical one. |
 | `validate-examples.mjs` | Checks every example against its schema, and fails when an endpoint has no example. |
@@ -49,8 +49,8 @@ Review Desk validates every `evidence put` against it and serves the document un
 | | |
 |---|---|
 | `$id` | `https://github.com/devergehq/locus/skills/evidence-run/schema/evidence-run.v1.schema.json` |
-| Taken from | `devergehq/locus` at `febb1a7`, 18 December 2026 |
-| sha256 | `be8dff5224c176c17be7d71e99e1be6bae8de9edeeac002482e383e562e94591` |
+| Taken from | `devergehq/locus` at `92e6613` (PR #130), 18 December 2026 |
+| sha256 | `277511065560ae9e74182378d92bd265726cd81fcab3c6a0ff86d6f8fd77eca0` |
 
 A test in `crates/store/tests/evidence_runs.rs` fails when the file and the hash disagree. To
 take a newer one, copy it from Locus and change both rows. A v2 is a new file beside this one.

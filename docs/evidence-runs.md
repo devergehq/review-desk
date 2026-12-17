@@ -4,7 +4,7 @@
 at the end says which ticket builds what.
 
 **Revised on 18 December 2026, before building**, to the contract as it stands at Locus
-`febb1a7` and to what the first real run held (FUE-1971, three runs). What moved is under
+`92e6613` and to what the first real run held (FUE-1971, three runs). What moved is under
 [What changed when it met a real run](#what-changed-when-it-met-a-real-run).
 
 **Revised later on 16 December 2026** for Review Desk's five tabs (Overview, Understanding,
@@ -75,10 +75,12 @@ was asked of the old trail, and the five tabs have no layers to number.
 | A screenshot is a picture of the page | `shot` says `full_page`, `viewport` or `element`, and a close-up names its `target` | The caption says *Close-up* for an element, because a crop is not the screen |
 | The environment is the page's business | `env.capture` and `env.dependencies` say what was left out and what was brought forward | Still the page's: Review Desk stores both and draws neither |
 
-**Which screenshots a flow's card draws.** Items of that flow whose `run` is the flow's `run`,
-after the last recording of that flow and run that is not the flow's own `video`. Each attempt
-ends in a recording and `flow.video` names the one that stands, so this is the attempt that
-stands. The contract has no `attempt` field; if it gains one, that replaces this rule.
+**Which screenshots a flow's card draws.** Items of that flow whose `run` is the flow's `run`
+and whose `attempt` is the highest among them (`attempt` is absent on a first attempt, and
+counts from 2 on a retry; Locus `92e6613`). A document written before `attempt` existed (the
+FUE-1971 run is one) is read by its recordings instead: each attempt ends in one and
+`flow.video` names the one that stands, so the card draws the items after the previous
+recording of that flow and run.
 
 ## Where a posted screenshot lives
 
@@ -211,9 +213,9 @@ the banner says the files are not known.
 |---|---|
 | `GET /reviews/{id}/evidence` | new: the review's runs, newest first, as `EvidenceRunSummary` (the counted columns, no document) |
 | `GET /reviews/{id}/evidence/{run}` | new: `EvidenceRun`, whose `document` is `$ref` to the vendored `evidence-run.v1.schema.json` |
-| `GET /reviews/{id}/evidence/{run}/files/{path}` | new: the file, by content type; 404 outside `dir` |
-| `getReview` | adds `evidence: EvidenceRunSummary \| null`, the review's newest run, with `stale: bool`, `stale_rows: string[]` and `stale_files: string[] \| null` (above), so Overview needs no second call |
-| `Finding` | adds `evidence_ids: string[]`, empty by default. `finding add` and `finding edit` take `--evidence E-14` (repeatable); `finding edit` is new, changes only this, and replaces the list. `carry_finding` copies them with the finding. `harvest` leaves it alone |
+| `GET /reviews/{id}/evidence/{run}/files/{path}` | new: the file, by content type, under `Content-Security-Policy: sandbox`. **Only a path the document names** as an item's `file` or `thumb` is served, and only while it resolves inside `dir`, links followed; anything else is 404 |
+| `getReview` | adds `evidence: EvidenceRunSummary \| null`, the review's newest run, with `stale: bool`, `stale_rows: string[]`, `stale_flows: string[]` and `stale_files: string[] \| null` (above), so Overview needs no second call |
+| `Finding` | adds `evidence_ids: string[]`, empty by default. `finding add` and `finding edit` take `--evidence E-14` (repeatable); `finding edit` is new, changes only this, and replaces the list. `carry_finding` copies them with the finding. `harvest` leaves it alone. An id the run does not hold is refused, `unknown_parent`, and so is any id before a run is recorded |
 
 `validate-examples.mjs` gains an example for each, made from Locus's
 `skills/evidence-run/examples/synthetic.evidence.json`.

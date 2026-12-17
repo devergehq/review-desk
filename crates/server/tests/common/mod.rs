@@ -1046,3 +1046,35 @@ fn request_with_cookie(harness: &Harness, method: &str, path: &str, body: Option
         body,
     )
 }
+
+/// Record Locus's synthetic evidence run on a review, as if it had been run at `head_sha`,
+/// with its first screenshot on disk. The directory dies with the returned `TempDir`.
+///
+/// The fixture is the store's own copy of Locus's example; only `run.head_sha` changes, so
+/// the run is on the review's head.
+pub fn put_evidence(store: &Store, review_id: i64, head_sha: &str) -> TempDir {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../store/tests/fixtures/evidence/synthetic.evidence.json");
+    let mut document: Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture).expect("the synthetic fixture"))
+            .expect("the fixture is JSON");
+    document["run"]["head_sha"] = Value::String(head_sha.to_string());
+    let directory = TempDir::new().expect("a directory for the run");
+    std::fs::create_dir_all(directory.path().join("shots")).expect("shots/");
+    std::fs::write(
+        directory.path().join("shots/f1-apply-code-01.png"),
+        b"\x89PNG\r\n\x1a\nnot really a picture",
+    )
+    .expect("a screenshot");
+    store
+        .put_evidence_run(
+            review_id,
+            &review_desk_store::NewEvidenceRun {
+                document: document.to_string(),
+                artifact_url: Some("https://claude.ai/artifact/example-evidence-page".to_string()),
+                dir: directory.path().to_path_buf(),
+            },
+        )
+        .expect("recording the evidence run");
+    directory
+}

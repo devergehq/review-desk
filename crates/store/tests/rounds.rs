@@ -948,6 +948,10 @@ const CARRIED_TABLES: &[(&str, &str)] = &[
         "finding_fix_references",
         "the sibling code the fix should look like",
     ),
+    (
+        "finding_evidence_ids",
+        "the evidence it cites: a later run keeps every earlier item, so E-12 still resolves",
+    ),
 ];
 
 #[test]

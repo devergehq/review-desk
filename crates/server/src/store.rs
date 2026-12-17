@@ -456,6 +456,45 @@ impl Records {
     /// **Read, never computed here.** The moves are written by whatever opened the review
     /// on a new commit — `review open`, which is the dispatcher's call — and the commit
     /// count comes from the round's own recorded commits. This server reads no GitHub.
+    /// The review's evidence runs, newest first (DEV-1550).
+    pub fn list_evidence_runs(
+        &self,
+        review_id: i64,
+    ) -> Result<Vec<review_desk_store::EvidenceRun>, ApiError> {
+        self.with(|store| store.list_evidence_runs(review_id))
+    }
+
+    /// One run and its document, parsed.
+    pub fn evidence_run_whole(
+        &self,
+        review_id: i64,
+        run: i64,
+    ) -> Result<(review_desk_store::EvidenceRun, serde_json::Value), ApiError> {
+        self.with(|store| {
+            let row = store.get_evidence_run(review_id, Some(run))?;
+            let document = store.evidence_value(review_id, run)?;
+            Ok((row, document))
+        })
+    }
+
+    /// The evidence a review's page is drawn with, and whether it is stale.
+    pub fn review_evidence(
+        &self,
+        review_id: i64,
+    ) -> Result<Option<review_desk_store::ReviewEvidence>, ApiError> {
+        self.with(|store| store.review_evidence(review_id))
+    }
+
+    /// Where a run's file is on this machine, if the run names it and it is still there.
+    pub fn evidence_file(
+        &self,
+        review_id: i64,
+        run: i64,
+        path: &str,
+    ) -> Result<std::path::PathBuf, ApiError> {
+        self.with(|store| store.evidence_file(review_id, run, path))
+    }
+
     pub fn head_updates(&self, review_id: i64) -> Result<HeadUpdates, ApiError> {
         self.with(|store| store.head_updates(review_id))
     }

@@ -49,7 +49,7 @@ pub use crate::entities::brief_structure::{
 pub use crate::entities::composition::finding_heading;
 pub use crate::entities::decision::{TicketedAndApproved, DEVELOPER_DECISIONS};
 pub use crate::entities::evidence_run::{
-    EvidenceDecision, EvidenceRun, EvidenceScope, NewEvidenceRun,
+    EvidenceDecision, EvidenceRun, EvidenceScope, NewEvidenceRun, ReviewEvidence,
 };
 pub use crate::entities::house_style::thread_marker;
 pub use crate::entities::message::{Handover, HANDOVER_AGAIN_AFTER_SECS, HANDOVER_AT_MOST};

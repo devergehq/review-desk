@@ -243,3 +243,99 @@ fn the_vendored_schema_is_the_one_the_readme_pins() {
          Vendor it again from Locus and pin the new hash, rather than editing the copy"
     );
 }
+
+/* ------------------------------ a finding's evidence ------------------------------ */
+
+fn a_finding(store: &Store, review: i64, evidence_ids: &[&str]) -> Result<i64, StoreError> {
+    store
+        .add_finding(
+            review,
+            review_desk_store::NewFinding {
+                lens: "the run".to_string(),
+                claim: "the expired-code message is generic".to_string(),
+                evidence_ids: evidence_ids.iter().map(|id| id.to_string()).collect(),
+                ..Default::default()
+            },
+        )
+        .map(|finding| finding.seq)
+}
+
+#[test]
+fn a_finding_cites_only_items_the_run_holds() {
+    let (dir, store) = temp_store();
+    let review = review_at(&store, HEAD_1);
+
+    // With no run there is nothing to cite.
+    let refused = a_finding(&store, review, &["E-1"]).unwrap_err();
+    assert_eq!(refused.code(), "unknown_parent", "{refused}");
+
+    store.put_evidence_run(review, &run(RUN_1, &dir)).unwrap();
+    for bad in [&["E-9999"][..], &["12"], &["E-1", "E-1"], &["E-"]] {
+        assert!(
+            a_finding(&store, review, bad).is_err(),
+            "{bad:?} was accepted"
+        );
+    }
+    // Nothing half-written by a refusal.
+    assert!(store.list_findings(review).unwrap().is_empty());
+
+    let seq = a_finding(&store, review, &["E-3", "E-1"]).unwrap();
+    assert_eq!(
+        store.get_finding(review, seq).unwrap().evidence_ids,
+        ["E-3", "E-1"]
+    );
+    assert_eq!(
+        store.list_findings(review).unwrap()[0].evidence_ids,
+        ["E-3", "E-1"]
+    );
+
+    let edited = store
+        .set_finding_evidence_ids(review, seq, &["E-2".to_string()])
+        .unwrap();
+    assert_eq!(edited.evidence_ids, ["E-2"]);
+    assert!(store
+        .set_finding_evidence_ids(review, seq, &[])
+        .unwrap()
+        .evidence_ids
+        .is_empty());
+}
+
+#[test]
+fn a_carried_finding_keeps_its_evidence_and_the_next_round_still_resolves_it() {
+    let (dir, store) = temp_store();
+    let first = review_at(&store, HEAD_1);
+    store.put_evidence_run(first, &run(RUN_1, &dir)).unwrap();
+    let seq = a_finding(&store, first, &["E-2"]).unwrap();
+    posted(&store, first);
+
+    let second = store
+        .open_review("example/larder", 42, HEAD_2)
+        .unwrap()
+        .review
+        .id;
+    assert_ne!(first, second, "a posted round is followed by a new one");
+    let carried = store
+        .carry_finding(
+            first,
+            second,
+            seq,
+            &review_desk_store::FindingCarry {
+                status: review_desk_store::RoundStatus::StillOpen,
+                by: review_desk_store::DecidedBy::Agent,
+                checked: None,
+                commit: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(carried.evidence_ids, ["E-2"]);
+
+    // Round 2 has no run of its own: round 1's is what it is drawn with, stale.
+    let evidence = store
+        .review_evidence(second)
+        .unwrap()
+        .expect("round 1's run");
+    assert_eq!((evidence.run.review_id, evidence.stale), (first, true));
+    assert!(store
+        .set_finding_evidence_ids(second, seq, &["E-1".to_string()])
+        .is_ok());
+}

@@ -1,4 +1,4 @@
-//! `finding add`, `finding carry`, `finding became`, `finding set` and `finding link`.
+//! `finding add`, `finding edit`, `finding carry`, `finding became`, `finding set` and `finding link`.
 //!
 //! **None of these signs anything off.** Only the developer does that, in the dashboard.
 //! `carry` and `became` record what became of a finding and who said so, which is a
@@ -13,7 +13,7 @@ use review_desk_store::{
 };
 use serde_json::json;
 
-use crate::error::Result;
+use crate::error::{CliError, Result};
 use crate::input::read_json;
 use crate::report::Report;
 
@@ -94,6 +94,33 @@ pub enum FindingCommand {
         /// The JSON document, or `-` for standard input.
         #[arg(long, value_name = "PATH")]
         file: PathBuf,
+        /// An evidence item the finding cites, `E-12`, from the review's evidence run.
+        /// Repeatable. The document's `evidence_ids` says the same; give one or the other.
+        #[arg(long = "evidence", value_name = "E-ID")]
+        evidence: Vec<String>,
+    },
+
+    /// Change which evidence items a finding cites, replacing the list it has.
+    ///
+    /// Each id must be in the review's evidence run (`evidence show`). Refused once the
+    /// draft is approved, for a finding it posts: a cited screenshot goes up with the review.
+    Edit {
+        /// The review's id.
+        #[arg(long, value_name = "ID")]
+        review: i64,
+        /// The finding's number.
+        #[arg(long, value_name = "FID")]
+        finding: i64,
+        /// An evidence item it cites, `E-12`. Repeatable.
+        #[arg(
+            long = "evidence",
+            value_name = "E-ID",
+            required_unless_present = "clear_evidence"
+        )]
+        evidence: Vec<String>,
+        /// Cite no evidence.
+        #[arg(long, conflicts_with = "evidence")]
+        clear_evidence: bool,
     },
 
     /// Record the GitHub review comment a finding was posted as.
@@ -195,8 +222,12 @@ pub enum FindingCommand {
 
 pub fn run(command: &FindingCommand) -> Result<Report> {
     match command {
-        FindingCommand::Add { review, file } => {
-            let new: NewFinding = read_json(
+        FindingCommand::Add {
+            review,
+            file,
+            evidence,
+        } => {
+            let mut new: NewFinding = read_json(
                 file,
                 Some(&format!(
                     "severity is one of: {}; disposition is one of: {}; \
@@ -207,6 +238,15 @@ pub fn run(command: &FindingCommand) -> Result<Report> {
                     HunkLineMarker::valid_values()
                 )),
             )?;
+            if !evidence.is_empty() {
+                if !new.evidence_ids.is_empty() {
+                    return Err(CliError::bad_input(
+                        "--evidence and the document's evidence_ids",
+                        "give the evidence one way, not both",
+                    ));
+                }
+                new.evidence_ids = evidence.clone();
+            }
             let store = Store::open_default()?;
             let finding = store.add_finding(*review, new)?;
 
@@ -215,6 +255,28 @@ pub fn run(command: &FindingCommand) -> Result<Report> {
                 // The sequence number alone: it is what the next command needs and what
                 // a person quotes.
                 finding.seq.to_string(),
+            ))
+        }
+
+        FindingCommand::Edit {
+            review,
+            finding,
+            evidence,
+            clear_evidence: _,
+        } => {
+            let store = Store::open_default()?;
+            let changed = store.set_finding_evidence_ids(*review, *finding, evidence)?;
+            let cites = if changed.evidence_ids.is_empty() {
+                "no evidence".to_string()
+            } else {
+                changed.evidence_ids.join(", ")
+            };
+            Ok(Report::new(
+                json!({ "finding": changed }),
+                format!(
+                    "finding {} of review {} cites {cites}",
+                    changed.seq, changed.review_id
+                ),
             ))
         }
 

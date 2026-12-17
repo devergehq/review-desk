@@ -681,6 +681,7 @@ pub fn finding(finding: &Finding) -> Value {
         // Empty, not null. A finding with no sibling references has none, which is a
         // measurement; the contract's "null is not zero" rule cuts this way round too.
         "fix_references": finding.fix_references,
+        "evidence_ids": finding.evidence_ids,
         "created_at": rfc3339(finding.created_at),
         "round_status": finding.round_status.as_str(),
         "round_status_by": finding.round_status_by.map(|by| by.as_str()),
@@ -1492,4 +1493,37 @@ pub fn not_checked(source: &str, sentence: Option<&str>) -> Value {
         "sentence" => json!(sentence),
         _ => Value::Null,
     }
+}
+
+/// One evidence run's row: its counts, verdict, page and commit, without the document.
+pub fn evidence_run(run: &review_desk_store::EvidenceRun) -> Value {
+    json!({
+        "review_id": run.review_id,
+        "run": run.run_n,
+        "head_sha": run.head_sha,
+        "scope": run.scope,
+        "decision": run.decision,
+        "headline": run.headline,
+        "criteria_total": run.criteria_total,
+        "criteria_met": run.criteria_met,
+        "drifts": run.drifts,
+        "evidence_total": run.evidence_total,
+        "rows_total": run.rows_total,
+        "rows_met": run.rows_met,
+        "rows_not_run": run.rows_not_run,
+        "open_blockers": run.open_blockers,
+        "artifact_url": run.artifact_url,
+        "schema": run.schema,
+        "put_at": rfc3339(run.put_at),
+    })
+}
+
+/// `getReview.evidence`: the run the review is drawn with, and whether it still holds.
+pub fn review_evidence(evidence: &review_desk_store::ReviewEvidence) -> Value {
+    let mut answer = evidence_run(&evidence.run);
+    answer["stale"] = json!(evidence.stale);
+    answer["stale_rows"] = json!(evidence.stale_rows);
+    answer["stale_flows"] = json!(evidence.stale_flows);
+    answer["stale_files"] = json!(evidence.stale_files);
+    answer
 }

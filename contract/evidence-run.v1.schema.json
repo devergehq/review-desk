@@ -314,6 +314,7 @@
         "file": { "type": "string", "description": "Path relative to evidence.json. Required for screenshot, video and file." },
         "thumb": { "type": "string" },
         "stubbed": { "type": "boolean", "description": "True when anything in this item came from a stub. Shown on the item itself." },
+        "attempt": { "type": "integer", "minimum": 2, "description": "Set on every item of a retried flow's second or later attempt (retry: true). Absent means the first attempt. The flow's `video` is its last attempt's recording." },
         "stub": {
           "description": "Which run.env.stubs entry, or entries when the item shows more than one.",
           "oneOf": [

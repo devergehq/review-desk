@@ -32,7 +32,7 @@ fn contract() -> Value {
 /// pointer, which is how an operation whose response schema is declared inline — `/repos`
 /// is the only one — gets validated against the contract rather than against a
 /// transcription of it.
-fn validator(schema: &str) -> Validator {
+pub(crate) fn validator(schema: &str) -> Validator {
     let pointer = if schema.contains('/') {
         schema.to_string()
     } else {
@@ -52,7 +52,24 @@ fn validator(schema: &str) -> Validator {
     // a JSON Schema validator, which is what makes this work.
     document["$ref"] = json!(pointer);
 
-    jsonschema::validator_for(&document)
+    // `EvidenceRun.document` refers to the evidence-run/v1 schema vendored beside the
+    // contract, as `./evidence-run.v1.schema.json`. The contract has no `$id`, so that
+    // resolves against the validator's default base, and is registered there.
+    let vendored_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../contract/evidence-run.v1.schema.json");
+    let vendored: Value = serde_json::from_str(
+        &std::fs::read_to_string(&vendored_path).expect("the vendored evidence schema"),
+    )
+    .expect("the vendored evidence schema is JSON");
+    let registry = jsonschema::Registry::new()
+        .add("json-schema:///evidence-run.v1.schema.json", vendored)
+        .expect("registering the evidence schema")
+        .prepare()
+        .expect("preparing the registry");
+
+    jsonschema::options()
+        .with_registry(&registry)
+        .build(&document)
         .unwrap_or_else(|error| panic!("building a validator for {pointer}: {error}"))
 }
 
@@ -1516,4 +1533,214 @@ fn the_contracts_repository_pattern_is_the_rule_the_store_enforces() {
             "the store accepts {repo:?}, which the contract refuses"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// Evidence runs (DEV-1550)
+// ---------------------------------------------------------------------------
+
+/// The review's evidence, served on `getReview`.
+fn evidence_of(harness: &common::Harness, review_id: i64) -> Value {
+    let answer = harness.api("GET", &format!("/reviews/{review_id}"), None);
+    assert_eq!(answer.status, 200, "{}", answer.text());
+    assert_valid("ReviewDetail", &answer.json());
+    answer.json()["evidence"].clone()
+}
+
+#[test]
+fn a_review_with_no_evidence_run_serves_null() {
+    let harness = common::start_with_no_github();
+    let seeded = common::seed(&harness.store);
+    assert_eq!(evidence_of(&harness, seeded.review_id), Value::Null);
+}
+
+#[test]
+fn a_run_on_the_head_is_served_fresh_with_its_counts() {
+    let harness = common::start_with_no_github();
+    let seeded = common::seed(&harness.store);
+    let _dir = common::put_evidence(&harness.store, seeded.review_id, "3f9c2ab");
+
+    let evidence = evidence_of(&harness, seeded.review_id);
+    assert_eq!(evidence["run"], 2);
+    assert_eq!(evidence["stale"], false);
+    assert_eq!(evidence["stale_rows"], json!([]));
+    assert_eq!(evidence["criteria_met"], 4);
+    assert_eq!(evidence["evidence_total"], 48);
+
+    let runs = harness.api(
+        "GET",
+        &format!("/reviews/{}/evidence", seeded.review_id),
+        None,
+    );
+    assert_eq!(runs.status, 200, "{}", runs.text());
+    // The list's own schema is inline at a path holding `{reviewId}`, which is not a URI a
+    // validator will take as a reference, so each item is checked against its named schema
+    // and the wrapper by hand; `contract/validate-examples.mjs` checks the whole shape.
+    let listed = runs.json();
+    assert_eq!(
+        listed.as_object().map(|o| o.len()),
+        Some(1),
+        "only `runs`: {listed}"
+    );
+    assert_eq!(listed["runs"].as_array().map(Vec::len), Some(1));
+    assert_valid("EvidenceRunSummary", &listed["runs"][0]);
+
+    let run = harness.api(
+        "GET",
+        &format!("/reviews/{}/evidence/2", seeded.review_id),
+        None,
+    );
+    assert_eq!(run.status, 200, "{}", run.text());
+    assert_valid("EvidenceRun", &run.json());
+    assert_eq!(run.json()["document"]["schema"], "evidence-run/v1");
+}
+
+#[test]
+fn the_evidence_run_schema_refuses_a_document_that_is_not_one() {
+    let harness = common::start_with_no_github();
+    let seeded = common::seed(&harness.store);
+    let _dir = common::put_evidence(&harness.store, seeded.review_id, "3f9c2ab");
+    let mut run = harness
+        .api(
+            "GET",
+            &format!("/reviews/{}/evidence/2", seeded.review_id),
+            None,
+        )
+        .json();
+    run["document"]["run"]["generated_by"] = json!("a sentence, not the object");
+    assert_invalid(
+        "EvidenceRun",
+        &run,
+        "generated_by is an object in evidence-run/v1",
+    );
+}
+
+/// A push after the run: the head moves on the unposted round (DEV-962).
+#[test]
+fn a_run_behind_the_head_is_stale_and_says_when_files_are_not_known() {
+    let harness = common::start_with_no_github();
+    let seeded = common::seed(&harness.store);
+    let _dir = common::put_evidence(&harness.store, seeded.review_id, "3f9c2ab");
+    harness
+        .store
+        .open_review("acme/portal", 412, "a41c9e2")
+        .expect("a push moves the unposted round's head");
+
+    // No commits recorded: the files are not known, and the rows are the open ones and
+    // those an open finding cites — what `rerun.py plan` gives with no files.
+    let evidence = evidence_of(&harness, seeded.review_id);
+    assert_eq!(evidence["stale"], true);
+    assert_eq!(evidence["stale_files"], Value::Null);
+    assert_eq!(evidence["stale_rows"], json!(["M-8", "M-9"]));
+    assert_eq!(evidence["stale_flows"], json!([]));
+
+    // With the commits recorded, the files are known, and a flow whose `touches` match
+    // brings its rows. `rerun.py plan --changed app/codes.mjs` on this document gives these.
+    harness
+        .store
+        .put_round_commits(
+            seeded.review_id,
+            &[
+                review_desk_store::NewRoundCommit {
+                    sha: "3f9c2ab".to_string(),
+                    summary: "the run was here".to_string(),
+                    committed_at: None,
+                    files: vec!["app/server.mjs".to_string()],
+                },
+                review_desk_store::NewRoundCommit {
+                    sha: "a41c9e2".to_string(),
+                    summary: "refuse expired codes".to_string(),
+                    committed_at: None,
+                    files: vec!["app/codes.mjs".to_string()],
+                },
+            ],
+        )
+        .expect("recording the round's commits");
+    let evidence = evidence_of(&harness, seeded.review_id);
+    assert_eq!(evidence["stale_files"], json!(["app/codes.mjs"]));
+    assert_eq!(
+        evidence["stale_rows"],
+        json!(["M-3", "M-4", "M-7", "M-8", "M-9"])
+    );
+    assert_eq!(evidence["stale_flows"], json!(["f2-refusals"]));
+}
+
+#[test]
+fn a_finding_serves_the_evidence_it_cites() {
+    let harness = common::start_with_no_github();
+    let seeded = common::seed(&harness.store);
+    let _dir = common::put_evidence(&harness.store, seeded.review_id, "3f9c2ab");
+    let finding = harness
+        .store
+        .list_findings(seeded.review_id)
+        .expect("the findings")[0]
+        .seq;
+    harness
+        .store
+        .set_finding_evidence_ids(seeded.review_id, finding, &["E-3".into(), "E-1".into()])
+        .expect("citing evidence");
+
+    let answer = harness.api("GET", &format!("/reviews/{}", seeded.review_id), None);
+    assert_valid("ReviewDetail", &answer.json());
+    let served = answer.json()["findings"]
+        .as_array()
+        .and_then(|all| all.iter().find(|f| f["seq"] == finding).cloned())
+        .expect("the finding");
+    assert_eq!(served["evidence_ids"], json!(["E-3", "E-1"]));
+}
+
+#[test]
+fn a_named_file_is_served_and_nothing_else_is() {
+    let harness = common::start_with_no_github();
+    let seeded = common::seed(&harness.store);
+    let dir = common::put_evidence(&harness.store, seeded.review_id, "3f9c2ab");
+    let base = format!("/reviews/{}/evidence/2/files", seeded.review_id);
+
+    let shot = harness.api("GET", &format!("{base}/shots/f1-apply-code-01.png"), None);
+    assert_eq!(shot.status, 200, "{}", shot.text());
+    assert_eq!(shot.header("content-type"), Some("image/png"));
+    assert!(shot
+        .header("content-security-policy")
+        .is_some_and(|csp| csp.contains("sandbox")));
+
+    // A file in the directory the document does not name.
+    std::fs::write(dir.path().join("secret.txt"), "not evidence").unwrap();
+    // A named file replaced by a link that leads out of the directory.
+    let outside = tempfile::TempDir::new().unwrap();
+    std::fs::write(outside.path().join("passwd"), "root").unwrap();
+    std::fs::remove_file(dir.path().join("shots/f1-apply-code-01.png")).ok();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        outside.path().join("passwd"),
+        dir.path().join("shots/f1-apply-code-01.png"),
+    )
+    .unwrap();
+
+    for path in [
+        "secret.txt",
+        "../../../../etc/passwd",
+        "shots/..%2F..%2F..%2Fetc%2Fpasswd",
+        "%2e%2e/%2e%2e/etc/passwd",
+        "shots/f1-apply-code-01.png",
+        "shots/f1-apply-code-02.png",
+    ] {
+        let answer = harness.api("GET", &format!("{base}/{path}"), None);
+        assert_eq!(
+            answer.status,
+            404,
+            "{path} answered {}: {}",
+            answer.status,
+            answer.text()
+        );
+    }
+
+    let other_run = harness.api(
+        "GET",
+        &format!(
+            "/reviews/{}/evidence/9/files/shots/f1-apply-code-01.png",
+            seeded.review_id
+        ),
+        None,
+    );
+    assert_eq!(other_run.status, 404);
 }

@@ -2158,6 +2158,30 @@ CREATE TABLE evidence_runs (
 );
 "#,
     },
+    Migration {
+        version: 31,
+        name: "finding-evidence-ids",
+        sql: r#"
+-- **The evidence a finding cites, by its id in the review's evidence run** -- DEV-1550.
+--
+-- `E-12` names one item of an `evidence-run/v1` document (`evidence_runs`). The Findings tab
+-- draws the item under the code, and the draft carries a cited screenshot into the posted
+-- review (DEV-1554). Rows rather than a JSON column, for the reason `finding_fix_references`
+-- gives: a list the page draws in order, written and read with its finding.
+--
+-- A carry copies them with the finding: a later run keeps every earlier item, so E-12 still
+-- resolves on the next round. No backfill: nothing cited evidence before this.
+CREATE TABLE finding_evidence_ids (
+    review_id   INTEGER NOT NULL,
+    finding_seq INTEGER NOT NULL,
+    position    INTEGER NOT NULL CHECK (position >= 1),
+    evidence_id TEXT    NOT NULL CHECK (evidence_id GLOB 'E-[0-9]*'),
+    PRIMARY KEY (review_id, finding_seq, position),
+    UNIQUE (review_id, finding_seq, evidence_id),
+    FOREIGN KEY (review_id, finding_seq) REFERENCES findings (review_id, seq) ON DELETE CASCADE
+);
+"#,
+    },
 ];
 
 /// The version a freshly created database lands on.

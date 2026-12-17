@@ -1,4 +1,4 @@
-//! Every one of the contract's thirty-three operations is routed and answers.
+//! Every one of the contract's thirty-six operations is routed and answers.
 //!
 //! This walks `Operation::ALL` rather than listing routes by hand, so an operation added
 //! to the contract and not to the server fails here instead of 404ing in a browser.
@@ -10,11 +10,12 @@ use std::collections::BTreeSet;
 use review_desk_server::route::Operation;
 use serde_json::Value;
 
-/// The thirty-three operations. DEV-1346 added the thirty-first, `signIn`; DEV-1334 the
-/// thirty-second and thirty-third, `addFinding` and `dismissSuggestion`.
+/// The thirty-six operations. DEV-1346 added the thirty-first, `signIn`; DEV-1334 the
+/// thirty-second and thirty-third, `addFinding` and `dismissSuggestion`; DEV-1550 the
+/// three evidence reads.
 #[test]
-fn the_contract_has_thirty_three_operations() {
-    assert_eq!(Operation::ALL.len(), 33);
+fn the_contract_has_thirty_six_operations() {
+    assert_eq!(Operation::ALL.len(), 36);
 }
 
 /// The contract's own `paths` and this crate's `Operation` name the same set.
@@ -289,6 +290,28 @@ pub fn call(
     // request's only round, so folding it is correctly refused — a round folds into a newer
     // one, and it has none. Each is pointed at a review it can succeed on, so that this
     // test goes on being about whether the operation is routed and answers.
+    // **An evidence run is recorded first** for the three evidence reads, so each answers
+    // from one rather than with an empty list or a 404. Its directory lives to the end of
+    // this call.
+    let _evidence = matches!(
+        operation,
+        Operation::ListEvidenceRuns { .. }
+            | Operation::GetEvidenceRun { .. }
+            | Operation::GetEvidenceFile { .. }
+    )
+    .then(|| {
+        let head = harness
+            .store
+            .get_review(seeded.review_id)
+            .expect("the review")
+            .head_sha;
+        common::put_evidence(&harness.store, seeded.review_id, &head)
+    });
+    let path = path
+        .replace("/evidence/1", "/evidence/2")
+        .replace("{path}", "shots/f1-apply-code-01.png");
+    let path = path.as_str();
+
     let path = match operation {
         // **A suggestion is answered on a session's reply that parsed**, and the seeded
         // review has none: one is written, suggesting a finding, and the path names it.

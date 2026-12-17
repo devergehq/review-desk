@@ -11,7 +11,7 @@ This repository is at the fourth slice: the store, the commands an agent session
 to record a review, the harvester that reads a posted review's outcomes back from GitHub,
 the dashboard's five screens, the local HTTP server that serves the JSON API and the
 dashboard from one binary, and **the dashboard reading and writing that API**. All
-thirty-three of the contract's operations are answered, and the dashboard calls every one
+thirty-six of the contract's operations are answered, and the dashboard calls every one
 it has a screen for — the two it does not are `GET /timings`, which no screen draws yet,
 and `GET /reviews/{id}/brief/problem-statement`, which a blind pass reads.
 
@@ -580,6 +580,16 @@ Putting the same run again replaces it. **Refused, with nothing recorded:**
 | `not_the_evidence_contract` | It does not validate against `contract/evidence-run.v1.schema.json` |
 | `evidence_off_head` | It was run on a commit that is not the round's head |
 | `older_evidence_run` | The round already holds a later run |
+
+**A finding cites the run's items** with `--evidence`, repeatable, on `finding add`, and
+`finding edit` replaces what one cites (DEV-1550). Each id must be in the review's run, so
+record the run first. `--clear-evidence` cites none. Refused once the draft is approved for a
+finding it posts, because a cited screenshot goes up with the review.
+
+```sh
+review-desk finding add  --review "$REVIEW" --file finding.json --evidence E-12 --evidence E-14
+review-desk finding edit --review "$REVIEW" --finding 3 --evidence E-12
+```
 
 ### The draft
 
@@ -2082,8 +2092,15 @@ the resolver file, the daemon restart, or an apex.
 
 ### Which operations are answered
 
-**All thirty-three**, and the dashboard calls every one it has a screen for. One GET per
+**All thirty-six**, and the dashboard calls every one it has a screen for. One GET per
 screen, and every write the five screens make.
+
+**The three evidence reads (DEV-1550)** are `GET /reviews/{id}/evidence` (the runs, newest
+first), `GET …/evidence/{run}` (one run, its document whole) and
+`GET …/evidence/{run}/files/{path}` (a screenshot or recording the run names, read from its
+directory, 404 for anything else). `GET /reviews/{id}` carries the run the review is drawn
+with as `evidence`, with `stale`, `stale_rows` and `stale_files`, so Overview needs no second
+call. See [docs/evidence-runs.md](docs/evidence-runs.md).
 
 | Screen | Reads | Writes |
 | -- | -- | -- |
@@ -2251,6 +2268,7 @@ the next change is a new entry.
 | 4 | What the local API contract needs: the draft, the per-layer status, the structured option map, rule exceptions, and the twelve columns the four screens read |
 | 5 | The one fact a brief could not hold: whether the developer has to confirm it at all |
 | 30 | `evidence_runs`: one row per evidence run, the document whole and its counts. Versions 6 to 29 are described where they are declared |
+| 31 | `finding_evidence_ids`: the evidence items a finding cites, `E-12`, in order. A carry copies them |
 
 A brief written before migration 5 requires confirmation, which is the only honest
 backfill: it was written under a rule that said the developer confirms, and defaulting it

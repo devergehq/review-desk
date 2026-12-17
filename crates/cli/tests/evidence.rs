@@ -95,3 +95,44 @@ fn standard_input_needs_a_directory() {
     from_stdin(&[]).code(1);
     from_stdin(&["--dir", desk.dir().to_str().unwrap()]).success();
 }
+
+#[test]
+fn finding_edit_replaces_what_a_finding_cites() {
+    let desk = Desk::new();
+    let review = open_review(&desk, "example/larder", "42", "9cf7e93");
+    desk.json(&refs(&put(&review, &example("synthetic.evidence.json"))));
+
+    desk.command()
+        .args([
+            "finding",
+            "add",
+            "--review",
+            &review,
+            "--file",
+            "-",
+            "--evidence",
+            "E-1",
+        ])
+        .write_stdin(r#"{"lens":"the run","severity":"should","claim":"the message is generic"}"#)
+        .assert()
+        .success();
+    fn edit<'a>(review: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
+        let mut arguments = vec!["finding", "edit", "--review", review, "--finding", "1"];
+        arguments.extend_from_slice(extra);
+        arguments
+    }
+    let edited = desk.json(&edit(&review, &["--evidence", "E-3", "--evidence", "E-2"]));
+    assert_eq!(
+        edited["finding"]["evidence_ids"],
+        serde_json::json!(["E-3", "E-2"])
+    );
+
+    let refused = desk.refused_json(&edit(&review, &["--evidence", "E-999"]));
+    assert_eq!(refused["error"]["code"], "unknown_parent");
+
+    assert!(desk
+        .run(&edit(&review, &["--clear-evidence"]))
+        .contains("cites no evidence"));
+    // One or the other, never neither.
+    desk.command().args(edit(&review, &[])).assert().code(1);
+}

@@ -803,6 +803,7 @@ fn carry_evidence_tables(
     seq: i64,
 ) -> Result<()> {
     for table in [
+        "finding_evidence_ids",
         "finding_hunk_lines",
         "finding_fix_references",
         "finding_hunks",
@@ -833,6 +834,13 @@ fn carry_evidence_tables(
              (review_id, finding_seq, position, reference)
          SELECT ?2, finding_seq, position, reference
          FROM finding_fix_references WHERE review_id = ?1 AND finding_seq = ?3",
+        params![from_review_id, into_review_id, seq],
+    )?;
+
+    tx.execute(
+        "INSERT INTO finding_evidence_ids (review_id, finding_seq, position, evidence_id)
+         SELECT ?2, finding_seq, position, evidence_id
+         FROM finding_evidence_ids WHERE review_id = ?1 AND finding_seq = ?3",
         params![from_review_id, into_review_id, seq],
     )?;
 
