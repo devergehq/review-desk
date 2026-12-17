@@ -74,11 +74,29 @@ export const CASE_BANDS = [
   { id: 'not-verified', label: 'Not verified' },
 ] as const
 
-export type CaseBandId = typeof CASE_BANDS[number]['id']
+/**
+ * **The two bands an evidence run adds** (DEV-1552, S21), after *Ticket against what was
+ * built* and before *Approach*: every flow the run drove with its screens, then what the
+ * ticket dropped or added against the spec. A review with no run draws neither, and its rail
+ * does not name them.
+ */
+export const RUN_BANDS = [
+  { id: 'workflows-as-driven', label: 'Workflows, as driven' },
+  { id: 'spec-against-ticket', label: 'Spec against ticket' },
+] as const
+
+export type CaseBandId = typeof CASE_BANDS[number]['id'] | typeof RUN_BANDS[number]['id']
+
+/** The bands the tab draws: `CASE_BANDS`, with `RUN_BANDS` after the ticket's when there is a run. */
+export function caseBands(withRun: boolean): ReadonlyArray<{ id: CaseBandId, label: string }> {
+  if (!withRun) return CASE_BANDS
+  const at = CASE_BANDS.findIndex(band => band.id === 'ticket-against-what-was-built') + 1
+  return [...CASE_BANDS.slice(0, at), ...RUN_BANDS, ...CASE_BANDS.slice(at)]
+}
 
 /** The words a band is headed by, from the one list the rail reads too. */
 export function bandLabel(id: CaseBandId): string {
-  return CASE_BANDS.find(band => band.id === id)!.label
+  return [...CASE_BANDS, ...RUN_BANDS].find(band => band.id === id)!.label
 }
 
 /** Whether this step is one of the three the case page draws. */

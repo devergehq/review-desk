@@ -458,7 +458,19 @@ is the band under *The bottom line*, `EvidenceBand.vue`, from `getReview.evidenc
 - **The headline is the sans**, where S20 drew it in the serif: the serif is the wordmark's
   alone (*A row is a row*).
 
-Rules are in `web/app/utils/evidence.ts`.
+On Understanding (S21) the run adds to the bands that already ask each question, and two of its
+own after *Ticket against what was built*, which the rail names only when there is a run:
+
+- ***Proof*** **beside *Observed***: each criterion's evidence ids, each a link into the run's
+  page, or *not run*; and *Waits on …* under the status, which stays what it is.
+- ***Workflows, as driven***: a card per flow, its steps as a strip of thumbnails captioned
+  with id and step. A flow with a not-met row is washed in `--rd-wrong-wash`, and the last
+  screen that row cites is outlined in `--rd-wrong`. Four across, two on a phone. A close-up
+  fills its frame from the left, because a row crop shown whole is a hairline.
+- ***Spec against ticket***: a row per drift, the kind marked in red at its left edge.
+- ***Not verified*** keeps the review's words first, then *From the evidence run*.
+
+Rules are in `web/app/utils/evidence.ts` (Overview) and `evidenceCase.ts` (Understanding).
 
 ## The case for a change is five bands on one tab and a derived answer line
 

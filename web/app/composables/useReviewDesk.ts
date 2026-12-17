@@ -51,6 +51,7 @@ import {
 
 import type { DeskBackend, DraftEditToRecord } from '~/data/backend'
 
+import { evidenceFileUrl } from '~/data/api'
 import { asDeskError } from '~/data/fault'
 import { chooseSource, loadBackend, sampleWanted, type DeskSourceName } from '~/data/source'
 import { detectEdits, findingsInBody } from '~/utils/draft'
@@ -512,6 +513,16 @@ export function useReviewDesk() {
    * (DEV-1551). `at` is the review and the run together, from `getReview.evidence`; while it
    * is null — no run, or the review not read yet — nothing is asked and `data` stays null.
    */
+  /**
+   * **Where one of a run's files is read from**: the server's file route, which answers only
+   * for a path the document names. Null in sample mode, where no run is on this machine, so a
+   * thumbnail draws its caption in place of a picture that would only 404.
+   */
+  function evidenceFile(reviewId: number, run: number, path: string | null | undefined): string | null {
+    if (!path || isSampleData.value) return null
+    return evidenceFileUrl(reviewId, run, path)
+  }
+
   function evidenceRun(
     at: ComputedRef<{ reviewId: number, run: number } | null>,
   ): DeskResource<EvidenceRun | null> {
@@ -955,6 +966,7 @@ export function useReviewDesk() {
     readAhead,
     draft,
     evidenceRun,
+    evidenceFile,
     session,
     messages,
     duplicateRounds,
