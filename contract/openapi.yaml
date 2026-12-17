@@ -1672,9 +1672,10 @@ components:
           type: array
           items: { type: string, minLength: 1 }
           description: |
-            The flows a re-run would drive again, in the document's order: those whose
-            `touches` match a changed file (a flow with no `touches` touches everything).
-            Empty when not stale, and when `stale_files` is null.
+            The flows a re-run would drive again, in the document's order, as `rerun.py plan`
+            lists them: those whose `touches` match a changed file (a flow with no
+            `touches` touches everything), and every flow of a row it repeats — so an open
+            row's flows are here even when `stale_files` is null. Empty when not stale.
         stale_files:
           type: [array, 'null']
           items: { type: string }

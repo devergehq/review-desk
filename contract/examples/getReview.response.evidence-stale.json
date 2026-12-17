@@ -1000,7 +1000,8 @@
       "M-7"
     ],
     "stale_flows": [
-      "f2-refusals"
+      "f2-refusals",
+      "f3-loyalty-stub"
     ],
     "stale_files": null
   }

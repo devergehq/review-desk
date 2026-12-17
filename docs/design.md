@@ -436,6 +436,30 @@ Two mechanics, both learned the hard way:
   of the fold had its own grid and a 76px indent, and its sentences were a different width
   from the face row's directly above them.
 
+## What the change did when it was run is a band, never a tab
+
+**An evidence run is drawn inside the steps it informs** (DEV-1548, S20–S25), not on a tab of
+its own: Patrick decided on 16 December 2026 that a review has no *Evidence* tab. On Overview it
+is the band under *The bottom line*, `EvidenceBand.vue`, from `getReview.evidence`:
+
+- **The heading names the run and the commit it read**: *From the evidence run · run 3 · read at
+  0077f5d*. Then the verdict's headline, four figures (ticket criteria met, drifts from the
+  spec, evidence items, not run), the ids this review's findings cite, and *Open the evidence
+  page*. Each id links to `<artifact_url>#E-12`; the page opens it with what cites it.
+- **The figures are the run's counted row and draw at once; their second lines come from the
+  document** (`GET …/evidence/{run}`) and draw when it arrives. A line the document cannot
+  support is left out, as `answerFacts` leaves out a fact.
+- **No run, no band**, and no sixth question. With a run, *What you'd be asked* adds *Does it
+  work when you run it?* third, linking to *Understanding › Ticket*; the count reads *of 6*.
+- **A stale run keeps its band**, headed *· stale*, with its figures grey, under an amber
+  banner that names the commit the run drove, the files changed since (or says they are not
+  recorded), and what a re-run repeats: `stale_rows` and `stale_flows`, which are
+  `rerun.py plan`'s own answer, ported and held to it.
+- **The headline is the sans**, where S20 drew it in the serif: the serif is the wordmark's
+  alone (*A row is a row*).
+
+Rules are in `web/app/utils/evidence.ts`.
+
 ## The case for a change is five bands on one tab and a derived answer line
 
 Understand, Alternatives and Solution map were a page each — on review #9639, 3,653 + 3,132
@@ -573,5 +597,6 @@ Neither of these is a decision against; both are waiting on real use.
 | 21 Nov 2026 | Overview is three pages chosen from the record; outcomes are grouped once, each with its basis | `overview.ts`, `sinceYouPosted` |
 | 23 Nov 2026 | Desktop is the target: the shell fills the window, every page has the whole main column, and prose stops at its measure | *Two kinds of screen*; `default.vue`, `shell.spec.ts` |
 | 23 Nov 2026 | The side columns' widths are defaults: each has a drag handle, the width is kept per browser, and the main column keeps 480px | *The application shell*; `utils/columns.ts`, `ColumnHandle.vue` |
+| 18 Dec 2026 | An evidence run is a band inside the steps, never a tab; stale says what a re-run repeats | *What the change did when it was run*; `EvidenceBand.vue`, `evidence.ts` |
 | 15 Nov 2026 | Review Desk never starts, resumes or drives Claude itself; without Allele the conversation is one way | *The application shell*; S11 |
 | 23 Nov 2026 | With Allele, an asked question is handed to the session through Allele, and its line says when | *The application shell*; S11; `deliveryLine` |

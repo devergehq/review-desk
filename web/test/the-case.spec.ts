@@ -441,7 +441,7 @@ describe('what was not verified', () => {
         not_checked: null,
         layers: review.layers.map(layer => layer.name === 'code_review' ? { ...layer, state } : layer),
       }
-      const asked = fiveQuestions(detail as never)[4]!
+      const asked = fiveQuestions(detail as never).find(question => question.asks === 'What wasn\'t checked?')!
       const said = notVerified(null, detail.layers)
       expect(asked.answer, state).toBe(said.says)
       expect(asked.mark, state).toBe(said.mark)
@@ -450,7 +450,7 @@ describe('what was not verified', () => {
 
   it('is the answer Overview gives to What wasn\'t checked?, word for word', () => {
     for (const review of loadSource().reviews) {
-      const asked = fiveQuestions(review as never)[4]!
+      const asked = fiveQuestions(review as never).find(question => question.asks === 'What wasn\'t checked?')!
       const said = notVerified(review.not_checked, review.layers)
       expect(asked.answer, `review ${review.review.id}`).toBe(said.says)
       expect(asked.mark, `review ${review.review.id}`).toBe(said.mark)

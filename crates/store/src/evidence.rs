@@ -353,22 +353,22 @@ fn secret_pairs(text: &str) -> Vec<String> {
 /// unless a change touches the flow that showed them.
 const OPEN_STATUSES: &[&str] = &["partial", "not_met", "diverges", "not_run"];
 
-/// The matrix rows a surgical re-run would repeat, in the document's order: Locus's
-/// `rerun.py plan`, ported so the stale banner names what the worker will actually run.
-///
-/// Every open row; every row an open finding of the run cites; and every row a flow covers
-/// when that flow's `touches` match one of `changed`. A flow that names no `touches` touches
-/// every file, as `rerun.py` says: a flow nobody scoped cannot be skipped honestly.
-pub fn rerun_rows(document: &Value, changed: &[String]) -> Vec<String> {
-    let touched = touched_flows(document, changed);
-    let touched: Vec<&str> = touched.iter().map(String::as_str).collect();
-    rows_to_repeat(document, &touched)
+/// What a surgical re-run would repeat: Locus's `rerun.py plan`, ported so the stale banner
+/// names what the worker will actually run. Rows and flows, each in the document's order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RerunPlan {
+    pub rows: Vec<String>,
+    pub flows: Vec<String>,
 }
 
-/// The flows whose `touches` match one of `changed`, in the document's order. A flow that
-/// names no `touches` touches every file, so it is here whenever anything changed.
-pub fn touched_flows(document: &Value, changed: &[String]) -> Vec<String> {
-    list(document, "flows")
+/// `make_plan`, step for step. A flow is driven again when its `touches` match a changed
+/// file (a flow that names none touches every file). Then, **in one pass in matrix order**,
+/// a row is repeated when it is open, when an open finding cites it, or when one of its
+/// flows (its own, and those of the items it cites) is being driven again; and a repeated
+/// row puts all its flows on the list, which can bring later rows with it. M-3 brings
+/// `f2-search`, and `f2-search` brings M-7, as `rerun.py` does.
+pub fn rerun_plan(document: &Value, changed: &[String]) -> RerunPlan {
+    let mut driven: std::collections::HashSet<String> = list(document, "flows")
         .iter()
         .filter(|flow| {
             let globs: Vec<&str> = list(flow, "touches")
@@ -383,10 +383,8 @@ pub fn touched_flows(document: &Value, changed: &[String]) -> Vec<String> {
                 .any(|file| globs.iter().any(|glob| fnmatch(glob, file)))
         })
         .filter_map(|flow| flow["id"].as_str().map(str::to_string))
-        .collect()
-}
+        .collect();
 
-fn rows_to_repeat(document: &Value, touched: &[&str]) -> Vec<String> {
     let cited_by_open: Vec<&str> = list(document, "findings")
         .iter()
         .filter(|finding| is_open(finding))
@@ -399,23 +397,36 @@ fn rows_to_repeat(document: &Value, touched: &[&str]) -> Vec<String> {
         .filter_map(|item| Some((item["id"].as_str()?, item["flow"].as_str()?)))
         .collect();
 
-    list(document, "matrix")
-        .iter()
-        .filter(|row| {
-            let id = row["id"].as_str().unwrap_or_default();
-            let status = row["status"].as_str().unwrap_or_default();
-            let flows = list(row, "flows").iter().filter_map(Value::as_str).chain(
+    let mut rows = Vec::new();
+    for row in list(document, "matrix") {
+        let id = row["id"].as_str().unwrap_or_default();
+        let status = row["status"].as_str().unwrap_or_default();
+        let flows: std::collections::BTreeSet<&str> = list(row, "flows")
+            .iter()
+            .filter_map(Value::as_str)
+            .chain(
                 list(row, "evidence")
                     .iter()
                     .filter_map(Value::as_str)
                     .filter_map(|item| flow_of.get(item).copied()),
-            );
-            OPEN_STATUSES.contains(&status)
-                || cited_by_open.contains(&id)
-                || flows.into_iter().any(|flow| touched.contains(&flow))
-        })
-        .filter_map(|row| row["id"].as_str().map(str::to_string))
-        .collect()
+            )
+            .collect();
+        let repeated = OPEN_STATUSES.contains(&status)
+            || cited_by_open.contains(&id)
+            || flows.iter().any(|flow| driven.contains(*flow));
+        if repeated {
+            rows.push(id.to_string());
+            driven.extend(flows.iter().map(|flow| flow.to_string()));
+        }
+    }
+
+    let flows = list(document, "flows")
+        .iter()
+        .filter_map(|flow| flow["id"].as_str())
+        .filter(|id| driven.contains(*id))
+        .map(str::to_string)
+        .collect();
+    RerunPlan { rows, flows }
 }
 
 /// Python's `fnmatch.fnmatch` on POSIX, which is what `rerun.py` matches `touches` with:

@@ -1632,7 +1632,7 @@ fn a_run_behind_the_head_is_stale_and_says_when_files_are_not_known() {
     assert_eq!(evidence["stale"], true);
     assert_eq!(evidence["stale_files"], Value::Null);
     assert_eq!(evidence["stale_rows"], json!(["M-8", "M-9"]));
-    assert_eq!(evidence["stale_flows"], json!([]));
+    assert_eq!(evidence["stale_flows"], json!(["f2-refusals", "f3-loyalty-stub"]));
 
     // With the commits recorded, the files are known, and a flow whose `touches` match
     // brings its rows. `rerun.py plan --changed app/codes.mjs` on this document gives these.
@@ -1662,7 +1662,7 @@ fn a_run_behind_the_head_is_stale_and_says_when_files_are_not_known() {
         evidence["stale_rows"],
         json!(["M-3", "M-4", "M-7", "M-8", "M-9"])
     );
-    assert_eq!(evidence["stale_flows"], json!(["f2-refusals"]));
+    assert_eq!(evidence["stale_flows"], json!(["f2-refusals", "f3-loyalty-stub"]));
 }
 
 #[test]

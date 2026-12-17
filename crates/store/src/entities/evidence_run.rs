@@ -289,8 +289,9 @@ pub struct ReviewEvidence {
     pub stale: bool,
     /// What `rerun.py plan` would repeat, in matrix order. Empty when not stale.
     pub stale_rows: Vec<String>,
-    /// The flows a re-run would drive again: those whose `touches` match a changed file.
-    /// Empty when not stale, and when the files are not known.
+    /// The flows a re-run would drive again, as `rerun.py plan` lists them: those whose
+    /// `touches` match a changed file, and every flow of a row it repeats. Empty when not
+    /// stale.
     pub stale_flows: Vec<String>,
     /// The files changed since the run's head, from the commits a session recorded with
     /// `round commits`. **`None` when they are not known**, which is not the same as none:
@@ -330,15 +331,13 @@ impl Store {
 
         let stale_files = self.files_changed_since(&review, &run.head_sha)?;
         let document = self.evidence_value(held_by, run_n)?;
-        let stale_rows =
-            crate::evidence::rerun_rows(&document, stale_files.as_deref().unwrap_or_default());
-        let stale_flows =
-            crate::evidence::touched_flows(&document, stale_files.as_deref().unwrap_or_default());
+        let plan =
+            crate::evidence::rerun_plan(&document, stale_files.as_deref().unwrap_or_default());
         Ok(Some(ReviewEvidence {
             run,
             stale: true,
-            stale_rows,
-            stale_flows,
+            stale_rows: plan.rows,
+            stale_flows: plan.flows,
             stale_files,
         }))
     }

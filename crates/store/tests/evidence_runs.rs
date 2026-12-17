@@ -339,3 +339,26 @@ fn a_carried_finding_keeps_its_evidence_and_the_next_round_still_resolves_it() {
         .set_finding_evidence_ids(second, seq, &["E-1".to_string()])
         .is_ok());
 }
+
+/// The stale banner's rows and flows are what `rerun.py plan` would repeat, on every change
+/// set the fixture holds — its output, recorded from Locus at 92e6613.
+#[test]
+fn the_rerun_plan_agrees_with_locus() {
+    let cases: Value =
+        serde_json::from_str(include_str!("fixtures/evidence/rerun-plan-cases.json")).unwrap();
+    let document: Value = serde_json::from_str(RUN_2).unwrap();
+    let strings = |value: &Value| -> Vec<String> {
+        value
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item.as_str().unwrap().to_string())
+            .collect()
+    };
+    for case in cases["cases"].as_array().unwrap() {
+        let changed = strings(&case["changed"]);
+        let plan = review_desk_store::evidence::rerun_plan(&document, &changed);
+        assert_eq!(plan.rows, strings(&case["rows"]), "rows for {changed:?}");
+        assert_eq!(plan.flows, strings(&case["flows"]), "flows for {changed:?}");
+    }
+}

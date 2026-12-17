@@ -19,6 +19,7 @@ import type {
   ReviewsShown,
   Disposition,
   DraftDetail,
+  EvidenceRun,
   DuplicateRoundsPage,
   Finding,
   FindingDecisionMade,
@@ -61,6 +62,8 @@ export interface DeskBackend {
   listReviews: (repo: string | null, show?: ReviewsShown) => Promise<ReviewList>
   getReview: (reviewId: number) => Promise<ReviewDetail>
   getDraft: (reviewId: number) => Promise<DraftDetail>
+  /** `GET /reviews/{id}/evidence/{run}` — one evidence run, its document whole (DEV-1550). */
+  getEvidenceRun: (reviewId: number, run: number) => Promise<EvidenceRun>
   /**
    * `GET /reviews/{id}/session` — what the review's Allele session is doing, as Allele says.
    *

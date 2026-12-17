@@ -154,6 +154,7 @@ export async function loadBackend(): Promise<DeskBackend> {
     listReviews: api.listReviews,
     getReview: api.getReview,
     getDraft: api.getDraft,
+    getEvidenceRun: api.getEvidenceRun,
     getReviewSession: api.getReviewSession,
     listMessages: api.listMessages,
     listRules: api.listRules,

@@ -65,6 +65,7 @@ import type {
   DeskError,
   Disposition,
   DraftDetail,
+  EvidenceRun,
   DuplicateRoundsPage,
   Finding,
   FindingDecisionMade,
@@ -507,6 +508,17 @@ export function useReviewDesk() {
   }
 
   /**
+   * `GET /reviews/{id}/evidence/{run}` — the run a review is drawn with, its document whole
+   * (DEV-1551). `at` is the review and the run together, from `getReview.evidence`; while it
+   * is null — no run, or the review not read yet — nothing is asked and `data` stays null.
+   */
+  function evidenceRun(
+    at: ComputedRef<{ reviewId: number, run: number } | null>,
+  ): DeskResource<EvidenceRun | null> {
+    return following(at, (from, value) => (value ? from.getEvidenceRun(value.reviewId, value.run) : Promise.resolve(null)))
+  }
+
+  /**
    * `GET /reviews/{id}/session` — what the review's Allele session is doing.
    *
    * **Shared**, because the strip under the trail and the draft page's posting watch both
@@ -942,6 +954,7 @@ export function useReviewDesk() {
     heldReview,
     readAhead,
     draft,
+    evidenceRun,
     session,
     messages,
     duplicateRounds,

@@ -16,6 +16,7 @@
 import type { Finding, ReviewDetail, ReviewLayerName, Severity } from '~/types/desk'
 
 import { mostSeriousFirst, willPost } from './findings'
+import { evidenceAnswer } from './evidence'
 import { count, severityTally } from './format'
 import { BASIS_WORDS, outcomeSaid, sinceYouPosted } from './outcomes'
 import type { GroupedFinding, ReplyBasis, SinceYouPosted } from './outcomes'
@@ -28,7 +29,7 @@ import { bottomLine, builtOption, notVerified, optionsOf } from './theCase'
 export type OverviewSource = Pick<
   ReviewDetail,
   'review' | 'layers' | 'outcomes' | 'draft_status' | 'brief' | 'findings' | 'finding_severities' | 'not_checked'
-  | 'not_for_signing'
+  | 'not_for_signing' | 'evidence'
 >
 
 /* ------------------------------------ The state ------------------------------------- */
@@ -379,6 +380,19 @@ export function fiveQuestions(detail: OverviewSource): Question[] {
         : pending(['alternatives'], `Not started. ${optionsOf(brief ?? ({} as never)).length ? '' : 'No options weighed yet.'}`.trim())),
       link: { label: 'Understanding › Approach', to: `${understanding}#what-was-chosen` },
     },
+    /*
+     * **Asked only when the review has an evidence run** (DEV-1551, S20): a review that was
+     * never run has no answer to it, and a question that can only say "nothing recorded"
+     * would be one more row saying nothing.
+     */
+    ...(detail.evidence
+      ? [{
+          asks: 'Does it work when you run it?',
+          answer: evidenceAnswer(detail.evidence)!,
+          mark: 'written' as const,
+          link: { label: 'Understanding › Ticket', to: `${understanding}#ticket-against-what-was-built` },
+        }]
+      : []),
     {
       asks: 'What\'s wrong with it?',
       ...(graded
