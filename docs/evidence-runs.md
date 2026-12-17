@@ -1,7 +1,11 @@
 **Title for filing:** Review Desk reads evidence runs: the proof inside Overview, Understanding and Findings
 
-**Status: proposed, 16 December 2026. Nothing here is built.** Written for filing as one
-parent issue and six children (the breakdown is at the end). It is a plan, not a record.
+**Status: approved, and being built on this branch (DEV-1548), 18 December 2026.** The breakdown
+at the end says which ticket builds what.
+
+**Revised on 18 December 2026, before building**, to the contract as it stands at Locus
+`febb1a7` and to what the first real run held (FUE-1971, three runs). What moved is under
+[What changed when it met a real run](#what-changed-when-it-met-a-real-run).
 
 **Revised later on 16 December 2026** for Review Desk's five tabs (Overview, Understanding,
 Findings, Draft, Replies). The first version placed evidence in the old seven-layer trail and
@@ -59,6 +63,23 @@ review**, not stay in Review Desk.
 Withdrawn the same day: the earlier question of where evidence sits in the seven layers. It
 was asked of the old trail, and the five tabs have no layers to number.
 
+## What changed when it met a real run
+
+| The plan said | What is so | What is built |
+|---|---|---|
+| A round is one head commit | **An unposted round's head moves** (DEV-962): a push before the review is posted opens no new round | A run is stale when its `head_sha` is not the round's head *now*, on its own round as much as on the next |
+| Four stored counts draw Overview's four numbers | Those four numbers are criteria met, drifts, evidence items and rows not run, and three of them were not stored | Eight counts (below) |
+| One thumbnail per step screenshot | `evidence[]` keeps **every run and every attempt**: F1 was driven five times over three runs, and one attempt was stopped on purpose | A card draws the **last attempt of the flow's last run** (below) |
+| `stubbed` marks an item as not real | `stub` may be a list, and a stub now has an `origin`: `run` (stubbed to get past something) or `change` (the change ships it) | An item is marked *Fixture data* when the change ships the stub, *Stubbed* when the run made it, both when both |
+| Not met means the change fails it | A row may name `blocked_by`: it waits on work outside this change | The row still reads *Not met*, and says what it waits for |
+| A screenshot is a picture of the page | `shot` says `full_page`, `viewport` or `element`, and a close-up names its `target` | The caption says *Close-up* for an element, because a crop is not the screen |
+| The environment is the page's business | `env.capture` and `env.dependencies` say what was left out and what was brought forward | Still the page's: Review Desk stores both and draws neither |
+
+**Which screenshots a flow's card draws.** Items of that flow whose `run` is the flow's `run`,
+after the last recording of that flow and run that is not the flow's own `video`. Each attempt
+ends in a recording and `flow.video` names the one that stands, so this is the attempt that
+stands. The contract has no `attempt` field; if it gains one, that replaces this rule.
+
 ## Where a posted screenshot lives
 
 **On the repository's `pr-assets` branch, as every Deverge PR image already does.** GitHub has
@@ -89,11 +110,12 @@ One new table, **`evidence_runs`**, one row per run of a review's evidence:
 |---|---|---|
 | `review_id` | the review (round) it belongs to | a round is one head commit |
 | `run_n` | the document's `runs[-1].n` | **unique with `review_id`**: a second `put` of the same run replaces it, and an older `run_n` is refused |
-| `head_sha` | `run.head_sha` | must equal the round's head, or the put is refused (below) |
+| `head_sha` | `run.head_sha` | must be the round's head when it is put, or the put is refused (below). Either may be an abbreviation of the other |
 | `scope` | `full` or `surgical` | |
 | `decision`, `headline` | from `verdict` | what Overview draws without opening the document |
-| `rows_total`, `rows_met`, `rows_not_run`, `open_blockers` | counted at ingest | Overview's four numbers, without opening the document |
-| `artifact_url` | `run.artifact_url`, or `--artifact` | the published page |
+| `criteria_total`, `criteria_met`, `drifts`, `evidence_total`, `rows_not_run` | counted at ingest | Overview's four numbers, without opening the document. `drifts` is every trace note that is not `consistent` |
+| `rows_total`, `rows_met`, `open_blockers` | counted at ingest | What `evidence show` prints beside them |
+| `artifact_url` | `--artifact`, or `run.artifact_url` | the published page; `https://` only, because it is drawn as a link. Null until it is published |
 | `dir` | the evidence directory on this machine | files are served from here, never copied into the DB |
 | `document` | the whole `evidence.json`, as written | the screens read this; it is the contract |
 | `schema` | `evidence-run/v1` | a v2 document is refused until a reader for it exists |
@@ -111,23 +133,29 @@ review-desk evidence put --review "$REVIEW" --file "$EV/site/evidence.json" \
 ```
 
 1. **Validates against `contract/evidence-run.v1.schema.json`**, vendored from Locus. The `$id`
-   and a sha256 are pinned in `contract/README.md`, and a check fails when they drift.
+   and a sha256 are pinned in `contract/README.md`, and a test fails when they drift.
 2. **Refuses a document with a secret in it**, using the same rules as Locus's
    `evidence_lint.py`: an `Authorization` or `Cookie` header not `[REDACTED]`, a secret-named
-   field, a bearer token or a JWT. Review Desk serves this document over HTTP, so it is the last
+   field, a bearer token, a JWT, an API key, and the same inside a string: a form-encoded or
+   JSON body kept as text, a URL's query, an OAuth code beside its `state`. Review Desk serves this document over HTTP, so it is the last
    gate before one does.
 3. **Refuses a head that is not the round's head.** Evidence from another commit belongs to
    another round. Exit 1, naming both shas.
-4. Upserts the row.
-5. Prints the row as JSON with `--json`.
+4. **Refuses a `run_n` lower than the newest recorded on this round.** A fresh evidence directory
+   starts again at run 1, so on a round that already holds run 2 it is refused; continue the
+   directory with `rerun.py` instead.
+5. Upserts the row.
+6. Prints the row as JSON with `--json`.
 
 `review-desk evidence show --review N [--run K] [--json]` reads it back. The worker uses it
 to cite ids it knows are recorded.
 
 ### Rounds and runs
 
-A round is one head commit, and a surgical re-run happens because a new commit arrived. **So
-run N of the evidence is normally recorded on round N.** The document carries every run
+A surgical re-run happens because a new commit arrived. **Where it is recorded depends on whether
+the review was posted in between** (DEV-962): a push to an unposted round moves that round's head,
+so runs 1 and 2 sit on one round; a push after posting opens the next round, so run 2 sits on
+round 2. The document carries every run
 before it in `runs[]` and in each row's `history[]`. Round 2's record therefore shows run 1 →
 run 2 on its own, and **nothing is copied between rounds**.
 
@@ -153,8 +181,9 @@ of the Understanding tab. A review with no evidence run draws no band, not an em
 | **Overview · *What you'd be asked*** (S20) | "Does it work when you run it?", answered from the verdict, linking to *Understanding › Ticket* | `verdict` |
 | **Understanding · *Ticket against what was built*** (S21) | A *Proof* column: each criterion's E-ids, or *not run*. *Observed* comes from the matrix when the review recorded none. A recorded criterion always wins | `document.acceptance`, `matrix` |
 | **Understanding · new band *Spec against ticket*** (S21) | One row per drift: *Dropped*, *Beyond the ticket*, *Mistranslated*, *Decided otherwise*, with the ids it joins (`spec §4.2 → —`), one plain line and its proof. *Consistent* notes are not drawn | `trace_notes` |
+| **Understanding · waits on** | A row or criterion that names `blocked_by` says *Waits on FUE-1970* beside its status, which stays what it is | `matrix[].blocked_by` |
 | **Understanding · *Not verified*** (S21) | `plan.not_run` lines and not-run rows appended under the review's own, ending *From the evidence run* | `plan.not_run`, `matrix` |
-| **Understanding · new band *Workflows, as driven*** (S21) | One card per flow: its name, status and criterion, then its steps as a strip of screen thumbnails with E-id and caption. A failing flow is washed red and its failing screen outlined. A thumbnail opens the page at its E-id | `flows[]`, `flows[].steps[].evidence`, `evidence[]` (kind `screenshot`) |
+| **Understanding · new band *Workflows, as driven*** (S21) | One card per flow: its name, status and criterion, then its steps as a strip of screen thumbnails with E-id and caption. A flow whose rows include one not met is washed red, and the last screen a not-met row cites is outlined. A thumbnail opens the page at its E-id | `flows[]`, `flows[].steps[].evidence`, `evidence[]` (kind `screenshot`) |
 | **Findings · list** (S22) | A picture mark on a row whose finding cites a screenshot | `finding.evidence_ids` |
 | **Findings · selected finding** (S22, S22b) | Under the code, *From the evidence run*: **the screenshot** when one is cited, with the one line that says what is wrong in it; otherwise the recorded rows, log line or request as a dark card. Then the other E-ids in a row, and *Open E-12*. The finding's basis reads *Ran* | `finding.evidence_ids`, `evidence[]` |
 | **Draft · GitHub preview** (S25) | Each posted finding that cites a screenshot shows it under its prose, captioned with its E-id and run. A check, *Screenshots, checked for secrets*, counts what will be attached. A note says where it will live | `finding.evidence_ids`, `evidence[]` |
@@ -168,9 +197,13 @@ lightbox with what cites it. Review Desk draws one card per cited item and never
 else is a 404, as is a review whose `dir` has been moved or cleaned. The card then reads
 *File no longer on this machine* and still links to the page, which keeps its own copy.
 
-**Rounds.** A new commit opens a new round, which has no run of its own until the worker
-re-runs. Until then `getReview.evidence` returns the review's newest run with `stale: true`
-and the rows the re-run plan would repeat, so the banner can name them.
+**Stale.** When the round has no run of its own, `getReview.evidence` returns the newest run of
+the nearest earlier round that has one. Either way `stale` is true when that run's `head_sha` is
+not the round's head now, and `stale_rows` names the rows `rerun.py plan` would repeat: every
+open row, every row an open finding cites, and every row a flow covers when its `touches` match a
+changed file. The changed files are the commits the session recorded with `round commits`.
+**When none are recorded, `stale_files` is null, not empty**, the rows are the open ones only, and
+the banner says the files are not known.
 
 ## Contract changes (all additive)
 
@@ -179,8 +212,8 @@ and the rows the re-run plan would repeat, so the banner can name them.
 | `GET /reviews/{id}/evidence` | new: the review's runs, newest first, as `EvidenceRunSummary` (the counted columns, no document) |
 | `GET /reviews/{id}/evidence/{run}` | new: `EvidenceRun`, whose `document` is `$ref` to the vendored `evidence-run.v1.schema.json` |
 | `GET /reviews/{id}/evidence/{run}/files/{path}` | new: the file, by content type; 404 outside `dir` |
-| `getReview` | adds `evidence: EvidenceRunSummary \| null`, the review's newest run, with `stale: bool` and `stale_rows: string[]` (rows whose flows touch files changed since its head), so Overview needs no second call |
-| `Finding` | adds `evidence_ids: string[]`, empty by default. `finding add` and `finding edit` take `--evidence E-14` (repeatable). `harvest` leaves it alone |
+| `getReview` | adds `evidence: EvidenceRunSummary \| null`, the review's newest run, with `stale: bool`, `stale_rows: string[]` and `stale_files: string[] \| null` (above), so Overview needs no second call |
+| `Finding` | adds `evidence_ids: string[]`, empty by default. `finding add` and `finding edit` take `--evidence E-14` (repeatable); `finding edit` is new, changes only this, and replaces the list. `carry_finding` copies them with the finding. `harvest` leaves it alone |
 
 `validate-examples.mjs` gains an example for each, made from Locus's
 `skills/evidence-run/examples/synthetic.evidence.json`.
@@ -215,7 +248,7 @@ and the rows the re-run plan would repeat, so the banner can name them.
    `consistent`.
 9. A finding recorded with `--evidence E-12` shows E-12's card under its code, and *Open E-12*
    goes to `<artifact_url>#E-12`.
-10. On round 2 before a re-run, Overview shows the stale banner naming the rows in
+10. After a push and before a re-run, on the same unposted round or on round 2, Overview shows the stale banner naming the rows in
     `stale_rows`, and the band's numbers are grey.
 11. Understanding draws one *Workflows, as driven* card per flow, with one thumbnail per step
     screenshot, and the not-met flow's failing screen outlined.
