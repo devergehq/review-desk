@@ -69,5 +69,6 @@
     "requested_at": null,
     "filed_at": null
   },
-  "not_for_signing": null
+  "not_for_signing": null,
+  "screenshots": []
 }

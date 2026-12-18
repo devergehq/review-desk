@@ -2182,6 +2182,23 @@ CREATE TABLE finding_evidence_ids (
 );
 "#,
     },
+    Migration {
+        version: 32,
+        name: "repository-settings",
+        sql: r#"
+-- **What Review Desk is told about a repository**, one row per repository -- DEV-1554.
+--
+-- One setting so far: which folder of the `pr-assets` branch a review's screenshots go in.
+-- Each repository already has its style -- `pr-<n>/` in Fini, the ticket key in tc-portal --
+-- and the address is composed into the body the developer signs off, so it is decided from
+-- this row and never guessed. No row is the default, `pr`.
+CREATE TABLE repository_settings (
+    repo             TEXT    PRIMARY KEY,
+    pr_assets_folder TEXT    NOT NULL DEFAULT 'pr' CHECK (pr_assets_folder IN ('pr', 'ticket')),
+    updated_at       INTEGER NOT NULL
+);
+"#,
+    },
 ];
 
 /// The version a freshly created database lands on.

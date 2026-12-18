@@ -2027,6 +2027,13 @@ fn draft_detail(store: &Store, review_id: i64) -> Value {
             "severity": finding.severity,
         })).collect::<Vec<_>>(),
         "nit_ticket": nit_ticket_document(&store.nit_ticket(review_id).expect("the ticket")),
+        // The screenshots the posted findings cite, from the review's evidence run (DEV-1554).
+        "screenshots": store
+            .posted_shots(review_id)
+            .expect("the screenshots")
+            .iter()
+            .map(|shot| serde_json::to_value(shot).expect("a screenshot as JSON"))
+            .collect::<Vec<_>>(),
     })
 }
 

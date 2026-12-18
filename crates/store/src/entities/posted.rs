@@ -55,6 +55,15 @@ pub struct PendingPost {
     pub tag: String,
 }
 
+impl PendingPost {
+    /// Whether what is sent — the body or a thread — links `url`. `post` commits a
+    /// screenshot only when it does, so the branch never gains an image the signed-off
+    /// review does not show (DEV-1554).
+    pub fn body_carries(&self, url: &str) -> bool {
+        self.body.contains(url) || self.threads.iter().any(|thread| thread.body.contains(url))
+    }
+}
+
 impl Store {
     /// This database's install id: random, written once by migration 25.
     pub fn install_id(&self) -> Result<String> {

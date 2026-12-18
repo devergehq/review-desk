@@ -4594,7 +4594,7 @@ components:
       additionalProperties: false
       required:
         [draft, shown, review, lint, sections, threads, body_is_stale, edits, held_back,
-         nit_ticket, not_for_signing]
+         nit_ticket, not_for_signing, screenshots]
       description: Everything the Draft preview screen shows.
       properties:
         draft: { $ref: '#/components/schemas/Draft' }
@@ -4674,6 +4674,47 @@ components:
           type: array
           items: { $ref: '#/components/schemas/HeldBackFinding' }
         nit_ticket: { $ref: '#/components/schemas/NitTicket' }
+        screenshots:
+          type: array
+          items: { $ref: '#/components/schemas/DraftScreenshot' }
+          description: |
+            The screenshots of the review's evidence run that the posted findings cite
+            (DEV-1554, S25), finding by finding in the order each cites them — the attached
+            ones and the refused. Empty with no run, or when no posted finding cites one.
+
+            **An attached one is in the body already**, as an image linked raw from the
+            repository's `pr-assets` branch, so it is part of what is signed off. It is not
+            on GitHub yet: `review-desk post` commits it there, at sign-off, before the review
+            is sent. Until then the screen previews it from `file`, through
+            `getEvidenceFile`, and never from the run's page.
+
+    DraftScreenshot:
+      type: object
+      additionalProperties: false
+      required: [finding_seq, id, run, head_sha, caption, file, asset_path, raw_url, refused]
+      description: One cited screenshot of a posted finding, and where it goes at sign-off.
+      properties:
+        finding_seq: { type: integer }
+        id: { type: string, pattern: '^E-[0-9]+$' }
+        run: { type: integer, minimum: 1, description: The run that took it. }
+        head_sha: { type: string, description: The commit that run was at. }
+        caption: { type: string }
+        file:
+          type: string
+          description: The item's file, relative to the run's directory, for the preview.
+        asset_path:
+          type: string
+          description: Where it is committed under the `pr-assets` branch, `pr-62/E-105-confirm-withdraw.png`.
+        raw_url:
+          type: string
+          description: The address the posted review links, on raw.githubusercontent.com.
+        refused:
+          type: [string, 'null']
+          description: |
+            Why it is not attached — a credential in its item, named by where it is, or
+            its file no longer on this machine — or null when it is. A refused screenshot
+            is not in the body and is never committed; the screen names it under
+            *Screenshots, checked for secrets*.
 
     SaveDraftRequest:
       type: object

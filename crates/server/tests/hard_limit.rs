@@ -299,11 +299,22 @@ fn refused() -> Vec<Refused> {
             applies: rust_that_ships,
             // `use std::process::{Command, Stdio}`, the one `Command::new(&self.program)`, and
             // the `std::process::Output` its test double builds: three, and a fourth fails.
-            allowed: &[(
-                "crates/harvest/src/gh.rs",
-                3,
-                "the harvest reads GitHub through `gh`, the one process Review Desk runs",
-            )],
+            //
+            // And `git`, in `review-desk post` alone (DEV-1554): `use std::process::Command`,
+            // its `Command::new("git")` and the `.output()` it reads. It commits a signed-off
+            // review's screenshots to `pr-assets` and pushes; it drives nothing but git.
+            allowed: &[
+                (
+                    "crates/harvest/src/gh.rs",
+                    3,
+                    "the harvest reads GitHub through `gh`, the one process Review Desk runs",
+                ),
+                (
+                    "crates/cli/src/assets.rs",
+                    3,
+                    "post commits the signed-off review's screenshots to pr-assets with git",
+                ),
+            ],
         },
         Refused {
             name: "a process API in the dashboard",

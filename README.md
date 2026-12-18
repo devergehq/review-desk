@@ -591,6 +591,21 @@ review-desk finding add  --review "$REVIEW" --file finding.json --evidence E-12 
 review-desk finding edit --review "$REVIEW" --finding 3 --evidence E-12
 ```
 
+**A cited screenshot posts with the review** (DEV-1554). A composed draft carries each one
+under its finding as an image linked raw from the repository's `pr-assets` branch, so the
+address is part of what is signed off, and `post` commits the images there after checking the
+sign-off and before sending the review. If that commit or push fails, nothing is posted
+(`pr_assets_failed`). The folder is the repository's style, set once:
+
+```sh
+review-desk repo pr-assets --repo Trilogy-Care/tc-portal --folder ticket   # pr-assets/<ticket>/
+review-desk repo pr-assets --repo devergehq/fini                           # pr-assets/pr-<n>/, the default
+```
+
+A `ticket` repository's review with no ticket is refused rather than filed under `pr-<n>/`.
+[docs/evidence-runs.md](docs/evidence-runs.md), *Where a posted screenshot lives*, has the
+rest.
+
 ### The draft
 
 `draft put` stores the review body and marks it ready for the developer. The file is
@@ -2269,6 +2284,7 @@ the next change is a new entry.
 | 5 | The one fact a brief could not hold: whether the developer has to confirm it at all |
 | 30 | `evidence_runs`: one row per evidence run, the document whole and its counts. Versions 6 to 29 are described where they are declared |
 | 31 | `finding_evidence_ids`: the evidence items a finding cites, `E-12`, in order. A carry copies them |
+| 32 | `repository_settings`: what Review Desk is told about a repository, one row each. So far the `pr-assets` folder style, `pr` or `ticket`; no row is `pr` |
 
 A brief written before migration 5 requires confirmation, which is the only honest
 backfill: it was written under a rule that said the developer confirms, and defaulting it

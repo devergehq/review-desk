@@ -82,6 +82,15 @@ function render(markdown: string): string {
   margin-top: 0;
 }
 
+/* A screenshot the review carries (DEV-1554) never pushes the column sideways. */
+.rd-md :deep(img) {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--rd-line);
+  border-radius: var(--rd-radius-sm);
+}
+
 .rd-md :deep(p) {
   margin: 0 0 12px;
 }

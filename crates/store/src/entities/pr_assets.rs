@@ -1,0 +1,345 @@
+//! The screenshots a posted review carries — DEV-1554, S25.
+//!
+//! **The evidence page is private; the review is not.** A screenshot reaches the author only
+//! if it is in the GitHub review itself, so a posted finding that cites a screenshot carries
+//! it, as an image linked raw from the repository's `pr-assets` branch — where every Deverge
+//! pull request's images already live (`docs/evidence-runs.md`, "Where a posted screenshot
+//! lives"). Never the run's page as the image's source: that page is private, and an image
+//! from it renders for nobody but its owner.
+//!
+//! **The address is known before anything is committed**, which is what lets it be part of
+//! what the developer signs off: `pr-assets/<folder>/E-<id>-<slug>.png` is decided by the
+//! review, the item, its caption and the repository's folder style (`pr-<n>` or the ticket
+//! key, `repo pr-assets`), and composing it into the body changes nothing on
+//! GitHub. The commit happens at post, and only there (`review-desk post`).
+//!
+//! **A screenshot is attached only when its item passes the secret check and its file is
+//! there.** The item is the record the run kept about the picture — caption, what it showed,
+//! the element it was cut to — and the same check `evidence put` runs on the document runs
+//! on it; a file no longer on this machine cannot be committed. Either way the screenshot is
+//! left out of the body and named, never posted as a broken or a leaking image.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::error::{Result, StoreError};
+use crate::evidence::find_secrets;
+use crate::Store;
+
+/// The branch every image is committed to.
+pub const PR_ASSETS_BRANCH: &str = "pr-assets";
+
+/// One cited screenshot of a posted finding, and where it goes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PostedShot {
+    pub finding_seq: i64,
+    /// `E-12`.
+    pub id: String,
+    /// The run that took it, and the commit that run was at.
+    pub run: i64,
+    pub head_sha: String,
+    pub caption: String,
+    /// The item's file, relative to the run's directory: what the dashboard previews.
+    pub file: String,
+    /// Where it is on this machine, to commit from.
+    #[serde(skip)]
+    pub source: PathBuf,
+    /// `pr-62/E-12-empty-definition-export.png`, under the `pr-assets` branch.
+    pub asset_path: String,
+    /// `https://raw.githubusercontent.com/<repo>/pr-assets/<asset_path>`.
+    pub raw_url: String,
+    /// Why it is not attached: a credential in its item, or no file. `None` when attached.
+    pub refused: Option<String>,
+}
+
+impl PostedShot {
+    pub fn attached(&self) -> bool {
+        self.refused.is_none()
+    }
+
+    /// The two lines a finding carries for it, under its text: the image, then its caption
+    /// in small type — the id and the run, as S25 draws it.
+    pub fn markdown(&self) -> String {
+        format!(
+            "![{id} · {caption}]({url})\n<sub>{id} · run {run} at {sha}</sub>",
+            id = self.id,
+            caption = self.caption.replace(['[', ']'], ""),
+            url = self.raw_url,
+            run = self.run,
+            sha = short(&self.head_sha),
+        )
+    }
+}
+
+/// Which folder of `pr-assets` a repository's review screenshots go in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrAssetsFolder {
+    /// `pr-<n>/`, as `devergehq/fini` does. The default.
+    Pr,
+    /// The review's ticket key, `FUE-1971/`, as `Trilogy-Care/tc-portal` does.
+    Ticket,
+}
+
+impl PrAssetsFolder {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PrAssetsFolder::Pr => "pr",
+            PrAssetsFolder::Ticket => "ticket",
+        }
+    }
+
+    pub fn parse(value: &str) -> Result<Self> {
+        match value {
+            "pr" => Ok(PrAssetsFolder::Pr),
+            "ticket" => Ok(PrAssetsFolder::Ticket),
+            other => Err(StoreError::InvalidValue {
+                field: "pr_assets_folder",
+                value: other.to_string(),
+                expected: "pr (pr-<n>/, the default) or ticket (the review's ticket key)"
+                    .to_string(),
+            }),
+        }
+    }
+}
+
+impl Store {
+    /// The folder style `repo` files its review screenshots under; `pr` unless set.
+    pub fn pr_assets_folder(&self, repo: &str) -> Result<PrAssetsFolder> {
+        folder_style(&self.conn, repo)
+    }
+
+    /// Set it. **A draft already composed keeps the addresses it was composed with** until
+    /// it is written again; one already signed off then no longer matches, and `post`
+    /// refuses it rather than posting an address the developer did not read.
+    pub fn set_pr_assets_folder(
+        &self,
+        repo: &str,
+        folder: PrAssetsFolder,
+    ) -> Result<PrAssetsFolder> {
+        if !crate::normalise::is_repo_name(repo) {
+            return Err(StoreError::InvalidValue {
+                field: "repo",
+                value: repo.to_string(),
+                expected: "owner/name".to_string(),
+            });
+        }
+        self.conn.execute(
+            "INSERT INTO repository_settings (repo, pr_assets_folder, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT (repo) DO UPDATE SET
+                 pr_assets_folder = excluded.pr_assets_folder,
+                 updated_at       = excluded.updated_at",
+            params![repo, folder.as_str(), self.now()],
+        )?;
+        Ok(folder)
+    }
+
+    /// Every cited screenshot of the review's findings, attached or refused, finding by
+    /// finding in the order each cites them. The Draft's check and `post` both read it.
+    pub fn posted_shots(&self, review_id: i64) -> Result<Vec<PostedShot>> {
+        Ok(shots_by_finding(&self.conn, review_id)?
+            .into_values()
+            .flatten()
+            .collect())
+    }
+}
+
+/// The same, by finding. Empty when the review has no evidence run.
+pub(crate) fn shots_by_finding(
+    conn: &Connection,
+    review_id: i64,
+) -> Result<BTreeMap<i64, Vec<PostedShot>>> {
+    let Some((document, dir, row_head)) = conn
+        .query_row(
+            "SELECT document, dir, head_sha FROM evidence_runs
+             WHERE review_id = ?1 ORDER BY run_n DESC LIMIT 1",
+            params![review_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .optional()?
+    else {
+        return Ok(BTreeMap::new());
+    };
+    let (repo, pr, ticket): (String, i64, Option<String>) = conn.query_row(
+        "SELECT repo, pr, ticket_id FROM reviews WHERE id = ?1",
+        params![review_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    // Decided once the review is known to carry a screenshot: a `ticket` repository's review
+    // with no ticket is refused only when there is an image to file.
+    let style = folder_style(conn, &repo)?;
+    // Checked against the schema when it was put; a document that no longer reads carries
+    // no screenshot rather than refusing to compose the draft at all.
+    let Ok(document) = serde_json::from_str::<Value>(&document) else {
+        return Ok(BTreeMap::new());
+    };
+
+    let items: BTreeMap<&str, &Value> = document["evidence"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| item["kind"] == "screenshot")
+        .filter_map(|item| Some((item["id"].as_str()?, item)))
+        .collect();
+    let heads: BTreeMap<i64, &str> = document["runs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|run| Some((run["n"].as_i64()?, run["head_sha"].as_str()?)))
+        .collect();
+
+    let mut cited = conn.prepare(
+        "SELECT finding_seq, evidence_id FROM finding_evidence_ids
+         WHERE review_id = ?1 ORDER BY finding_seq, position",
+    )?;
+    let mut shots = BTreeMap::<i64, Vec<PostedShot>>::new();
+    for row in cited.query_map(params![review_id], |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+    })? {
+        let (seq, id) = row?;
+        let Some(item) = items.get(id.as_str()) else {
+            continue;
+        };
+        let Some(file) = item["file"].as_str() else {
+            continue;
+        };
+        let folder = folder(style, pr, ticket.as_deref(), &repo)?;
+        let run = item["run"].as_i64().unwrap_or(1);
+        let caption = item["caption"].as_str().unwrap_or(&id).to_string();
+        let asset_path = format!("{folder}/{id}-{}.png", slug(&caption));
+        let source = Path::new(&dir).join(file);
+        shots.entry(seq).or_default().push(PostedShot {
+            finding_seq: seq,
+            raw_url: format!(
+                "https://raw.githubusercontent.com/{repo}/{PR_ASSETS_BRANCH}/{asset_path}"
+            ),
+            refused: refusal(item, &source),
+            id,
+            run,
+            head_sha: heads.get(&run).copied().unwrap_or(&row_head).to_string(),
+            caption,
+            file: file.to_string(),
+            source,
+            asset_path,
+        });
+    }
+    Ok(shots)
+}
+
+/// Why a screenshot cannot be attached, or `None`.
+fn refusal(item: &Value, source: &Path) -> Option<String> {
+    if let Some(found) = find_secrets(item).first() {
+        let at = found.at.trim_start_matches('$').trim_start_matches('.');
+        return Some(format!(
+            "{} at {}",
+            found.what,
+            if at.is_empty() { "the item" } else { at }
+        ));
+    }
+    if !source.is_file() {
+        return Some("file no longer on this machine".to_string());
+    }
+    None
+}
+
+fn folder_style(conn: &Connection, repo: &str) -> Result<PrAssetsFolder> {
+    let held: Option<String> = conn
+        .query_row(
+            "SELECT pr_assets_folder FROM repository_settings WHERE repo = ?1",
+            params![repo],
+            |row| row.get(0),
+        )
+        .optional()?;
+    held.map_or(Ok(PrAssetsFolder::Pr), |value| {
+        PrAssetsFolder::parse(&value)
+    })
+}
+
+/// The folder a review's images go in, in the style its repository uses: `pr-<n>`, or the
+/// review's ticket key.
+///
+/// **A `ticket` repository's review with no ticket is refused, never filed under `pr-<n>`.**
+/// The body would link a folder nobody in that repository looks in, and the developer would
+/// have signed off an address that is not the repository's. The way out is to link the
+/// ticket (`review open --ticket` on the same head) or set the repository back to `pr`.
+fn folder(style: PrAssetsFolder, pr: i64, ticket: Option<&str>, repo: &str) -> Result<String> {
+    match style {
+        PrAssetsFolder::Pr => Ok(format!("pr-{pr}")),
+        PrAssetsFolder::Ticket => {
+            let key: String = ticket
+                .unwrap_or_default()
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .collect();
+            if key.is_empty() {
+                return Err(StoreError::InvalidValue {
+                    field: "ticket_id",
+                    value: String::new(),
+                    expected: format!(
+                        "a ticket key on this review: {repo} files review screenshots under \
+                         pr-assets/<ticket>/, and this review cites a screenshot but has no \
+                         ticket. Give it with `review open --ticket` on the same head, or set the repository \
+                         back with `repo pr-assets --repo {repo} --folder pr`"
+                    ),
+                });
+            }
+            Ok(key)
+        }
+    }
+}
+
+/// A caption as a file name: lowercase words joined by `-`, at most 48 characters.
+pub(crate) fn slug(caption: &str) -> String {
+    let mut out = String::new();
+    for word in caption
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+    {
+        if out.len() + word.len() + 1 > 48 {
+            break;
+        }
+        if !out.is_empty() {
+            out.push('-');
+        }
+        out.push_str(&word.to_ascii_lowercase());
+    }
+    if out.is_empty() {
+        "screenshot".to_string()
+    } else {
+        out
+    }
+}
+
+fn short(sha: &str) -> &str {
+    sha.get(..7).unwrap_or(sha)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::slug;
+
+    #[test]
+    fn a_caption_becomes_a_file_name() {
+        assert_eq!(
+            slug("Reload after the withdraw"),
+            "reload-after-the-withdraw"
+        );
+        assert_eq!(slug("Sidebar \"Clients\""), "sidebar-clients");
+        assert_eq!(slug("«»"), "screenshot");
+        assert!(slug(&"word ".repeat(40)).len() <= 48);
+    }
+}

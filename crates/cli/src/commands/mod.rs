@@ -15,6 +15,7 @@ mod message;
 mod outcome;
 mod post;
 mod provenance;
+mod repo;
 mod review;
 mod round;
 mod rules;
@@ -68,6 +69,11 @@ enum Command {
     Draft {
         #[command(subcommand)]
         command: draft::DraftCommand,
+    },
+    /// What Review Desk is told about a repository: where its review screenshots go.
+    Repo {
+        #[command(subcommand)]
+        command: repo::RepoCommand,
     },
     /// Record what the change did when it was run, and read it back.
     Evidence {
@@ -127,6 +133,7 @@ pub fn run(cli: &Cli) -> Result<Report> {
         Command::Layer { command } => layer::run(command),
         Command::Draft { command } => draft::run(command),
         Command::Evidence { command } => evidence::run(command),
+        Command::Repo { command } => repo::run(command),
         Command::Finding { command } => finding::run(command),
         Command::Outcome { command } => outcome::run(command),
         Command::Provenance { command } => provenance::run(command),

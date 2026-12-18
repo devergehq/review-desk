@@ -628,6 +628,13 @@ impl Records {
     }
 
     /// The inline threads the draft hands over, in severity order.
+    pub fn posted_shots(
+        &self,
+        review_id: i64,
+    ) -> Result<Vec<review_desk_store::PostedShot>, ApiError> {
+        self.with(|store| store.posted_shots(review_id))
+    }
+
     pub fn draft_threads(&self, review_id: i64) -> Result<Vec<DraftThread>, ApiError> {
         self.with(|store| store.draft_threads(review_id))
     }

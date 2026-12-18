@@ -243,6 +243,7 @@ export type DraftSectionKind = Schema['DraftSectionKind']
  * drawn from the body alone would not be showing what posts.
  */
 export type DraftThread = Schema['DraftThread']
+export type DraftScreenshot = Schema['DraftScreenshot']
 export type DraftLint = Schema['DraftLint']
 export type DraftEdit = Schema['DraftEdit']
 export type HeldBackFinding = Schema['HeldBackFinding']

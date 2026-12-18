@@ -1596,6 +1596,23 @@ impl Api {
         let composed = self.records.draft_threads(review_id)?;
         let threads: Vec<Value> = composed.iter().map(wire::draft_thread).collect();
 
+        // **The screenshots the posted findings carry** — DEV-1554. Only a finding whose
+        // block posts: a cut finding's screenshot goes nowhere, so it is not one to check.
+        let posting: std::collections::BTreeSet<i64> = self
+            .records
+            .draft_sections(review_id)?
+            .iter()
+            .filter(|block| block.posted)
+            .filter_map(|block| block.finding_seq)
+            .collect();
+        let screenshots: Vec<Value> = self
+            .records
+            .posted_shots(review_id)?
+            .iter()
+            .filter(|shot| posting.contains(&shot.finding_seq))
+            .map(wire::draft_screenshot)
+            .collect();
+
         Ok(json!({
             "draft": wire::draft(draft),
             // **What the sign-off endpoints take back** — DEV-1346. The page holds the
@@ -1624,6 +1641,7 @@ impl Api {
             "edits": edits,
             "held_back": held_back,
             "nit_ticket": wire::nit_ticket(&ticket),
+            "screenshots": screenshots,
         }))
     }
 

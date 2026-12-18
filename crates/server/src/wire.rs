@@ -1059,6 +1059,21 @@ fn heading_of(section: &DraftSection) -> Value {
 /// signing off; the session puts them in the `comments` array of its one `pulls/<n>/reviews`
 /// call. `side` is always `RIGHT` — a removed line carries no number in this record, so a
 /// flagged line is always a line still in the file, and the numbering is the new file's.
+/// One screenshot a posted finding cites, as the Draft screen's check and preview read it.
+pub fn draft_screenshot(shot: &review_desk_store::PostedShot) -> Value {
+    json!({
+        "finding_seq": shot.finding_seq,
+        "id": shot.id,
+        "run": shot.run,
+        "head_sha": shot.head_sha,
+        "caption": shot.caption,
+        "file": shot.file,
+        "asset_path": shot.asset_path,
+        "raw_url": shot.raw_url,
+        "refused": shot.refused,
+    })
+}
+
 pub fn draft_thread(thread: &DraftThread) -> Value {
     json!({
         "finding_seq": thread.finding_seq,

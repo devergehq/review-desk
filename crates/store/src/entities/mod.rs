@@ -19,6 +19,7 @@ mod layer;
 pub(crate) mod message;
 pub(crate) mod outcome;
 pub(crate) mod posted;
+pub(crate) mod pr_assets;
 pub(crate) mod provenance;
 mod request;
 pub(crate) mod review;

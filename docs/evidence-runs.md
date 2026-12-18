@@ -89,16 +89,43 @@ no API for the drag-and-drop upload, so the PR descriptions Claude has written w
 them to a long-lived `pr-assets` branch and link them raw: `devergehq/fini` (once
 `email-client`) under `pr-assets/pr-<n>/`, `Trilogy-Care/tc-portal` under
 `pr-assets/<ticket>/`. A review uses the same branch and the folder the repository already uses,
-naming each file by its evidence id:
+naming each file by its evidence id and a slug of its caption:
 
 ```text
 pr-assets/pr-514/E-12-empty-definition-export.png
+pr-assets/FUE-1971/E-105-confirm-withdraw.png
 https://raw.githubusercontent.com/<owner>/<repo>/pr-assets/pr-514/E-12-empty-definition-export.png
 ```
 
+**The folder style is a setting of the repository**, because the record cannot tell which a
+repository uses and the address is part of what is signed off:
+
+```sh
+review-desk repo pr-assets --repo Trilogy-Care/tc-portal --folder ticket   # pr-assets/<ticket>/
+review-desk repo pr-assets --repo devergehq/fini                           # prints the style; pr unless set
+```
+
+`pr` (the default) is `pr-<n>/`. `ticket` is the review's ticket key, as `review open --ticket`
+recorded it, and **a review with no ticket that cites a screenshot is refused rather than filed
+under `pr-<n>/`**: the body would link a folder nobody in that repository looks in. The draft
+does not compose until the ticket is given or the repository is set back to `pr`. Changing the
+style leaves a draft already written with the addresses it had; rewriting it composes the new
+ones, and one already signed off no longer matches, so `post` refuses it.
+
 The commit happens at sign-off, under the reviewer's name, like the post itself; nothing is
 pushed before. Only the images the posted findings cite are committed, never the run's whole
-`shots/`. The image is visible to exactly those who can see the repository, and those images
+`shots/`, and an image two findings cite is committed once.
+
+**How `post` does it.** After it has checked that the draft is still the one signed off and
+before it sends the review, `review-desk post` clones only the `pr-assets` branch (one commit
+deep) into a scratch directory, or starts the branch when the repository has none, copies each
+attached image to its path, commits *Screenshots for the review of owner/repo#n: E-…* and pushes
+`HEAD:refs/heads/pr-assets`. Never a force push; a file already there with the same bytes is not
+written again. Git reaches GitHub through `gh auth git-credential`, the account `gh` already
+uses. **If the commit or the push fails, nothing is posted**: the post is recorded as failed
+(`pr_assets_failed`), because a review that links images that are not there would post broken.
+`REVIEW_DESK_PR_ASSETS_REMOTE` points it at another remote, which is how the tests use a bare
+repository on disk. The image is visible to exactly those who can see the repository, and those images
 have rendered inline in those PRs for the people reading them. Settled by existing practice,
 16 December 2026, rather than by a new decision.
 
@@ -189,7 +216,7 @@ of the Understanding tab. A review with no evidence run draws no band, not an em
 | **Findings · list** (S22) | A picture mark on a row whose finding cites a screenshot | `finding.evidence_ids` |
 | **Findings · selected finding** (S22, S22b) | Under the code, *From the evidence run*. First *Comes from*: the matrix rows the finding rests on, with their status, then the ticket criteria and spec drifts on those rows' requirements, so the finding reads back to the requirement it breaks. Then **every screenshot it cites**, framed, captioned with its id and run, with the run's `observed` line in red; a picture opens at full size. A request, query, log or command it cites is a dark card (S22b): a request's line and the head of its body, a query's rows as a table, a log's lines, at most 12 lines with the rest counted and left to the page. A recording, a file or an id the run does not hold is an id. *Open E-n* goes to the page at the first cited id. A file that will not load reads *File no longer on this machine* and keeps its link. The basis reads *Ran*, and the headline counts it as reproduced | `finding.evidence_ids`, `evidence[]`, `findings[].matrix`, `matrix[]`, `acceptance[]`, `trace_notes[]` |
 | **Findings · which rows** (S22) | The rows are those of the run finding the finding names (`run F-3` in any of its words, as review-craft writes it since Locus `1f46158`); failing that, those of the run finding that shares the most of the finding's ids; with none, the rows that cite the most of them. Not every row that cites any: a screen like the table on load is cited by half the matrix, and tying a finding to all of it ties it to nothing | finding text, `findings[].evidence`, `findings[].matrix`, `matrix[].evidence` |
-| **Draft · GitHub preview** (S25) | Each posted finding that cites a screenshot shows it under its prose, captioned with its E-id and run. A check, *Screenshots, checked for secrets*, counts what will be attached. A note says where it will live | `finding.evidence_ids`, `evidence[]` |
+| **Draft · GitHub preview** (S25) | The body itself carries each attached screenshot under its finding's prose, as `![E-n · caption](raw pr-assets address)` and a `<sub>E-n · run N at sha</sub>` line, inline comments too, so the address is part of what is signed off. The rendered preview draws the image from this machine's copy until it is posted (the *Markdown* view keeps the address). A note at the head of the preview says which ids signing off commits, to which folder of which repository, and that nothing is pushed before. A check, *Screenshots, checked for secrets*, counts the distinct images to attach and names every one that is not, with why: a credential in its item (by where it is, never its value) or its file gone. A refused image is left out of the body and never committed | `finding.evidence_ids`, `evidence[]`, `runs[]`, `DraftDetail.screenshots` |
 | **Overview · stale banner** (S23) | When the round's head is not the run's head: which commit moved, which files the run's flows touch, and how many rows and flows a re-run would repeat. The band's numbers go grey | `flows[].touches` against the round's changed files |
 
 **Every E-id links to the page**, at `<artifact_url>#E-12`, which opens the item in the page's
