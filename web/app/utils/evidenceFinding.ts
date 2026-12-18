@@ -196,9 +196,19 @@ function closest<T>(candidates: T[], idsOf: (candidate: T) => string[] | undefin
 }
 
 /**
- * **The rows, criteria and drifts a finding comes from**, through the ids it cites.
+ * The run findings a finding says it restates: `run F-3` in its words, as review-craft writes
+ * it since Locus `1f46158`. Matched by number, because the run's own ids are spelled `F3`.
+ */
+export function namedRunFindings(text: string | null | undefined): number[] {
+  return [...new Set([...(text ?? '').matchAll(/\brun F-?(\d+)\b/gi)].map(match => Number(match[1])))]
+}
+
+/**
+ * **The rows, criteria and drifts a finding comes from**, through the run finding it names
+ * and the ids it cites.
  *
- * **The run's own findings say which rows**: the run finding that shares the most of these
+ * **A run finding the finding names says which rows** (`run F-3`, in any of its words). Failing
+ * that, **the run's own findings still say**: the run finding that shares the most of these
  * ids names its matrix rows, and those are the rows. Only when no run finding shares one are
  * the rows those that cite the most of the ids. Not every row that cites any of them: a screen
  * like the table on load is cited by half the matrix, and drawing all of it would tie a finding
@@ -209,12 +219,19 @@ function closest<T>(candidates: T[], idsOf: (candidate: T) => string[] | undefin
  * real run F1 (the toast and the reload) reads M-10 and M-11, then AC-3 and AC-6, then the
  * drift that mistranslated FR-R19.
  */
-export function findingOrigins(document: EvidenceDocument | null | undefined, ids: readonly string[]): Origin[] {
-  if (!ids.length) return []
+export function findingOrigins(
+  document: EvidenceDocument | null | undefined,
+  ids: readonly string[],
+  words?: string | null,
+): Origin[] {
+  const restates = namedRunFindings(words)
+  if (!ids.length && !restates.length) return []
   const cited = new Set(ids)
   const matrix = listOf<Row>(document, 'matrix')
+  const runFindings = listOf<{ id: string, evidence?: string[], matrix?: string[] }>(document, 'findings')
+  const restated = runFindings.filter(finding => restates.includes(Number(finding.id.replace(/^\D+/, ''))))
   const named = new Set(
-    closest(listOf<{ evidence?: string[], matrix?: string[] }>(document, 'findings'), finding => finding.evidence, cited)
+    (restated.length ? restated : closest(runFindings, finding => finding.evidence, cited))
       .flatMap(finding => finding.matrix ?? []),
   )
   const rows = named.size

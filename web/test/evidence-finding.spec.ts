@@ -6,6 +6,7 @@ import {
   citesScreenshot,
   findingOrigins,
   findingProof,
+  namedRunFindings,
 } from '../app/utils/evidenceFinding'
 import { basisOf, reproducedLine } from '../app/utils/findings'
 
@@ -124,6 +125,24 @@ describe('where a finding comes from', () => {
     const loose = { ...real, findings: [] } as unknown as EvidenceDocument
     expect(findingOrigins(loose, ['E-87', 'E-105']).filter(origin => origin.kind === 'row').map(origin => origin.id))
       .toEqual(['M-10'])
+  })
+
+  /*
+   * review-craft (Locus 1f46158) names the run finding a finding restates: `run F-3`. That
+   * wins over overlap: E-105 alone would reach F1's rows, but the finding says it is F3.
+   */
+  it('takes the rows of a run finding it names, before any overlap of ids', () => {
+    const rows = (words: string, ids: string[]) =>
+      findingOrigins(run, ids, words).filter(origin => origin.kind === 'row').map(origin => origin.id)
+    expect(rows('Restates run F-3: the table does not page.', ['E-105'])).toEqual(['M-2'])
+    expect(rows('as run F3 found', [])).toEqual(['M-2'])
+    expect(rows('nothing named', ['E-105'])).toEqual(['M-10', 'M-11'])
+    expect(rows('run F-9 is not in this run', ['E-105'])).toEqual(['M-10', 'M-11'])
+  })
+
+  it('reads every run finding a finding names, with or without the hyphen', () => {
+    expect(namedRunFindings('Restates run F-3 and Run F12; not "F4" alone.')).toEqual([3, 12])
+    expect(namedRunFindings(null)).toEqual([])
   })
 
   it('says nothing for a finding that cites nothing', () => {

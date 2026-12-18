@@ -15,17 +15,19 @@ import type { EvidenceDocument } from '~/types/desk'
  * missing picture, not a broken page. In sample mode there is no file at all, and the caption
  * stands in for it.
  */
-const { reviewId, run, document, ids, page = null } = defineProps<{
+const { reviewId, run, document, ids, words = null, page = null } = defineProps<{
   reviewId: number
   run: number
   document: EvidenceDocument
   ids: readonly string[]
+  /** The finding's own words, where it may name the run finding it restates (`run F-3`). */
+  words?: string | null
   page?: string | null
 }>()
 
 const desk = useReviewDesk()
 const proof = computed(() => findingProof(document, ids))
-const origins = computed(() => findingOrigins(document, ids))
+const origins = computed(() => findingOrigins(document, ids, words))
 const first = computed(() => ids[0] ?? null)
 const missing = ref(new Set<string>())
 

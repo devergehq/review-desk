@@ -124,6 +124,13 @@ const evidenceRun = desk.evidenceRun(evidenceAt)
 const runDocument = computed(() => evidenceRun.data.value?.document ?? null)
 const runPage = computed(() => detail.data.value?.evidence?.artifact_url ?? null)
 
+/** Every field a finding may name the run finding it restates in (`run F-3`). */
+function findingWords(finding: Finding): string {
+  return [finding.title, finding.claim, finding.why_it_matters, finding.proof, finding.proof_note, finding.inline_comment, finding.evidence]
+    .filter(Boolean)
+    .join('\n')
+}
+
 useHead({
   title: computed(() => {
     const review = detail.data.value?.review
@@ -1197,6 +1204,7 @@ function coverage(data: ReviewDetail): string | null {
                       :run="data.evidence.run"
                       :document="runDocument"
                       :ids="shown.evidence_ids ?? []"
+                      :words="findingWords(shown)"
                       :page="runPage"
                     />
 
