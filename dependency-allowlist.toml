@@ -62,41 +62,10 @@ look_again = 2027-10-08
 # 23 October 2026 with no patched version, so nothing reports it. Each entry then matched
 # nothing and was deleted rather than left to fail as ORPHANED.
 #
-# The two below are what no update could move on 21 November 2026. Both are held by packages
-# already at their newest release, and both were searched for in `web/.output/public` built
-# from that lockfile (6.3 MB, 172 files) by name and error strings, and are absent. No
-# `pnpm.overrides` is to be used for either: forcing a major into packages that declare the
-# old one is untested against their APIs and outlives the upstream fix. Decided by Patrick on
-# DEV-1354, 22 November 2026.
-
-[[advisory]]
-advisory = "GHSA-3g3m-2fjr-6pw4"
-dependency = "glob"
-ecosystem = "npm"
-reason = """
-@vue/test-utils > js-beautify > glob 13.0.7. Needs >=14.0.2, a major. js-beautify 2.0.3 is \
-its newest release and declares glob ^13.0.6, so no in-range update reaches it. Test-only: \
-@vue/test-utils is a devDependency and vitest is the only thing that loads it, so the \
-AbortSignal cancellation bypass has no path into the product. \
-Verified absent from the static build. Decided by Patrick on 22 November 2026.\
-"""
-decided_by = "Patrick"
-look_again = 2027-01-21
-
-[[advisory]]
-advisory = "GHSA-g3hv-75wg-m249"
-dependency = "minimatch"
-ecosystem = "npm"
-reason = """
-minimatch 10.2.6 comes in by three paths, each through a package at its newest release \
-(archiver 8.0.0, js-beautify 2.0.3): nuxt > nitropack > archiver > readdir-glob 3.0.0, \
-since archiver declares readdir-glob ^3 and nothing in this tree takes readdir-glob 4.0.0, \
-which moved to minimatch 11; and @vue/test-utils > js-beautify twice, via editorconfig \
-^3.0.2 and via glob ^13.0.6. Needs >=11.0.1, a major. Build-time and test-time only: the \
-globparts denial of service needs a hostile pattern, and the only patterns it sees are this \
-repository's own build and editor configuration. Clearing it needs both archiver and \
-js-beautify to move. \
-Verified absent from the static build. Decided by Patrick on 22 November 2026.\
-"""
-decided_by = "Patrick"
-look_again = 2027-01-21
+# The two entries that followed (glob GHSA-3g3m-2fjr-6pw4, minimatch GHSA-g3hv-75wg-m249)
+# were deleted on 18 December 2026. New advisories against the same glob 13 and minimatch 10
+# made them the blocker on PR #124, and Patrick asked for overrides rather than more entries:
+# `web/pnpm-workspace.yaml` now floors glob at 14.0.6 and minimatch at 11.0.10, each scoped
+# to the one parent holding it back, and the full suites passed on that tree. That reverses
+# the 22 November "no pnpm.overrides" note, which is why it is said here. No advisory is
+# currently allowlisted.
