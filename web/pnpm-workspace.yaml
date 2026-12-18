@@ -4,3 +4,20 @@
 allowBuilds:
   esbuild: true
   unrs-resolver: true
+
+# Security floors for transitive dependencies whose parents, already at their newest
+# release, still declare a vulnerable major. Each is scoped to the one parent that holds it
+# back, so nothing else in the tree is moved. Delete a line once its parent's own range
+# reaches the floor. The full suites and the browser test (which runs a real nitro build,
+# so nft and node-pre-gyp load) passed on these, 18 December 2026.
+overrides:
+  # node-pre-gyp 2.0.3 declares tar ^7.4.0; 22 high and 1 moderate advisories need >=8.0.2.
+  # nft only loads node-pre-gyp to locate binaries; tar 8 keeps create/extract.
+  '@mapbox/node-pre-gyp>tar': ^8.0.2
+  # js-beautify 2.0.3 declares glob ^13.0.6; GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c
+  # need >=14.0.6. glob 14 brings minimatch 11 with it.
+  'js-beautify>glob': ^14.0.6
+  # editorconfig 3.0.2 (~10.2.4) and readdir-glob 3.0.0 (^10) hold minimatch at 10.2.6;
+  # GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 need >=11.0.8, GHSA-3924-r96c-gp9w >=11.0.10.
+  'editorconfig>minimatch': ^11.0.10
+  'readdir-glob>minimatch': ^11.0.10
