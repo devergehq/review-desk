@@ -2112,6 +2112,93 @@ ALTER TABLE review_messages ADD COLUMN handed_over_count INTEGER NOT NULL DEFAUL
     CHECK (handed_over_count >= 0);
 "#,
     },
+    Migration {
+        version: 30,
+        name: "evidence-runs",
+        sql: r#"
+-- **What a change did when it was driven** -- DEV-1549, under DEV-1548. The plan is
+-- `docs/evidence-runs.md`.
+--
+-- One row per run of a review's evidence, written by Locus's `evidence-run` skill as one
+-- `evidence-run/v1` document. **The document is stored whole, as the text it arrived as**:
+-- it is a validated contract with its own schema, a page needs it whole to draw a row's
+-- history, and a v2 has to be able to arrive without a migration of eleven tables. The
+-- columns beside it are counted from it at ingest, so a list never opens a document.
+--
+-- **Unique on the review and the run's number.** The same run put again replaces its row; a
+-- lower number than the newest is refused by `put_evidence_run`, not here.
+--
+-- `dir` is where the run's files are on this machine. They are served from there and never
+-- copied in, so a cleaned directory leaves a row whose pictures are gone and whose page,
+-- at `artifact_url`, still has them.
+--
+-- No backfill: nothing held a run before this.
+CREATE TABLE evidence_runs (
+    review_id      INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
+    run_n          INTEGER NOT NULL CHECK (run_n >= 1),
+    head_sha       TEXT    NOT NULL,
+    scope          TEXT    NOT NULL CHECK (scope IN ('full', 'surgical')),
+    decision       TEXT    NOT NULL CHECK (decision IN
+        ('ready', 'ready_with_fixes', 'request_changes', 'blocked', 'cannot_verify')),
+    headline       TEXT    NOT NULL,
+    criteria_total INTEGER NOT NULL,
+    criteria_met   INTEGER NOT NULL,
+    drifts         INTEGER NOT NULL,
+    evidence_total INTEGER NOT NULL,
+    rows_total     INTEGER NOT NULL,
+    rows_met       INTEGER NOT NULL,
+    rows_not_run   INTEGER NOT NULL,
+    open_blockers  INTEGER NOT NULL,
+    artifact_url   TEXT,
+    dir            TEXT    NOT NULL,
+    document       TEXT    NOT NULL,
+    schema         TEXT    NOT NULL,
+    put_at         INTEGER NOT NULL,
+    PRIMARY KEY (review_id, run_n)
+);
+"#,
+    },
+    Migration {
+        version: 31,
+        name: "finding-evidence-ids",
+        sql: r#"
+-- **The evidence a finding cites, by its id in the review's evidence run** -- DEV-1550.
+--
+-- `E-12` names one item of an `evidence-run/v1` document (`evidence_runs`). The Findings tab
+-- draws the item under the code, and the draft carries a cited screenshot into the posted
+-- review (DEV-1554). Rows rather than a JSON column, for the reason `finding_fix_references`
+-- gives: a list the page draws in order, written and read with its finding.
+--
+-- A carry copies them with the finding: a later run keeps every earlier item, so E-12 still
+-- resolves on the next round. No backfill: nothing cited evidence before this.
+CREATE TABLE finding_evidence_ids (
+    review_id   INTEGER NOT NULL,
+    finding_seq INTEGER NOT NULL,
+    position    INTEGER NOT NULL CHECK (position >= 1),
+    evidence_id TEXT    NOT NULL CHECK (evidence_id GLOB 'E-[0-9]*'),
+    PRIMARY KEY (review_id, finding_seq, position),
+    UNIQUE (review_id, finding_seq, evidence_id),
+    FOREIGN KEY (review_id, finding_seq) REFERENCES findings (review_id, seq) ON DELETE CASCADE
+);
+"#,
+    },
+    Migration {
+        version: 32,
+        name: "repository-settings",
+        sql: r#"
+-- **What Review Desk is told about a repository**, one row per repository -- DEV-1554.
+--
+-- One setting so far: which folder of the `pr-assets` branch a review's screenshots go in.
+-- Each repository already has its style -- `pr-<n>/` in Fini, the ticket key in tc-portal --
+-- and the address is composed into the body the developer signs off, so it is decided from
+-- this row and never guessed. No row is the default, `pr`.
+CREATE TABLE repository_settings (
+    repo             TEXT    PRIMARY KEY,
+    pr_assets_folder TEXT    NOT NULL DEFAULT 'pr' CHECK (pr_assets_folder IN ('pr', 'ticket')),
+    updated_at       INTEGER NOT NULL
+);
+"#,
+    },
 ];
 
 /// The version a freshly created database lands on.

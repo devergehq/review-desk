@@ -1381,6 +1381,9 @@ pub struct Finding {
     pub suggested_fix: Option<String>,
     /// Sibling code the fix should look like, in the order given.
     pub fix_references: Vec<String>,
+    /// The items of the review's evidence run this finding cites, `E-12`, in the order
+    /// given — DEV-1550. Empty when it cites none, which is every finding before migration 31.
+    pub evidence_ids: Vec<String>,
     /// The earlier round this finding was carried from. `None` for a finding raised fresh
     /// in this round, and for every finding written before migration 7.
     ///
@@ -1522,6 +1525,9 @@ pub struct NewFinding {
     /// Sibling code the fix should look like. A blank reference is refused.
     #[serde(default)]
     pub fix_references: Vec<String>,
+    /// The evidence items it cites, `E-12`. Each must be in the review's evidence run.
+    #[serde(default)]
+    pub evidence_ids: Vec<String>,
     /// The commit this finding is attributed to — "introduced by a41c9e2".
     #[serde(default)]
     pub introduced_by_commit: Option<String>,
@@ -1576,6 +1582,7 @@ impl Default for NewFinding {
             verification: default_verification(),
             suggested_fix: None,
             fix_references: Vec::new(),
+            evidence_ids: Vec::new(),
             introduced_by_commit: None,
             introduced_by_seq: None,
         }

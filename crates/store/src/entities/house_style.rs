@@ -117,6 +117,9 @@ pub(crate) struct Posting {
     pub line_sha: Option<String>,
     pub status: RoundStatus,
     pub anchor: Option<FindingAnchor>,
+    /// The screenshots it cites that it carries, under its text (DEV-1554). Only the
+    /// attached ones: a refused screenshot is named by the Draft's check, never posted.
+    pub shots: Vec<super::pr_assets::PostedShot>,
 }
 
 impl Store {
@@ -290,6 +293,7 @@ pub(crate) fn postings(conn: &Connection, review_id: i64) -> Result<BTreeMap<i64
         ))
     })?;
 
+    let mut shots = super::pr_assets::shots_by_finding(conn, review_id)?;
     let mut held = BTreeMap::new();
     for row in rows {
         let (seq, file, line, line_sha, flagged_line, status) = row?;
@@ -302,6 +306,12 @@ pub(crate) fn postings(conn: &Connection, review_id: i64) -> Result<BTreeMap<i64
                 line_sha,
                 status,
                 anchor,
+                shots: shots
+                    .remove(&seq)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(super::pr_assets::PostedShot::attached)
+                    .collect(),
             },
         );
     }
@@ -374,7 +384,11 @@ pub(crate) fn body(
                     continue;
                 }
 
-                if let Some(section) = section(block) {
+                let carried = block
+                    .finding_seq
+                    .and_then(|seq| postings.get(&seq))
+                    .map_or(&[][..], |posting| &posting.shots[..]);
+                if let Some(section) = section(block, carried) {
                     parts.push(section);
                 }
             }
@@ -392,16 +406,29 @@ pub(crate) fn body(
 /// `None` for a finding block the schema should have refused — no finding, no title or no
 /// severity. It drops the block rather than panicking: a body is posted to GitHub under the
 /// developer's name, and half a heading is worse than a block absent.
-fn section(block: &DraftSection) -> Option<String> {
+fn section(block: &DraftSection, shots: &[super::pr_assets::PostedShot]) -> Option<String> {
     let seq = block.finding_seq?;
     let title = block.title.as_deref()?;
     let heading = super::composition::finding_heading(block.severity?, seq, title);
 
-    if block.text.is_empty() {
+    let text = with_shots(&block.text, shots);
+    if text.is_empty() {
         Some(heading)
     } else {
-        Some(format!("{heading}\n\n{}", block.text))
+        Some(format!("{heading}\n\n{text}"))
     }
+}
+
+/// A finding's text with the screenshots it carries under it (DEV-1554, S25), one paragraph
+/// each. **Exactly the text, character for character, when it carries none**, so a review
+/// with no evidence run composes as it always has.
+fn with_shots(text: &str, shots: &[super::pr_assets::PostedShot]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if !text.is_empty() {
+        parts.push(text.to_string());
+    }
+    parts.extend(shots.iter().map(super::pr_assets::PostedShot::markdown));
+    parts.join("\n\n")
 }
 
 /// The index: one row per posted finding, most serious first, then by number.
@@ -639,7 +666,7 @@ pub(crate) fn threads(
                     &key,
                     &title,
                     standing(posting.status),
-                    &block.text,
+                    &with_shots(&block.text, &posting.shots),
                 ),
                 finding_key: key,
                 title,

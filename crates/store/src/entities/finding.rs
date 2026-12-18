@@ -194,6 +194,8 @@ impl Store {
         // In the same transaction as the finding, for the reason the module says: a
         // finding stored with half a hunk attached is a worse record than one with none.
         finding_evidence::write(tx, review_id, seq, new)?;
+        self.check_evidence_ids(review_id, &new.evidence_ids)?;
+        super::evidence_run::write_evidence_ids(tx, review_id, seq, &new.evidence_ids)?;
 
         if let Some(rule_id) = new.rule_id {
             // MAX, not an assignment: findings can be added in any order, and a rule's
@@ -413,6 +415,7 @@ pub(super) fn row_to_finding(row: &Row<'_>) -> rusqlite::Result<Finding> {
         verification: row.get("verification")?,
         suggested_fix: row.get("suggested_fix")?,
         fix_references: Vec::new(),
+        evidence_ids: Vec::new(),
         continues_review_id: row.get("continues_review_id")?,
         round_status: row.get("round_status")?,
         round_status_by: row.get("round_status_by")?,

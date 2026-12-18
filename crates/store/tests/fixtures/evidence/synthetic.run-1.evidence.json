@@ -1,0 +1,1434 @@
+{
+  "schema": "evidence-run/v1",
+  "purpose": "Does the discount-code change do what DEMO-42 asked, and does that match what the Larder checkout spec meant? Every claim below links to a screenshot, a recording or a captured request from driving the running app. This is the skill's synthetic example: the shop, the spec and the ticket are invented.",
+  "run": {
+    "target": "branch",
+    "repo": "example/larder",
+    "branch": "demo-42-discount-codes",
+    "head_sha": "9803f33",
+    "base_branch": "main",
+    "tickets": [
+      {
+        "key": "DEMO-42",
+        "title": "Discount codes at checkout",
+        "workspace": "example"
+      }
+    ],
+    "env": {
+      "stack": "The invented Larder app, one Node server on 127.0.0.1:4317, with a local in-memory store.",
+      "urls": [
+        "http://127.0.0.1:4317/cart"
+      ],
+      "auth": "none",
+      "auth_note": "Larder has no sign-in: a cart is anonymous. A real run says real_signin, bypass or token_injected here.",
+      "users": [
+        {
+          "role": "Shopper",
+          "note": "anonymous cart"
+        }
+      ],
+      "driver": "Playwright 1.57, headless Chromium, 1440×900, one recorded context per flow; the API flow uses fetch.",
+      "data": "The three seeded cart items and two seeded codes (SAVE10, expired WINTER5), local only.",
+      "stubs": [
+        {
+          "id": "S1",
+          "what": "The loyalty service answer",
+          "why": "The loyalty service does not run locally (it answers 503). F3 step 2 alone replaces its answer in the browser with 1240 points, to show the populated state.",
+          "flows": [
+            "f3-loyalty-stub"
+          ]
+        }
+      ]
+    },
+    "started_at": "2026-12-16T09:00:00+11:00",
+    "finished_at": "2026-12-16T09:04:00+11:00",
+    "generated_by": {
+      "skill": "evidence-run",
+      "version": "1.0.0",
+      "agent": "claude-opus-5-5"
+    }
+  },
+  "runs": [
+    {
+      "n": 1,
+      "head_sha": "9803f33",
+      "date": "2026-12-16T09:04:00+11:00",
+      "scope": "full",
+      "reason": "First pass",
+      "verdict": "request_changes"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "CHK-7",
+      "layer": "original",
+      "source": {
+        "kind": "spec",
+        "title": "Larder checkout spec",
+        "ref": "checkout.md §3.1"
+      },
+      "priority": "P1",
+      "text": "A shopper can apply one discount code at checkout, and the total shows the discount."
+    },
+    {
+      "id": "CHK-8",
+      "layer": "original",
+      "source": {
+        "kind": "spec",
+        "title": "Larder checkout spec",
+        "ref": "checkout.md §3.2"
+      },
+      "priority": "P2",
+      "text": "Codes match whatever their case: save10 is SAVE10."
+    },
+    {
+      "id": "CHK-9",
+      "layer": "original",
+      "source": {
+        "kind": "spec",
+        "title": "Larder checkout spec",
+        "ref": "checkout.md §3.3"
+      },
+      "priority": "P2",
+      "text": "An expired code is refused with a message saying it has expired."
+    },
+    {
+      "id": "CHK-12",
+      "layer": "original",
+      "source": {
+        "kind": "spec",
+        "title": "Larder checkout spec",
+        "ref": "checkout.md §3.6"
+      },
+      "priority": "P1",
+      "text": "A cart may try at most five codes a minute."
+    },
+    {
+      "id": "LOY-3",
+      "layer": "original",
+      "source": {
+        "kind": "spec",
+        "title": "Loyalty spec",
+        "ref": "loyalty.md §2"
+      },
+      "priority": "P3",
+      "text": "The cart shows the shopper's loyalty points beside the total."
+    },
+    {
+      "id": "T1",
+      "layer": "ticket",
+      "source": {
+        "kind": "linear",
+        "title": "DEMO-42",
+        "ref": "DEMO-42"
+      },
+      "text": "Apply a code from the cart; show the discount and the new total.",
+      "traces_to": [
+        "CHK-7"
+      ]
+    },
+    {
+      "id": "T2",
+      "layer": "ticket",
+      "source": {
+        "kind": "linear",
+        "title": "DEMO-42",
+        "ref": "DEMO-42"
+      },
+      "text": "Remove an applied code.",
+      "traces_to": [
+        "CHK-7"
+      ]
+    },
+    {
+      "id": "T3",
+      "layer": "ticket",
+      "source": {
+        "kind": "linear",
+        "title": "DEMO-42",
+        "ref": "DEMO-42"
+      },
+      "text": "Refuse a code that does not apply with \"That code is not valid.\"",
+      "traces_to": [
+        "CHK-9"
+      ]
+    },
+    {
+      "id": "T4",
+      "layer": "ticket",
+      "source": {
+        "kind": "linear",
+        "title": "DEMO-42",
+        "ref": "DEMO-42"
+      },
+      "text": "Refuse a second code with 409 while one is applied.",
+      "traces_to": [
+        "CHK-7"
+      ]
+    },
+    {
+      "id": "T5",
+      "layer": "ticket",
+      "source": {
+        "kind": "linear",
+        "title": "DEMO-42",
+        "ref": "DEMO-42"
+      },
+      "text": "Answer 429 after five attempts in a minute.",
+      "traces_to": [
+        "CHK-12"
+      ]
+    },
+    {
+      "id": "T6",
+      "layer": "ticket",
+      "source": {
+        "kind": "linear",
+        "title": "DEMO-42",
+        "ref": "DEMO-42"
+      },
+      "text": "Record each redemption."
+    }
+  ],
+  "trace_notes": [
+    {
+      "kind": "dropped",
+      "requirements": [
+        "CHK-8"
+      ],
+      "text": "The ticket never mentions case. CHK-8 says save10 is SAVE10; nothing in DEMO-42 carries it, so the branch matches codes exactly."
+    },
+    {
+      "kind": "mistranslated",
+      "requirements": [
+        "CHK-9",
+        "T3"
+      ],
+      "text": "CHK-9 asks for an \"expired\" message. T3 folds expired codes into the generic \"That code is not valid.\", so a shopper with an old code cannot tell why it failed."
+    },
+    {
+      "kind": "consistent",
+      "requirements": [
+        "CHK-7",
+        "CHK-12",
+        "T1",
+        "T2",
+        "T4",
+        "T5"
+      ],
+      "text": "One code at a time, removal, and five attempts a minute match the spec."
+    },
+    {
+      "kind": "ticket_only",
+      "requirements": [
+        "T6"
+      ],
+      "text": "Recording redemptions is not in the spec; it comes from the ticket alone."
+    },
+    {
+      "kind": "beyond_ticket",
+      "requirements": [
+        "LOY-3"
+      ],
+      "text": "The branch also shows loyalty points (LOY-3), which DEMO-42 does not ask for."
+    }
+  ],
+  "acceptance": [
+    {
+      "id": "AC-1",
+      "text": "Given a cart of $72.00, when SAVE10 is applied, then the page shows −$7.20 and a total of $64.80.",
+      "source": "DEMO-42 done-when",
+      "requirements": [
+        "T1"
+      ],
+      "status": "met",
+      "evidence": [
+        "E-5",
+        "E-4"
+      ]
+    },
+    {
+      "id": "AC-2",
+      "text": "Given an applied code, when it is removed, then the total returns to $72.00.",
+      "source": "DEMO-42 done-when",
+      "requirements": [
+        "T2"
+      ],
+      "status": "met",
+      "evidence": [
+        "E-7",
+        "E-6"
+      ]
+    },
+    {
+      "id": "AC-3",
+      "text": "Given an applied code, when a second is applied, then the API answers 409 and the page says why.",
+      "source": "DEMO-42 done-when",
+      "requirements": [
+        "T4"
+      ],
+      "status": "met",
+      "evidence": [
+        "E-17",
+        "E-18"
+      ]
+    },
+    {
+      "id": "AC-4",
+      "text": "Given five attempts in a minute, when a sixth is made, then the API answers 429 with Retry-After.",
+      "source": "DEMO-42 done-when",
+      "requirements": [
+        "T5"
+      ],
+      "status": "met",
+      "evidence": [
+        "E-30"
+      ]
+    }
+  ],
+  "plan": {
+    "ran": [
+      {
+        "item": "Flows",
+        "detail": "F1–F3 in the browser, F4 against the API. Each browser flow is one recorded context; every non-GET call and every response of 400 or more is captured with its step."
+      },
+      {
+        "item": "Data",
+        "detail": "The cart is reset before each flow. The redemption table is read after F4's apply."
+      }
+    ],
+    "not_run": [
+      {
+        "item": "Unit tests",
+        "why": "Larder has none; this example exercises the running app only."
+      },
+      {
+        "item": "A phone-width layout",
+        "why": "Not in the ticket; every flow ran at 1440×900."
+      },
+      {
+        "item": "Two tabs racing to apply codes",
+        "why": "Not attempted in this run."
+      }
+    ],
+    "workarounds": []
+  },
+  "flows": [
+    {
+      "id": "f1-apply-code",
+      "title": "Apply a valid code, then remove it",
+      "mode": "ui",
+      "run": 1,
+      "touches": [
+        "app/server.mjs"
+      ],
+      "label": "F1",
+      "actor": "Shopper",
+      "video": "E-8"
+    },
+    {
+      "id": "f2-refusals",
+      "title": "Refusals: unknown, lower-case, expired, already applied",
+      "mode": "ui",
+      "run": 1,
+      "touches": [
+        "app/codes.mjs"
+      ],
+      "label": "F2",
+      "actor": "Shopper",
+      "video": "E-19"
+    },
+    {
+      "id": "f3-loyalty-stub",
+      "title": "Loyalty points beside the total (stubbed loyalty service)",
+      "mode": "ui",
+      "run": 1,
+      "touches": [
+        "app/server.mjs"
+      ],
+      "label": "F3",
+      "actor": "Shopper",
+      "stubs": [
+        "S1"
+      ],
+      "video": "E-23"
+    },
+    {
+      "id": "f4-api",
+      "title": "API: rate limit, and what a redemption writes",
+      "mode": "api",
+      "run": 1,
+      "touches": [
+        "app/server.mjs"
+      ],
+      "label": "F4",
+      "actor": "API client"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "E-1",
+      "kind": "http",
+      "flow": "f1-apply-code",
+      "step": 1,
+      "run": 1,
+      "caption": "GET /api/loyalty → 503",
+      "observed": "HTTP 503",
+      "http": {
+        "method": "GET",
+        "url": "http://127.0.0.1:4317/api/loyalty",
+        "status": 503,
+        "request": {
+          "headers": {
+            "accept": "*/*"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "message": "Loyalty service is not running locally"
+          }
+        }
+      }
+    },
+    {
+      "id": "E-2",
+      "kind": "screenshot",
+      "flow": "f1-apply-code",
+      "step": 1,
+      "run": 1,
+      "caption": "Cart before a code",
+      "file": "shots/f1-apply-code-01.png",
+      "observed": "Three items, total $72.00"
+    },
+    {
+      "id": "E-3",
+      "kind": "screenshot",
+      "flow": "f1-apply-code",
+      "step": 2,
+      "run": 1,
+      "caption": "SAVE10 typed into the code field",
+      "file": "shots/f1-apply-code-02.png",
+      "observed": "The code is typed but not yet sent"
+    },
+    {
+      "id": "E-4",
+      "kind": "http",
+      "flow": "f1-apply-code",
+      "step": 3,
+      "run": 1,
+      "caption": "POST /api/cart/discount → 200",
+      "observed": "HTTP 200",
+      "http": {
+        "method": "POST",
+        "url": "http://127.0.0.1:4317/api/cart/discount",
+        "status": 200,
+        "request": {
+          "headers": {
+            "accept": "*/*",
+            "content-type": "application/json"
+          },
+          "body": {
+            "code": "SAVE10"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "items": [
+              {
+                "name": "Olive oil, 1 L",
+                "price": 24
+              },
+              {
+                "name": "Sourdough flour, 5 kg",
+                "price": 36
+              },
+              {
+                "name": "Smoked salt",
+                "price": 12
+              }
+            ],
+            "subtotal": 72,
+            "discount": 7.2,
+            "total": 64.8,
+            "code": "SAVE10"
+          }
+        }
+      }
+    },
+    {
+      "id": "E-5",
+      "kind": "screenshot",
+      "flow": "f1-apply-code",
+      "step": 3,
+      "run": 1,
+      "caption": "After Apply",
+      "file": "shots/f1-apply-code-03.png",
+      "observed": "\"Code applied\"; Code SAVE10: −$7.20; total $64.80"
+    },
+    {
+      "id": "E-6",
+      "kind": "http",
+      "flow": "f1-apply-code",
+      "step": 4,
+      "run": 1,
+      "caption": "DELETE /api/cart/discount → 204",
+      "observed": "HTTP 204",
+      "http": {
+        "method": "DELETE",
+        "url": "http://127.0.0.1:4317/api/cart/discount",
+        "status": 204,
+        "request": {
+          "headers": {
+            "accept": "*/*"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          }
+        }
+      }
+    },
+    {
+      "id": "E-7",
+      "kind": "screenshot",
+      "flow": "f1-apply-code",
+      "step": 4,
+      "run": 1,
+      "caption": "After Remove code",
+      "file": "shots/f1-apply-code-04.png",
+      "observed": "Total back to $72.00"
+    },
+    {
+      "id": "E-8",
+      "kind": "video",
+      "flow": "f1-apply-code",
+      "run": 1,
+      "caption": "Recording of Apply a valid code, then remove it",
+      "file": "video/f1-apply-code.webm"
+    },
+    {
+      "id": "E-9",
+      "kind": "http",
+      "flow": "f2-refusals",
+      "step": 1,
+      "run": 1,
+      "caption": "GET /api/loyalty → 503",
+      "observed": "HTTP 503",
+      "http": {
+        "method": "GET",
+        "url": "http://127.0.0.1:4317/api/loyalty",
+        "status": 503,
+        "request": {
+          "headers": {
+            "accept": "*/*"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "message": "Loyalty service is not running locally"
+          }
+        }
+      }
+    },
+    {
+      "id": "E-10",
+      "kind": "http",
+      "flow": "f2-refusals",
+      "step": 1,
+      "run": 1,
+      "caption": "POST /api/cart/discount → 422",
+      "observed": "HTTP 422",
+      "http": {
+        "method": "POST",
+        "url": "http://127.0.0.1:4317/api/cart/discount",
+        "status": 422,
+        "request": {
+          "headers": {
+            "accept": "*/*",
+            "content-type": "application/json"
+          },
+          "body": {
+            "code": "NOPE"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "message": "That code is not valid."
+          }
+        }
+      }
+    },
+    {
+      "id": "E-11",
+      "kind": "screenshot",
+      "flow": "f2-refusals",
+      "step": 1,
+      "run": 1,
+      "caption": "An unknown code",
+      "file": "shots/f2-refusals-01.png",
+      "observed": "422 \"That code is not valid.\""
+    },
+    {
+      "id": "E-12",
+      "kind": "http",
+      "flow": "f2-refusals",
+      "step": 2,
+      "run": 1,
+      "caption": "POST /api/cart/discount → 422",
+      "observed": "HTTP 422",
+      "http": {
+        "method": "POST",
+        "url": "http://127.0.0.1:4317/api/cart/discount",
+        "status": 422,
+        "request": {
+          "headers": {
+            "accept": "*/*",
+            "content-type": "application/json"
+          },
+          "body": {
+            "code": "save10"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "message": "That code is not valid."
+          }
+        }
+      }
+    },
+    {
+      "id": "E-13",
+      "kind": "screenshot",
+      "flow": "f2-refusals",
+      "step": 2,
+      "run": 1,
+      "caption": "SAVE10 typed in lower case",
+      "file": "shots/f2-refusals-02.png",
+      "observed": "422 \"That code is not valid.\" The original spec says codes match whatever their case."
+    },
+    {
+      "id": "E-14",
+      "kind": "http",
+      "flow": "f2-refusals",
+      "step": 3,
+      "run": 1,
+      "caption": "POST /api/cart/discount → 422",
+      "observed": "HTTP 422",
+      "http": {
+        "method": "POST",
+        "url": "http://127.0.0.1:4317/api/cart/discount",
+        "status": 422,
+        "request": {
+          "headers": {
+            "accept": "*/*",
+            "content-type": "application/json"
+          },
+          "body": {
+            "code": "WINTER5"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "message": "That code is not valid."
+          }
+        }
+      }
+    },
+    {
+      "id": "E-15",
+      "kind": "screenshot",
+      "flow": "f2-refusals",
+      "step": 3,
+      "run": 1,
+      "caption": "An expired code",
+      "file": "shots/f2-refusals-03.png",
+      "observed": "422 \"That code is not valid.\" The spec asks for a message saying the code has expired."
+    },
+    {
+      "id": "E-16",
+      "kind": "http",
+      "flow": "f2-refusals",
+      "step": 4,
+      "run": 1,
+      "caption": "POST /api/cart/discount → 200",
+      "observed": "HTTP 200",
+      "http": {
+        "method": "POST",
+        "url": "http://127.0.0.1:4317/api/cart/discount",
+        "status": 200,
+        "request": {
+          "headers": {
+            "accept": "*/*",
+            "content-type": "application/json"
+          },
+          "body": {
+            "code": "SAVE10"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "items": [
+              {
+                "name": "Olive oil, 1 L",
+                "price": 24
+              },
+              {
+                "name": "Sourdough flour, 5 kg",
+                "price": 36
+              },
+              {
+                "name": "Smoked salt",
+                "price": 12
+              }
+            ],
+            "subtotal": 72,
+            "discount": 7.2,
+            "total": 64.8,
+            "code": "SAVE10"
+          }
+        }
+      }
+    },
+    {
+      "id": "E-17",
+      "kind": "http",
+      "flow": "f2-refusals",
+      "step": 4,
+      "run": 1,
+      "caption": "POST /api/cart/discount → 409",
+      "observed": "HTTP 409",
+      "http": {
+        "method": "POST",
+        "url": "http://127.0.0.1:4317/api/cart/discount",
+        "status": 409,
+        "request": {
+          "headers": {
+            "accept": "*/*",
+            "content-type": "application/json"
+          },
+          "body": {
+            "code": "SAVE10"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "message": "Code SAVE10 is already applied. Remove it first."
+          }
+        }
+      }
+    },
+    {
+      "id": "E-18",
+      "kind": "screenshot",
+      "flow": "f2-refusals",
+      "step": 4,
+      "run": 1,
+      "caption": "Applying a second code while SAVE10 is applied",
+      "file": "shots/f2-refusals-04.png",
+      "observed": "409 \"Code SAVE10 is already applied. Remove it first.\""
+    },
+    {
+      "id": "E-19",
+      "kind": "video",
+      "flow": "f2-refusals",
+      "run": 1,
+      "caption": "Recording of Refusals: unknown, lower-case, expired, already applied",
+      "file": "video/f2-refusals.webm"
+    },
+    {
+      "id": "E-20",
+      "kind": "http",
+      "flow": "f3-loyalty-stub",
+      "step": 1,
+      "run": 1,
+      "caption": "GET /api/loyalty → 503",
+      "observed": "HTTP 503",
+      "http": {
+        "method": "GET",
+        "url": "http://127.0.0.1:4317/api/loyalty",
+        "status": 503,
+        "request": {
+          "headers": {
+            "accept": "*/*"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "message": "Loyalty service is not running locally"
+          }
+        }
+      }
+    },
+    {
+      "id": "E-21",
+      "kind": "screenshot",
+      "flow": "f3-loyalty-stub",
+      "step": 1,
+      "run": 1,
+      "caption": "Real local stack: the loyalty service is not running",
+      "file": "shots/f3-loyalty-stub-01.png",
+      "observed": "GET /api/loyalty 503, and the page says \"Loyalty points: undefined\""
+    },
+    {
+      "id": "E-22",
+      "kind": "screenshot",
+      "flow": "f3-loyalty-stub",
+      "step": 2,
+      "run": 1,
+      "caption": "With the loyalty answer stubbed in the browser",
+      "file": "shots/f3-loyalty-stub-02.png",
+      "observed": "Loyalty points: 1240, from the stubbed answer",
+      "stubbed": true,
+      "stub": "S1"
+    },
+    {
+      "id": "E-23",
+      "kind": "video",
+      "flow": "f3-loyalty-stub",
+      "run": 1,
+      "caption": "Recording of Loyalty points beside the total (stubbed loyalty service)",
+      "file": "video/f3-loyalty-stub.webm"
+    },
+    {
+      "id": "E-24",
+      "kind": "http",
+      "flow": "f4-api",
+      "step": 1,
+      "run": 1,
+      "caption": "Apply SAVE10 through the API",
+      "observed": "HTTP 200",
+      "http": {
+        "method": "POST",
+        "url": "http://127.0.0.1:4317/api/cart/discount",
+        "status": 200,
+        "duration_ms": 39,
+        "request": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "code": "SAVE10"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "items": [
+              {
+                "name": "Olive oil, 1 L",
+                "price": 24
+              },
+              {
+                "name": "Sourdough flour, 5 kg",
+                "price": 36
+              },
+              {
+                "name": "Smoked salt",
+                "price": 12
+              }
+            ],
+            "subtotal": 72,
+            "discount": 7.2,
+            "total": 64.8,
+            "code": "SAVE10"
+          }
+        }
+      }
+    },
+    {
+      "id": "E-25",
+      "kind": "db",
+      "flow": "f4-api",
+      "step": 1,
+      "run": 1,
+      "caption": "discount_redemptions after the apply",
+      "observed": "3 row(s); the newest is SAVE10 at 10%",
+      "db": {
+        "engine": "in-memory",
+        "query": "SELECT * FROM discount_redemptions ORDER BY id",
+        "columns": [
+          "id",
+          "code",
+          "pct",
+          "at"
+        ],
+        "rows": [
+          [
+            1,
+            "SAVE10",
+            10,
+            "2026-12-16T02:49:22.452Z"
+          ],
+          [
+            2,
+            "SAVE10",
+            10,
+            "2026-12-16T02:49:24.541Z"
+          ],
+          [
+            3,
+            "SAVE10",
+            10,
+            "2026-12-16T02:49:26.436Z"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "E-26",
+      "kind": "http",
+      "flow": "f4-api",
+      "step": 2,
+      "run": 1,
+      "caption": "Attempt 2 in the same minute",
+      "observed": "HTTP 422",
+      "http": {
+        "method": "POST",
+        "url": "http://127.0.0.1:4317/api/cart/discount",
+        "status": 422,
+        "duration_ms": 17,
+        "request": {
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "[REDACTED]"
+          },
+          "body": {
+            "code": "NOPE"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "message": "That code is not valid."
+          }
+        }
+      }
+    },
+    {
+      "id": "E-27",
+      "kind": "http",
+      "flow": "f4-api",
+      "step": 3,
+      "run": 1,
+      "caption": "Attempt 3 in the same minute",
+      "observed": "HTTP 422",
+      "http": {
+        "method": "POST",
+        "url": "http://127.0.0.1:4317/api/cart/discount",
+        "status": 422,
+        "duration_ms": 13,
+        "request": {
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "[REDACTED]"
+          },
+          "body": {
+            "code": "NOPE"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "message": "That code is not valid."
+          }
+        }
+      }
+    },
+    {
+      "id": "E-28",
+      "kind": "http",
+      "flow": "f4-api",
+      "step": 4,
+      "run": 1,
+      "caption": "Attempt 4 in the same minute",
+      "observed": "HTTP 422",
+      "http": {
+        "method": "POST",
+        "url": "http://127.0.0.1:4317/api/cart/discount",
+        "status": 422,
+        "duration_ms": 35,
+        "request": {
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "[REDACTED]"
+          },
+          "body": {
+            "code": "NOPE"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "message": "That code is not valid."
+          }
+        }
+      }
+    },
+    {
+      "id": "E-29",
+      "kind": "http",
+      "flow": "f4-api",
+      "step": 5,
+      "run": 1,
+      "caption": "Attempt 5 in the same minute",
+      "observed": "HTTP 422",
+      "http": {
+        "method": "POST",
+        "url": "http://127.0.0.1:4317/api/cart/discount",
+        "status": 422,
+        "duration_ms": 9,
+        "request": {
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "[REDACTED]"
+          },
+          "body": {
+            "code": "NOPE"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": {
+            "message": "That code is not valid."
+          }
+        }
+      }
+    },
+    {
+      "id": "E-30",
+      "kind": "http",
+      "flow": "f4-api",
+      "step": 6,
+      "run": 1,
+      "caption": "Attempt 6 in the same minute",
+      "observed": "HTTP 429",
+      "http": {
+        "method": "POST",
+        "url": "http://127.0.0.1:4317/api/cart/discount",
+        "status": 429,
+        "duration_ms": 16,
+        "request": {
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "[REDACTED]"
+          },
+          "body": {
+            "code": "NOPE"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json",
+            "retry-after": "60"
+          },
+          "body": {
+            "message": "Too many attempts. Try again in a minute."
+          }
+        }
+      }
+    },
+    {
+      "id": "E-31",
+      "kind": "http",
+      "flow": "f4-api",
+      "step": 7,
+      "run": 1,
+      "caption": "Attempt 7 in the same minute",
+      "observed": "HTTP 429",
+      "http": {
+        "method": "POST",
+        "url": "http://127.0.0.1:4317/api/cart/discount",
+        "status": 429,
+        "duration_ms": 5,
+        "request": {
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "[REDACTED]"
+          },
+          "body": {
+            "code": "NOPE"
+          }
+        },
+        "response": {
+          "headers": {
+            "content-type": "application/json",
+            "retry-after": "60"
+          },
+          "body": {
+            "message": "Too many attempts. Try again in a minute."
+          }
+        }
+      }
+    },
+    {
+      "id": "E-32",
+      "kind": "log",
+      "flow": "f4-api",
+      "step": 7,
+      "run": 1,
+      "caption": "Server log for this flow",
+      "observed": "rate limited at the sixth attempt in a minute",
+      "log": {
+        "source": "larder stdout",
+        "lines": [
+          "2026-12-16T02:49:26.436Z code applied SAVE10",
+          "2026-12-16T02:49:26.469Z discount removed SAVE10",
+          "2026-12-16T02:49:26.494Z code refused NOPE",
+          "2026-12-16T02:49:26.502Z code refused NOPE",
+          "2026-12-16T02:49:26.535Z code refused NOPE",
+          "2026-12-16T02:49:26.551Z code refused NOPE",
+          "2026-12-16T02:49:26.564Z rate limited",
+          "2026-12-16T02:49:26.574Z rate limited"
+        ]
+      }
+    }
+  ],
+  "matrix": [
+    {
+      "id": "M-1",
+      "original": [
+        "CHK-7"
+      ],
+      "ticket": [
+        "T1"
+      ],
+      "work": "SAVE10 applies: \"Code applied\", −$7.20, total $64.80.",
+      "evidence": [
+        "E-4",
+        "E-5"
+      ],
+      "status": "met",
+      "history": [
+        {
+          "run": 1,
+          "status": "met"
+        }
+      ]
+    },
+    {
+      "id": "M-2",
+      "original": [
+        "CHK-7"
+      ],
+      "ticket": [
+        "T2"
+      ],
+      "work": "Remove code answers 204 and the total returns to $72.00.",
+      "evidence": [
+        "E-6",
+        "E-7"
+      ],
+      "status": "met",
+      "history": [
+        {
+          "run": 1,
+          "status": "met"
+        }
+      ]
+    },
+    {
+      "id": "M-3",
+      "original": [],
+      "ticket": [
+        "T3"
+      ],
+      "work": "An unknown code answers 422 with \"That code is not valid.\"",
+      "evidence": [
+        "E-10",
+        "E-11"
+      ],
+      "status": "met",
+      "history": [
+        {
+          "run": 1,
+          "status": "met"
+        }
+      ]
+    },
+    {
+      "id": "M-4",
+      "original": [
+        "CHK-7"
+      ],
+      "ticket": [
+        "T4"
+      ],
+      "work": "A second code while SAVE10 is applied answers 409 with the reason.",
+      "evidence": [
+        "E-17",
+        "E-18"
+      ],
+      "status": "met",
+      "history": [
+        {
+          "run": 1,
+          "status": "met"
+        }
+      ]
+    },
+    {
+      "id": "M-5",
+      "original": [
+        "CHK-12"
+      ],
+      "ticket": [
+        "T5"
+      ],
+      "work": "The sixth attempt in a minute answers 429 with Retry-After: 60.",
+      "evidence": [
+        "E-26",
+        "E-29",
+        "E-30"
+      ],
+      "status": "met",
+      "history": [
+        {
+          "run": 1,
+          "status": "met"
+        }
+      ]
+    },
+    {
+      "id": "M-6",
+      "original": [],
+      "ticket": [
+        "T6"
+      ],
+      "work": "Applying SAVE10 writes a discount_redemptions row.",
+      "evidence": [
+        "E-24",
+        "E-25"
+      ],
+      "status": "met",
+      "history": [
+        {
+          "run": 1,
+          "status": "met"
+        }
+      ]
+    },
+    {
+      "id": "M-7",
+      "original": [
+        "CHK-8"
+      ],
+      "ticket": [],
+      "work": "save10 in lower case is refused with 422.",
+      "evidence": [
+        "E-12",
+        "E-13"
+      ],
+      "status": "not_met",
+      "note": "Dropped by the ticket, so the branch never had it to build.",
+      "history": [
+        {
+          "run": 1,
+          "status": "not_met"
+        }
+      ]
+    },
+    {
+      "id": "M-8",
+      "original": [
+        "CHK-9"
+      ],
+      "ticket": [
+        "T3"
+      ],
+      "work": "An expired code is refused, but with the generic message.",
+      "evidence": [
+        "E-14",
+        "E-15"
+      ],
+      "status": "partial",
+      "note": "Refused as it should be; the message does not say it expired.",
+      "history": [
+        {
+          "run": 1,
+          "status": "partial"
+        }
+      ]
+    },
+    {
+      "id": "M-9",
+      "original": [
+        "LOY-3"
+      ],
+      "ticket": [],
+      "work": "Loyalty points beside the total. With the service down the page reads \"Loyalty points: undefined\".",
+      "evidence": [
+        "E-20",
+        "E-21",
+        "E-22"
+      ],
+      "status": "outside",
+      "note": "E-22 is stubbed (S1).",
+      "history": [
+        {
+          "run": 1,
+          "status": "outside"
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "should",
+      "title": "Lower-case codes are refused",
+      "text": "save10 answers 422 (E-13). CHK-8 says codes match whatever their case; the ticket dropped it. Upper-case the code before the lookup.",
+      "evidence": [
+        "E-12",
+        "E-13"
+      ],
+      "matrix": [
+        "M-7"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "F2",
+      "severity": "should",
+      "title": "An expired code gets the generic message",
+      "text": "WINTER5 answers \"That code is not valid.\" (E-15); CHK-9 asks for one that says the code has expired.",
+      "evidence": [
+        "E-14",
+        "E-15"
+      ],
+      "matrix": [
+        "M-8"
+      ],
+      "status": "open"
+    },
+    {
+      "id": "F3",
+      "severity": "should",
+      "title": "\"Loyalty points: undefined\" when the loyalty service is down",
+      "text": "The 503 body is read as if it held points (E-20, E-21). This is outside DEMO-42, so it belongs in its own change.",
+      "evidence": [
+        "E-20",
+        "E-21"
+      ],
+      "matrix": [
+        "M-9"
+      ],
+      "status": "open"
+    }
+  ],
+  "success": [
+    {
+      "id": "G-1",
+      "text": "Any code the spec accepts applies in one step and the total shows the discount, whatever case it was typed in.",
+      "status": "partial",
+      "evidence": [
+        "E-5",
+        "E-13"
+      ]
+    },
+    {
+      "id": "G-2",
+      "text": "Every refusal says why: invalid, expired, already applied, too many attempts.",
+      "status": "partial",
+      "evidence": [
+        "E-11",
+        "E-15",
+        "E-18",
+        "E-30"
+      ]
+    },
+    {
+      "id": "G-3",
+      "text": "A cart cannot try more than five codes a minute.",
+      "status": "met",
+      "evidence": [
+        "E-30"
+      ]
+    },
+    {
+      "id": "G-4",
+      "text": "The change carries DEMO-42 and nothing else.",
+      "status": "not_met",
+      "evidence": [
+        "E-22"
+      ]
+    }
+  ],
+  "verdict": {
+    "decision": "request_changes",
+    "headline": "Discount codes work end to end, but lower-case and expired codes are handled against the spec.",
+    "summary": "Apply, remove, the 409, the rate limit and the redemption row all behave as the ticket asks. Two spec rules the ticket lost show up in the running app, and the branch carries a loyalty change the ticket never asked for.",
+    "reasons": [
+      "Lower-case codes are refused (F1, CHK-8).",
+      "Expired codes get the generic message (F2, CHK-9).",
+      "The loyalty line is outside DEMO-42 and shows \"undefined\" when its service is down (F3)."
+    ],
+    "missing": [
+      {
+        "text": "Case-insensitive codes",
+        "weight": "high",
+        "evidence": [
+          "E-13"
+        ],
+        "matrix": [
+          "M-7"
+        ]
+      },
+      {
+        "text": "An \"expired\" message",
+        "weight": "medium",
+        "evidence": [
+          "E-15"
+        ],
+        "matrix": [
+          "M-8"
+        ]
+      },
+      {
+        "text": "A phone-width run and a two-tab race were not attempted",
+        "weight": "open"
+      }
+    ],
+    "split": [
+      "Discount codes (DEMO-42).",
+      "Loyalty points beside the total, with its down state handled."
+    ]
+  }
+}

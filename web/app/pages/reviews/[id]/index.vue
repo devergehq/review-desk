@@ -37,6 +37,17 @@ const desk = useReviewDesk()
 const reviewId = computed(() => Number(route.params.id))
 const detail = desk.review(reviewId)
 
+/*
+ * **The run's document, read once the review says there is a run** (DEV-1551). The band's
+ * figures are on the review itself and drawn at once; the document only adds their second
+ * lines, so a slow or failed read of it costs those and nothing else.
+ */
+const evidenceAt = computed(() => {
+  const evidence = detail.data.value?.evidence
+  return evidence ? { reviewId: evidence.review_id, run: evidence.run } : null
+})
+const evidenceRun = desk.evidenceRun(evidenceAt)
+
 useHead({
   title: computed(() => {
     const review = detail.data.value?.review
@@ -148,6 +159,17 @@ const MARK_WORDS: Record<QuestionMark, string> = {
           </section>
 
           <!--
+            **What the change did when it was run** (DEV-1551, S20, S23): under the bottom line,
+            and nothing at all for a review with no evidence run.
+          -->
+          <EvidenceBand
+            :evidence="data.evidence"
+            :findings="data.findings"
+            :head="data.review.head_sha"
+            :document="evidenceRun.data.value?.document ?? null"
+          />
+
+          <!--
             **The seven steps, folded, at the full width of the column.** *Where it stands*
             answers where the review is; the trail still answers what each step came to, its
             facts and how long it took, and nothing else draws those — so it is folded here
@@ -215,7 +237,7 @@ const MARK_WORDS: Record<QuestionMark, string> = {
                   >
                     What you'd be asked
                   </h2>
-                  <span class="count">{{ view.written }} of 5 written</span>
+                  <span class="count">{{ view.written }} of {{ view.questions.length }} written</span>
                 </header>
                 <ul class="rows">
                   <li

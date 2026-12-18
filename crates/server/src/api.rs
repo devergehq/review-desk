@@ -63,6 +63,9 @@ pub struct Answered {
     pub document: Value,
     /// A `Set-Cookie` value. `Some` only on a successful `POST /developer/sign-in`.
     pub set_cookie: Option<String>,
+    /// The bytes and media type of an evidence file, served in place of `document`.
+    /// `Some` only on a successful `getEvidenceFile`.
+    pub file: Option<(Vec<u8>, &'static str)>,
 }
 
 impl Api {
@@ -115,7 +118,14 @@ impl Api {
         cookie: Option<&str>,
     ) -> Answered {
         let mut set_cookie = None;
+        let mut file = None;
         let answered = match match_route(method, path) {
+            Target::Operation(Operation::GetEvidenceFile { review_id, run }) => self
+                .evidence_file(review_id, run, path)
+                .map(|(bytes, mime)| {
+                    file = Some((bytes, mime));
+                    (200, Value::Null)
+                }),
             Target::Health => self.health(),
             Target::Operation(Operation::SignIn) => {
                 self.sign_in(body).map(|(status, doc, cookie)| {
@@ -156,6 +166,7 @@ impl Api {
             status,
             document,
             set_cookie,
+            file,
         }
     }
 
@@ -182,6 +193,46 @@ impl Api {
                  restart `review-desk serve` in your own terminal for a new one",
             )),
         }
+    }
+
+    /// `GET /reviews/{id}/evidence`: the review's runs, newest first, without documents.
+    fn evidence_runs(&self, review_id: i64) -> Result<(u16, Value), ApiError> {
+        self.records.review(review_id)?;
+        let runs = self.records.list_evidence_runs(review_id)?;
+        Ok((
+            200,
+            json!({ "runs": runs.iter().map(wire::evidence_run).collect::<Vec<_>>() }),
+        ))
+    }
+
+    /// `GET /reviews/{id}/evidence/{run}`: one run, its document whole as it was put.
+    fn evidence_run(&self, review_id: i64, run: i64) -> Result<(u16, Value), ApiError> {
+        let (row, document) = self.records.evidence_run_whole(review_id, run)?;
+        let mut answer = wire::evidence_run(&row);
+        answer["document"] = document;
+        Ok((200, answer))
+    }
+
+    /// `GET /reviews/{id}/evidence/{run}/files/{path}`: a file the run names, from its
+    /// directory. **404 for anything else**: a path the document does not name, one that
+    /// resolves outside the directory (`..`, a link), and one no longer on this machine.
+    fn evidence_file(
+        &self,
+        review_id: i64,
+        run: i64,
+        path: &str,
+    ) -> Result<(Vec<u8>, &'static str), ApiError> {
+        let marker = format!("/evidence/{run}/files/");
+        let relative = path
+            .find(&marker)
+            .map(|at| &path[at + marker.len()..])
+            .unwrap_or_default();
+        let relative =
+            path_decode(relative).ok_or_else(|| ApiError::not_found("no such evidence file"))?;
+        let found = self.records.evidence_file(review_id, run, &relative)?;
+        let bytes = std::fs::read(&found)
+            .map_err(|_| ApiError::not_found("the evidence file is no longer on this machine"))?;
+        Ok((bytes, media_type(&found)))
     }
 
     /// `GET /health`: Review Desk is up and its database is open and migrated.
@@ -211,6 +262,11 @@ impl Api {
             Operation::ListReviews => self.reviews(query),
             Operation::StartReview => self.start_review(body),
             Operation::GetReview { review_id } => self.review(review_id),
+            Operation::ListEvidenceRuns { review_id } => self.evidence_runs(review_id),
+            Operation::GetEvidenceRun { review_id, run } => self.evidence_run(review_id, run),
+            Operation::GetEvidenceFile { .. } => Err(ApiError::not_found(
+                "an evidence file is answered before operations are",
+            )),
             Operation::DismissReview { review_id } => self.dismiss_review(review_id, body),
             Operation::RestoreReview { review_id } => self.restore_review(review_id),
             Operation::DeleteReview { review_id } => self.delete_review(review_id),
@@ -1259,6 +1315,11 @@ impl Api {
                 // shows what changed since the draft was written. Served with the round
                 // rather than fetched on its own, which is this contract's rule that each
                 // screen is one GET.
+                "evidence": self
+                    .records
+                    .review_evidence(review_id)?
+                    .as_ref()
+                    .map_or(Value::Null, wire::review_evidence),
                 "head_updates": wire::head_updates(
                     &self.records.head_updates(review_id)?,
                 ),
@@ -1535,6 +1596,23 @@ impl Api {
         let composed = self.records.draft_threads(review_id)?;
         let threads: Vec<Value> = composed.iter().map(wire::draft_thread).collect();
 
+        // **The screenshots the posted findings carry** — DEV-1554. Only a finding whose
+        // block posts: a cut finding's screenshot goes nowhere, so it is not one to check.
+        let posting: std::collections::BTreeSet<i64> = self
+            .records
+            .draft_sections(review_id)?
+            .iter()
+            .filter(|block| block.posted)
+            .filter_map(|block| block.finding_seq)
+            .collect();
+        let screenshots: Vec<Value> = self
+            .records
+            .posted_shots(review_id)?
+            .iter()
+            .filter(|shot| posting.contains(&shot.finding_seq))
+            .map(wire::draft_screenshot)
+            .collect();
+
         Ok(json!({
             "draft": wire::draft(draft),
             // **What the sign-off endpoints take back** — DEV-1346. The page holds the
@@ -1563,6 +1641,7 @@ impl Api {
             "edits": edits,
             "held_back": held_back,
             "nit_ticket": wire::nit_ticket(&ticket),
+            "screenshots": screenshots,
         }))
     }
 
@@ -2423,4 +2502,44 @@ fn read_body<T: for<'de> Deserialize<'de>>(body: &[u8]) -> Result<T, ApiError> {
         field: None,
         expected: None,
     })
+}
+
+/// Undo a URL path's percent-encoding, where `+` is a plus and not a space (unlike
+/// [`percent_decode`], which is for a query). `None` when it is not valid.
+fn path_decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// The media type an evidence file is served as, by its extension. Anything else is
+/// served as bytes to download, never as something a browser would run.
+fn media_type(path: &std::path::Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("gif") => "image/gif",
+        Some("webm") => "video/webm",
+        Some("mp4") => "video/mp4",
+        Some("json") => "application/json",
+        Some("txt" | "log" | "md") => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
 }

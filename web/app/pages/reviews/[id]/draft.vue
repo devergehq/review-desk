@@ -33,6 +33,20 @@ const reviewId = computed(() => Number(route.params.id))
 const review = desk.review(reviewId)
 const detail = desk.draft(reviewId)
 
+/**
+ * **The screenshots the posted findings carry** (DEV-1554, S25). The body links each at its
+ * raw `pr-assets` address, which answers only once `review-desk post` has committed it at
+ * sign-off; until then the preview draws it from this machine's copy of the run.
+ */
+const screenshots = computed(() => detail.data.value?.screenshots ?? [])
+const runAt = computed(() => review.data.value?.evidence ?? null)
+function withLocalShots(markdown: string): string {
+  const at = runAt.value
+  if (!at || screenshots.value.length === 0) return markdown
+  return previewShots(markdown, screenshots.value, shot => desk.evidenceFile(at.review_id, at.run, shot.file))
+}
+const shotsChecked = computed(() => shotsCheck(screenshots.value))
+
 useHead({
   title: computed(() =>
     detail.data.value ? `Draft · #${detail.data.value.review.pr} · Review Desk` : 'Draft · Review Desk',
@@ -1156,6 +1170,19 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                         </p>
 
                         <!--
+                          **S25's notice: what signing off commits, and where**, at the head of
+                          the preview the images are in. The folder is the repository's style
+                          (`repo pr-assets`), so the reader sees where they go before signing.
+                        -->
+                        <p
+                          v-if="shotsNotice(screenshots, data.review.repo, data.draft.status === 'posted')"
+                          class="shots-notice"
+                          data-testid="shots-notice"
+                        >
+                          {{ shotsNotice(screenshots, data.review.repo, data.draft.status === 'posted') }}
+                        </p>
+
+                        <!--
                           **One block a heading, each with the anchor its outline row
                           names.** The pieces joined are the body, character for character.
                           `bodyBlocks` argues it; `test/draft.spec.ts` asserts it.
@@ -1167,7 +1194,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                             :key="block.anchor"
                             class="block"
                           >
-                            <MarkdownView :source="block.markdown" />
+                            <MarkdownView :source="withLocalShots(block.markdown)" />
                           </section>
                         </div>
                       </div>
@@ -1293,6 +1320,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                     :head-sha="data.review.head_sha"
                     :posted="data.draft.status === 'posted'"
                     :carried-from="carriedFrom"
+                    :preview="withLocalShots"
                   />
                 </div>
 
@@ -1361,6 +1389,26 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                       numeric
                       :failing="readElsewhere(data).failing"
                     />
+                    <!--
+                      S25: what will be attached, and every screenshot that will not be, named
+                      with why — a credential in its item, or its file gone.
+                    -->
+                    <template v-if="shotsChecked">
+                      <FactRow
+                        label="Screenshots, checked for secrets"
+                        :value="shotsChecked.value"
+                        :failing="shotsChecked.failing"
+                        data-testid="shots-check"
+                      />
+                      <p
+                        v-for="line in shotsChecked.refused"
+                        :key="line"
+                        class="rd-note lint-error"
+                        data-testid="shot-refused"
+                      >
+                        {{ line }}
+                      </p>
+                    </template>
                     <!--
                 `lint` is null until the review-craft lint has run over this body, and a
                 body that was just saved has no result yet. Null is not a failing lint, so
@@ -2237,5 +2285,17 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* S25's notice: what signing off commits, in the info wash. */
+.shots-notice {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-radius: var(--rd-radius-sm);
+  background: var(--rd-question-wash);
+  color: var(--rd-question-ink);
+  font-size: 13px;
+  line-height: 1.5;
+  max-width: var(--rd-measure);
 }
 </style>

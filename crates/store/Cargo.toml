@@ -35,6 +35,10 @@ hmac = "0.13"
 # The go-ahead line is hashed as NFC, so the same words typed on two keyboards are one line.
 unicode-normalization = "0.1.26"
 thiserror.workspace = true
+# An evidence run is checked against its vendored JSON Schema on the way in (DEV-1549), by the
+# crate the server's conformance test already uses; `regex` carries Locus's secret rules.
+jsonschema = { version = "0.58", default-features = false }
+regex = "1.13"
 
 [dev-dependencies]
 review-desk-store = { path = ".", features = ["fixed-clock"] }

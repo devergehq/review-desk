@@ -1,0 +1,100 @@
+{
+  "source": "locus 92e6613 skills/evidence-run/rerun.py make_plan, on synthetic.evidence.json",
+  "cases": [
+    {
+      "changed": [],
+      "rows": [
+        "M-8",
+        "M-9"
+      ],
+      "flows": [
+        "f2-refusals",
+        "f3-loyalty-stub"
+      ]
+    },
+    {
+      "changed": [
+        "app/codes.mjs"
+      ],
+      "rows": [
+        "M-3",
+        "M-4",
+        "M-7",
+        "M-8",
+        "M-9"
+      ],
+      "flows": [
+        "f2-refusals",
+        "f3-loyalty-stub"
+      ]
+    },
+    {
+      "changed": [
+        "app/server.mjs"
+      ],
+      "rows": [
+        "M-1",
+        "M-2",
+        "M-5",
+        "M-6",
+        "M-8",
+        "M-9"
+      ],
+      "flows": [
+        "f1-apply-code",
+        "f2-refusals",
+        "f3-loyalty-stub",
+        "f4-api"
+      ]
+    },
+    {
+      "changed": [
+        "README.md"
+      ],
+      "rows": [
+        "M-8",
+        "M-9"
+      ],
+      "flows": [
+        "f2-refusals",
+        "f3-loyalty-stub"
+      ]
+    },
+    {
+      "changed": [
+        "app/codes.mjs",
+        "app/server.mjs"
+      ],
+      "rows": [
+        "M-1",
+        "M-2",
+        "M-3",
+        "M-4",
+        "M-5",
+        "M-6",
+        "M-7",
+        "M-8",
+        "M-9"
+      ],
+      "flows": [
+        "f1-apply-code",
+        "f2-refusals",
+        "f3-loyalty-stub",
+        "f4-api"
+      ]
+    },
+    {
+      "changed": [
+        "app/sub/x.mjs"
+      ],
+      "rows": [
+        "M-8",
+        "M-9"
+      ],
+      "flows": [
+        "f2-refusals",
+        "f3-loyalty-stub"
+      ]
+    }
+  ]
+}

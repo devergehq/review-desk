@@ -1,0 +1,1008 @@
+{
+  "review": {
+    "id": 17,
+    "repo": "acme/portal",
+    "pr": 412,
+    "head_sha": "3f9c2ab",
+    "round": 1,
+    "title": "Retry failed webhook deliveries",
+    "ticket_id": "ABC-231",
+    "ticket_url": "https://linear.app/acme/issue/ABC-231",
+    "changed_lines": 214,
+    "session_id": "ses_c81f40ad",
+    "ledger_id": "ledger-2026-10-08-412",
+    "github_review_id": null,
+    "created_at": "2026-10-08T10:31:00Z",
+    "pr_state": null,
+    "pr_state_at": null,
+    "harvested_at": null,
+    "dismissed_at": null,
+    "dismissed_reason": null,
+    "out_of_play": null,
+    "out_of_play_at": null
+  },
+  "not_for_signing": null,
+  "layers": [
+    {
+      "number": 1,
+      "name": "lint",
+      "state": "done",
+      "detail": "passed",
+      "updated_at": "2026-10-08T10:32:00Z",
+      "runs": [
+        {
+          "state": "running",
+          "started_at": "2026-10-08T10:31:00Z",
+          "ended_as": "done",
+          "finished_at": "2026-10-08T10:32:00Z",
+          "seconds": 60,
+          "detail": null
+        }
+      ],
+      "seconds": 60
+    },
+    {
+      "number": 2,
+      "name": "understand",
+      "state": "done",
+      "detail": "confirmed by you",
+      "updated_at": "2026-10-08T10:58:00Z",
+      "runs": [
+        {
+          "state": "running",
+          "started_at": "2026-10-08T10:32:00Z",
+          "ended_as": "waiting_on_you",
+          "finished_at": "2026-10-08T10:42:00Z",
+          "seconds": 600,
+          "detail": "reading the ticket and the diff"
+        },
+        {
+          "state": "waiting_on_you",
+          "started_at": "2026-10-08T10:42:00Z",
+          "ended_as": "done",
+          "finished_at": "2026-10-08T10:58:00Z",
+          "seconds": 960,
+          "detail": "waiting on you"
+        }
+      ],
+      "seconds": 1560
+    },
+    {
+      "number": 3,
+      "name": "alternatives",
+      "state": "done",
+      "detail": "3 options",
+      "updated_at": "2026-10-08T11:02:00Z",
+      "runs": [
+        {
+          "state": "running",
+          "started_at": "2026-10-08T10:58:00Z",
+          "ended_as": "done",
+          "finished_at": "2026-10-08T11:02:00Z",
+          "seconds": 240,
+          "detail": null
+        }
+      ],
+      "seconds": 240
+    },
+    {
+      "number": 4,
+      "name": "solution_map",
+      "state": "done",
+      "detail": "done",
+      "updated_at": "2026-10-08T11:05:00Z",
+      "runs": [
+        {
+          "state": "running",
+          "started_at": "2026-10-08T11:02:00Z",
+          "ended_as": "done",
+          "finished_at": "2026-10-08T11:05:00Z",
+          "seconds": 180,
+          "detail": null
+        }
+      ],
+      "seconds": 180
+    },
+    {
+      "number": 5,
+      "name": "code_review",
+      "state": "done",
+      "detail": "6 findings",
+      "updated_at": "2026-10-08T11:18:00Z",
+      "runs": [
+        {
+          "state": "running",
+          "started_at": "2026-10-08T11:05:00Z",
+          "ended_as": "done",
+          "finished_at": "2026-10-08T11:18:00Z",
+          "seconds": 780,
+          "detail": null
+        }
+      ],
+      "seconds": 780
+    },
+    {
+      "number": 6,
+      "name": "draft",
+      "state": "waiting_on_you",
+      "detail": "waiting on you",
+      "updated_at": "2026-10-08T11:21:00Z",
+      "runs": [
+        {
+          "state": "running",
+          "started_at": "2026-10-08T11:18:00Z",
+          "ended_as": "waiting_on_you",
+          "finished_at": "2026-10-08T11:21:00Z",
+          "seconds": 180,
+          "detail": "drafting"
+        },
+        {
+          "state": "waiting_on_you",
+          "started_at": "2026-10-08T11:21:00Z",
+          "ended_as": null,
+          "finished_at": null,
+          "seconds": null,
+          "detail": "waiting on you"
+        }
+      ],
+      "seconds": 180
+    },
+    {
+      "number": 7,
+      "name": "harvest",
+      "state": "pending",
+      "detail": "after posting",
+      "updated_at": null,
+      "runs": [],
+      "seconds": null
+    }
+  ],
+  "brief": {
+    "review_id": 17,
+    "problem": "When a customer's endpoint is down, a webhook delivery fails once and is never tried again. The customer finds out only when their own records drift. The ticket asks for deliveries to be retried for up to 24 hours and for the customer to see which ones failed.",
+    "diagram": "flowchart LR\n  A[Event happens<br/>Delivery is sent inline] --> B[Endpoint is down<br/>Error is logged, nothing stored]\n  B --> C[Delivery is lost<br/>No retry, no record, no notice]",
+    "options": [
+      {
+        "key": "A",
+        "title": "Retry inside the request",
+        "argument_for": "Smallest change, no new tables.",
+        "argument_against": "Holds the user's request open; cannot span 24 hours.",
+        "chosen": false,
+        "proposed_by": "ticket",
+        "verdicts": [
+          {
+            "problem": 1,
+            "verdict": "partly",
+            "why": "A retry inside the request covers a blip and nothing longer."
+          },
+          {
+            "problem": 2,
+            "verdict": "stays",
+            "why": "Still nothing is written down."
+          }
+        ]
+      },
+      {
+        "key": "B",
+        "title": "Queue with backoff",
+        "argument_for": "Meets the 24-hour window; failures are stored and visible.",
+        "argument_against": "Needs an idempotency key so a retry is not a duplicate.",
+        "chosen": true,
+        "proposed_by": "both",
+        "verdicts": [
+          {
+            "problem": 1,
+            "verdict": "fixed",
+            "why": "Backoff runs to the 24 hours the ticket asks for."
+          },
+          {
+            "problem": 2,
+            "verdict": "fixed",
+            "why": "The row per attempt is the record."
+          }
+        ]
+      },
+      {
+        "key": "C",
+        "title": "Dead-letter and manual replay",
+        "argument_for": "A person can replay one delivery after fixing an endpoint.",
+        "argument_against": "Nothing happens automatically.",
+        "chosen": false,
+        "proposed_by": "blind_pass",
+        "verdicts": [
+          {
+            "problem": 1,
+            "verdict": "stays",
+            "why": "Nothing happens until a person replays it."
+          },
+          {
+            "problem": 2,
+            "verdict": "fixed",
+            "why": "A dead-letter row is a record of the attempt."
+          }
+        ]
+      }
+    ],
+    "approach_verdict": "B is the right shape for this ticket. It leaves out the one useful part of C: once the 24 hours run out there is no way to replay a delivery by hand. That is finding F2.",
+    "provenance": "from the ticket and the code · you corrected one sentence",
+    "confirmed": true,
+    "sha256": "8f65759a95e682b65009ce90bc5d485052e6bf02c20e7e2c822b364c9f0ab7f5",
+    "confirmed_at": "2026-10-08T10:58:00Z",
+    "confirmation_required": true,
+    "confirmation_not_required_because": null,
+    "headline": "Deliveries move to a queue, so one that fails is retried instead of lost.",
+    "how_it_works_today": "An event is delivered inside the request that caused it. The sender posts to the customer's endpoint, waits for the answer, and logs whatever came back. There is no record of a delivery anywhere apart from that log line, and nothing reads the log.",
+    "flow_before_caption": "The delivery is sent inside the request",
+    "flow_after_caption": "The delivery is queued, and a failure is kept",
+    "flow_before": [
+      [
+        {
+          "title": "An event happens",
+          "note": "A subscription is created, changed or cancelled",
+          "problem": null
+        }
+      ],
+      [
+        {
+          "title": "The delivery is sent inline",
+          "note": "Inside the request that caused the event",
+          "problem": 1
+        }
+      ],
+      [
+        {
+          "title": "The endpoint answers",
+          "note": "Logged and forgotten",
+          "problem": 2
+        },
+        {
+          "title": "The endpoint is down",
+          "note": "Logged and forgotten, and nothing retries",
+          "problem": 1
+        }
+      ]
+    ],
+    "flow_after": [
+      [
+        {
+          "title": "An event happens",
+          "note": "A subscription is created, changed or cancelled",
+          "problem": null
+        }
+      ],
+      [
+        {
+          "title": "A delivery row is written first",
+          "note": "One row per attempt, with the event it is for",
+          "problem": 2
+        }
+      ],
+      [
+        {
+          "title": "A worker sends it",
+          "note": "Retried with backoff for up to 24 hours",
+          "problem": 1
+        }
+      ]
+    ],
+    "problems": [
+      {
+        "number": 1,
+        "label": "The inline delivery",
+        "was_wrong": "A delivery that fails is never tried again.",
+        "now_fixed": "A worker retries it with backoff for 24 hours.",
+        "detail_title": "The delivery sent inside the request",
+        "detail_before": [
+          "The sender posts to the endpoint and waits, inside the request that caused the event.",
+          "A timeout or a 500 is logged and the delivery is dropped.",
+          "The customer finds out when their own records drift."
+        ],
+        "detail_after": [
+          "A delivery row is written before anything is sent.",
+          "A queue worker sends it and records what came back.",
+          "Backoff runs to 24 hours, after which the row stays failed."
+        ]
+      },
+      {
+        "number": 2,
+        "label": "No record of an attempt",
+        "was_wrong": "Nothing records that a delivery was attempted.",
+        "now_fixed": "Every attempt is a row the customer can see.",
+        "detail_title": "No record of an attempt",
+        "detail_before": [
+          "The only trace of a delivery is a log line nothing reads."
+        ],
+        "detail_after": [
+          "One row per attempt, with its status and what came back.",
+          "The customer's own page lists the failed ones."
+        ]
+      }
+    ],
+    "support_table": {
+      "title": "The idea: two questions, each with one owner",
+      "columns": [
+        "The question",
+        "Who should answer it",
+        "Before",
+        "After"
+      ],
+      "rows": [
+        [
+          "Has this delivery been attempted?",
+          "The delivery row",
+          "A log line nothing reads",
+          "A row with a status"
+        ],
+        [
+          "Should it be tried again?",
+          "The queue worker",
+          "Nobody asked",
+          "Backoff, to 24 hours"
+        ]
+      ]
+    },
+    "blind_pass": {
+      "given": "A web application delivers events to customer endpoints inside the request that caused them. A delivery that fails is logged and dropped. There is no record of an attempt anywhere else. Two things are wrong: a failed delivery is never tried again, and nothing records that a delivery was attempted.",
+      "pick_key": "B",
+      "pick_why": "A queued delivery with its own row answers both problems at once, and the row is what the customer's page needs in any case.",
+      "looked_up": "nothing",
+      "questions": [
+        "Is an endpoint allowed to receive the same delivery twice, or must a retry be idempotent?",
+        "How long after an event does a delivery stop being worth sending at all?"
+      ]
+    },
+    "blind_pass_state": "ran",
+    "parts": [
+      {
+        "title": "The delivery row and its states",
+        "summary": "One row per attempt, written before anything is sent.",
+        "fixes": [
+          2
+        ],
+        "files": [
+          {
+            "path": "app/Models/WebhookDelivery.php",
+            "lines_added": 74,
+            "lines_removed": 0,
+            "in_diff": true
+          },
+          {
+            "path": "database/migrations/2026_10_07_000000_create_webhook_deliveries_table.php",
+            "lines_added": 41,
+            "lines_removed": 0,
+            "in_diff": true
+          }
+        ],
+        "lines_added": 115,
+        "lines_removed": 0
+      },
+      {
+        "title": "The queue worker and its backoff",
+        "summary": "Sends a delivery, records the answer, and retries for 24 hours.",
+        "fixes": [
+          1,
+          2
+        ],
+        "files": [
+          {
+            "path": "jobs/DeliverWebhook.php",
+            "lines_added": 96,
+            "lines_removed": 31,
+            "in_diff": true
+          },
+          {
+            "path": "app/Support/Backoff.php",
+            "lines_added": 0,
+            "lines_removed": 0,
+            "in_diff": false
+          }
+        ],
+        "lines_added": 96,
+        "lines_removed": 31
+      }
+    ],
+    "open_choices": [
+      {
+        "left_open": "How long a failed delivery is kept",
+        "chosen": "Thirty days, then the row is pruned",
+        "why": "The ticket asks for a 24-hour retry window and says nothing about the row afterwards.",
+        "departs_from_ticket": false,
+        "finding_seq": 1,
+        "finding_key": "F1"
+      }
+    ],
+    "disagreements": [
+      {
+        "description_says": "A retry carries the same idempotency key as the first attempt.",
+        "code_does": "The key is generated per attempt, so a retry is a new delivery to the endpoint.",
+        "finding_seq": 2,
+        "finding_key": "F2"
+      }
+    ],
+    "updated_at": "2026-10-08T10:58:00Z"
+  },
+  "findings": [
+    {
+      "review_id": 17,
+      "seq": 1,
+      "key": "F1",
+      "lens": "sibling diff",
+      "severity": "blocker",
+      "file": "jobs/DeliverWebhook.php",
+      "line": 58,
+      "line_sha": "3f9c2ab",
+      "claim": "A retried delivery is sent without an idempotency key",
+      "title": "A retried delivery carries no idempotency key",
+      "evidence": "throwaway test, 2 deliveries for 1 event",
+      "disposition": "in_draft",
+      "disposition_reason": null,
+      "github_comment_id": null,
+      "rule_id": null,
+      "rule_key": null,
+      "hunk": {
+        "file": "jobs/DeliverWebhook.php",
+        "start_line": 56,
+        "lines": [
+          {
+            "marker": "unchanged",
+            "line": 56,
+            "text": "public function handle(WebhookClient $client): void"
+          },
+          {
+            "marker": "unchanged",
+            "line": 57,
+            "text": "{"
+          },
+          {
+            "marker": "removed",
+            "line": null,
+            "text": "    $client->post($this->endpoint->url, $this->payload);"
+          },
+          {
+            "marker": "added",
+            "line": 58,
+            "text": "    $response = $client->post($this->endpoint->url, $this->payload);"
+          },
+          {
+            "marker": "added",
+            "line": 59,
+            "text": ""
+          },
+          {
+            "marker": "added",
+            "line": 60,
+            "text": "    if ($response->failed()) {"
+          },
+          {
+            "marker": "added",
+            "line": 61,
+            "text": "        $this->release($this->delayFor($this->attempts()));"
+          },
+          {
+            "marker": "added",
+            "line": 62,
+            "text": "    }"
+          },
+          {
+            "marker": "unchanged",
+            "line": 63,
+            "text": "}"
+          }
+        ]
+      },
+      "flagged_line": 58,
+      "inline_comment": "This retry re-sends the payload with no idempotency key, so an endpoint that accepted the first attempt slowly gets the event twice. The other two senders set `Idempotency-Key` from the delivery id.",
+      "why_it_matters": "A customer whose endpoint answers slowly is charged, emailed or updated twice for one event. It is criterion 2 on the ticket.",
+      "proof": "endpoint accepts attempt 1 after 31s\nqueue retries at 30s\ndeliveries for evt_1: 2, expected 1",
+      "proof_note": "A throwaway test, not committed.",
+      "verification": "reproduced",
+      "suggested_fix": "Send the delivery id as the key, as the two sibling senders do.",
+      "fix_references": [
+        "SendInvoiceEmail.php:44",
+        "SyncToLedger.php:71"
+      ],
+      "created_at": "2026-10-08T11:11:00Z",
+      "round_status": "new",
+      "round_status_by": null,
+      "round_status_checked": null,
+      "round_status_at": null,
+      "round_status_commit": null,
+      "continues_review_id": null,
+      "introduced_by_commit": null,
+      "introduced_by_seq": null,
+      "introduced_by_key": null,
+      "continues_round": null,
+      "rounds_open": 1,
+      "late": null,
+      "evidence_ids": [
+        "E-12",
+        "E-14"
+      ]
+    },
+    {
+      "review_id": 17,
+      "seq": 2,
+      "key": "F2",
+      "lens": "approach",
+      "severity": "should",
+      "file": null,
+      "line": null,
+      "line_sha": null,
+      "claim": "No way to replay a delivery after the retry window closes",
+      "title": null,
+      "evidence": "from the option map · ticket acceptance criterion 3",
+      "disposition": "in_draft",
+      "disposition_reason": null,
+      "github_comment_id": null,
+      "rule_id": null,
+      "rule_key": null,
+      "hunk": null,
+      "flagged_line": null,
+      "inline_comment": null,
+      "why_it_matters": null,
+      "proof": null,
+      "proof_note": null,
+      "verification": "unknown",
+      "suggested_fix": null,
+      "fix_references": [],
+      "created_at": "2026-10-08T11:12:00Z",
+      "round_status": "new",
+      "round_status_by": null,
+      "round_status_checked": null,
+      "round_status_at": null,
+      "round_status_commit": null,
+      "continues_review_id": null,
+      "introduced_by_commit": null,
+      "introduced_by_seq": null,
+      "introduced_by_key": null,
+      "continues_round": null,
+      "rounds_open": 1,
+      "late": null
+    },
+    {
+      "review_id": 17,
+      "seq": 3,
+      "key": "F3",
+      "lens": "can this test fail",
+      "severity": "should",
+      "file": "tests/WebhookRetryTest.php",
+      "line": 31,
+      "line_sha": "3f9c2ab",
+      "claim": "The failure test passes with the retry code reverted",
+      "evidence": "Reverted the retry locally; the test still passed.",
+      "disposition": "in_draft",
+      "disposition_reason": null,
+      "github_comment_id": null,
+      "rule_id": 9,
+      "rule_key": "R-09",
+      "hunk": null,
+      "flagged_line": null,
+      "inline_comment": null,
+      "why_it_matters": null,
+      "proof": null,
+      "proof_note": null,
+      "verification": "unknown",
+      "suggested_fix": null,
+      "fix_references": [],
+      "created_at": "2026-10-08T11:14:00Z",
+      "round_status": "new",
+      "round_status_by": null,
+      "round_status_checked": null,
+      "round_status_at": null,
+      "round_status_commit": null,
+      "continues_review_id": null,
+      "introduced_by_commit": null,
+      "introduced_by_seq": null,
+      "introduced_by_key": null,
+      "continues_round": null,
+      "rounds_open": 1,
+      "late": null
+    },
+    {
+      "review_id": 17,
+      "seq": 4,
+      "key": "F4",
+      "lens": "repetition",
+      "severity": "nit",
+      "file": "config/webhooks.php",
+      "line": 12,
+      "line_sha": "3f9c2ab",
+      "claim": "Backoff schedule is repeated in two files",
+      "evidence": null,
+      "disposition": "held_back",
+      "disposition_reason": "Held for one ticket with the other nits; not worth a review comment.",
+      "github_comment_id": null,
+      "rule_id": null,
+      "rule_key": null,
+      "hunk": {
+        "file": "config/webhooks.php",
+        "start_line": 12,
+        "lines": [
+          {
+            "marker": "unchanged",
+            "line": 12,
+            "text": "    'backoff' => [30, 120, 600],"
+          }
+        ]
+      },
+      "flagged_line": 12,
+      "inline_comment": null,
+      "why_it_matters": "The two copies will drift, and the one that is wrong will be the one nobody reads.",
+      "proof": "From reading both files. The schedule was not run, so this is read, not run.",
+      "proof_note": "Read, not run: the schedule was not executed.",
+      "verification": "read_not_run",
+      "suggested_fix": "Read the schedule from one place.",
+      "fix_references": [],
+      "created_at": "2026-10-08T11:15:00Z",
+      "round_status": "new",
+      "round_status_by": null,
+      "round_status_checked": null,
+      "round_status_at": null,
+      "round_status_commit": null,
+      "continues_review_id": null,
+      "introduced_by_commit": null,
+      "introduced_by_seq": null,
+      "introduced_by_key": null,
+      "continues_round": null,
+      "rounds_open": 1,
+      "late": null
+    },
+    {
+      "review_id": 17,
+      "seq": 5,
+      "key": "F5",
+      "lens": "repetition",
+      "severity": "nit",
+      "file": "jobs/DeliverWebhook.php",
+      "line": 7,
+      "line_sha": "3f9c2ab",
+      "claim": "Unused import left in the job class",
+      "evidence": null,
+      "disposition": "held_back",
+      "disposition_reason": "Held for one ticket with the other nits; not worth a review comment.",
+      "github_comment_id": null,
+      "rule_id": null,
+      "rule_key": null,
+      "hunk": null,
+      "flagged_line": null,
+      "inline_comment": null,
+      "why_it_matters": null,
+      "proof": null,
+      "proof_note": null,
+      "verification": "unknown",
+      "suggested_fix": null,
+      "fix_references": [],
+      "created_at": "2026-10-08T11:16:00Z",
+      "round_status": "new",
+      "round_status_by": null,
+      "round_status_checked": null,
+      "round_status_at": null,
+      "round_status_commit": null,
+      "continues_review_id": null,
+      "introduced_by_commit": null,
+      "introduced_by_seq": null,
+      "introduced_by_key": null,
+      "continues_round": null,
+      "rounds_open": 1,
+      "late": null
+    },
+    {
+      "review_id": 17,
+      "seq": 6,
+      "key": "F6",
+      "lens": "naming",
+      "severity": "nit",
+      "file": "jobs/DeliverWebhook.php",
+      "line": 24,
+      "line_sha": "3f9c2ab",
+      "claim": "Rename `attempt` to `attemptNumber`",
+      "evidence": null,
+      "disposition": "suppressed",
+      "disposition_reason": "No consequence named · matches a proposed rule to stop raising these",
+      "github_comment_id": null,
+      "rule_id": 22,
+      "rule_key": "R-22",
+      "hunk": null,
+      "flagged_line": null,
+      "inline_comment": null,
+      "why_it_matters": null,
+      "proof": null,
+      "proof_note": null,
+      "verification": "unknown",
+      "suggested_fix": null,
+      "fix_references": [],
+      "created_at": "2026-10-08T11:17:00Z",
+      "round_status": "new",
+      "round_status_by": null,
+      "round_status_checked": null,
+      "round_status_at": null,
+      "round_status_commit": null,
+      "continues_review_id": null,
+      "introduced_by_commit": null,
+      "introduced_by_seq": null,
+      "introduced_by_key": null,
+      "continues_round": null,
+      "rounds_open": 1,
+      "late": null
+    }
+  ],
+  "outcomes": [
+    {
+      "id": 61,
+      "review_id": 17,
+      "finding_seq": 6,
+      "finding_key": "F6",
+      "kind": "cut",
+      "actor": "developer",
+      "occurred_at": "2026-10-08T11:23:00Z",
+      "detail": "rename suggestion"
+    },
+    {
+      "id": 62,
+      "review_id": 17,
+      "finding_seq": 3,
+      "finding_key": "F3",
+      "kind": "regraded",
+      "actor": "developer",
+      "occurred_at": "2026-10-08T11:24:00Z",
+      "detail": "Blocker to Should"
+    },
+    {
+      "id": 63,
+      "review_id": 17,
+      "finding_seq": 1,
+      "finding_key": "F1",
+      "kind": "rewritten",
+      "actor": "developer",
+      "occurred_at": "2026-10-08T11:25:00Z",
+      "detail": "first sentence"
+    }
+  ],
+  "finding_severities": {
+    "blocker": 1,
+    "should": 2,
+    "nit": 3,
+    "question": 0
+  },
+  "finding_dispositions": {
+    "in_draft": 3,
+    "held_back": 2,
+    "suppressed": 1
+  },
+  "not_checked": null,
+  "nit_ticket": {
+    "review_id": 17,
+    "status": "none",
+    "ticket_id": null,
+    "finding_seqs": [
+      4,
+      5
+    ],
+    "requested_at": null,
+    "filed_at": null
+  },
+  "draft_status": "ready",
+  "rounds": [
+    {
+      "review_id": 17,
+      "round": 1,
+      "head_sha": "3f9c2ab",
+      "created_at": "2026-10-08T10:31:00Z",
+      "dismissed": false,
+      "posted_at": null,
+      "event": null,
+      "findings": 6,
+      "commits": 0,
+      "replies": 0,
+      "threads_resolved": 0,
+      "statuses": {
+        "new": 6,
+        "fixed": 0,
+        "still_open": 0,
+        "accepted": 0,
+        "withdrawn": 0,
+        "ticketed": 0
+      },
+      "brief_written": true
+    }
+  ],
+  "head_updates": {
+    "since_sha": null,
+    "moved": 0,
+    "base_only": 0,
+    "folded": 0,
+    "commits": null,
+    "last_at": null,
+    "updates": []
+  },
+  "commits_since_previous_round": [],
+  "sources": [
+    {
+      "position": 1,
+      "kind": "ticket",
+      "label": "ABC-231 · Retry webhook deliveries for 24 hours",
+      "link": "https://linear.app/acme/issue/ABC-231"
+    },
+    {
+      "position": 2,
+      "kind": "description",
+      "label": "The pull request description",
+      "link": null
+    },
+    {
+      "position": 3,
+      "kind": "comment",
+      "label": "2 earlier comments on the pull request",
+      "link": "https://github.com/acme/portal/pull/412"
+    }
+  ],
+  "criteria": [
+    {
+      "position": 1,
+      "text": "Failed deliveries are retried for up to 24 hours.",
+      "status": "met",
+      "finding_seq": null,
+      "finding_key": null,
+      "file": "jobs/DeliverWebhook.php",
+      "line": 61,
+      "note": null
+    },
+    {
+      "position": 2,
+      "text": "A customer never processes the same event twice.",
+      "status": "not_met",
+      "finding_seq": 1,
+      "finding_key": "F1",
+      "file": null,
+      "line": null,
+      "note": null
+    },
+    {
+      "position": 3,
+      "text": "The customer can see which deliveries failed.",
+      "status": "not_in_this_pr",
+      "finding_seq": null,
+      "finding_key": null,
+      "file": null,
+      "line": null,
+      "note": "The description says it follows in ABC-240"
+    }
+  ],
+  "description_lint": {
+    "passes": true,
+    "results": [
+      {
+        "position": 1,
+        "label": "Description length",
+        "status": "pass",
+        "detail": "1,840 of 2,568 characters"
+      },
+      {
+        "position": 2,
+        "label": "Working notes",
+        "status": "pass",
+        "detail": "In a comment, linked from the description"
+      },
+      {
+        "position": 3,
+        "label": "Template",
+        "status": "warn",
+        "detail": "4 of 5 headings present"
+      }
+    ]
+  },
+  "timings": {
+    "requested_at": "2026-10-08T10:31:00Z",
+    "draft_ready_at": "2026-10-08T11:21:00Z",
+    "signed_off_at": null,
+    "posted_at": null,
+    "with_the_agent_seconds": 2040,
+    "waiting_on_you_seconds": 960,
+    "last_activity_at": "2026-10-08T11:21:00Z"
+  },
+  "coverage": {
+    "source": "files",
+    "files": [
+      {
+        "position": 1,
+        "path": "jobs/DeliverWebhook.php",
+        "summary": "The job now releases itself back to the queue when a delivery fails.",
+        "lines_added": 96,
+        "lines_removed": 22,
+        "checked": "read_in_full",
+        "how_checked": "Read in full. Compared with 2 sibling senders.",
+        "finding_seqs": [
+          1,
+          5,
+          6
+        ],
+        "finding_keys": [
+          "F1",
+          "F5",
+          "F6"
+        ]
+      },
+      {
+        "position": 2,
+        "path": "tests/WebhookRetryTest.php",
+        "summary": "A new test: a failed delivery is sent again.",
+        "lines_added": 61,
+        "lines_removed": 0,
+        "checked": "run",
+        "how_checked": "Run. Run again with the fix reverted, and it failed.",
+        "finding_seqs": [
+          3
+        ],
+        "finding_keys": [
+          "F3"
+        ]
+      },
+      {
+        "position": 3,
+        "path": "config/webhooks.php",
+        "summary": "Adds the backoff schedule.",
+        "lines_added": 14,
+        "lines_removed": 0,
+        "checked": "read_in_full",
+        "how_checked": "Read in full.",
+        "finding_seqs": [
+          4
+        ],
+        "finding_keys": [
+          "F4"
+        ]
+      },
+      {
+        "position": 4,
+        "path": "migrations/add_attempts.php",
+        "summary": "Adds an attempts column to deliveries.",
+        "lines_added": 21,
+        "lines_removed": 0,
+        "checked": "read_in_part",
+        "how_checked": "Read the up migration. The down migration was not read.",
+        "finding_seqs": [],
+        "finding_keys": []
+      },
+      {
+        "position": 5,
+        "path": "resources/admin/**",
+        "summary": "Not changed by this pull request.",
+        "lines_added": 0,
+        "lines_removed": 0,
+        "checked": "not_reviewed",
+        "how_checked": "Not reviewed. The change does not touch the admin screens.",
+        "finding_seqs": [],
+        "finding_keys": []
+      }
+    ]
+  },
+  "evidence": {
+    "review_id": 17,
+    "run": 2,
+    "head_sha": "3f9c2ab",
+    "scope": "surgical",
+    "decision": "ready_with_fixes",
+    "headline": "Lower-case codes now work; the expired-code message and the loyalty line are still open.",
+    "criteria_total": 4,
+    "criteria_met": 4,
+    "drifts": 4,
+    "evidence_total": 48,
+    "rows_total": 9,
+    "rows_met": 7,
+    "rows_not_run": 0,
+    "open_blockers": 0,
+    "artifact_url": "https://claude.ai/artifact/example-evidence-page",
+    "schema": "evidence-run/v1",
+    "put_at": "2026-12-18T09:20:00Z",
+    "stale": true,
+    "stale_rows": [
+      "M-3",
+      "M-7"
+    ],
+    "stale_flows": [
+      "f2-refusals",
+      "f3-loyalty-stub"
+    ],
+    "stale_files": null
+  }
+}

@@ -209,6 +209,47 @@ pub enum StoreError {
     #[error("the reply does not follow the answer contract, so nothing was kept: {field}: {rule}")]
     NotTheContract { field: String, rule: String },
 
+    /// An evidence run does not follow `evidence-run/v1` -- DEV-1549.
+    ///
+    /// `at` is a JSON path into the document, so the run's author can go to the line.
+    #[error("the evidence does not follow evidence-run/v1, so nothing was recorded: {at}: {rule}")]
+    NotTheEvidenceContract { at: String, rule: String },
+
+    /// An evidence run still holds a credential. Review Desk serves the document over HTTP,
+    /// so this is the last gate before one is.
+    ///
+    /// **The value is never in the message**: this is printed to a terminal and a log.
+    #[error(
+        "the evidence holds a secret, so nothing was recorded: {what} at {at}. Redact it with \
+         evidence_lint.py --redact, and check the capture that wrote it"
+    )]
+    SecretInEvidence { at: String, what: String },
+
+    /// An evidence run was made on a commit that is not the round's head.
+    #[error(
+        "this evidence was run at {found}, and round {round} (review {review_id}) is at \
+         {head_sha}, so nothing was recorded: evidence from another commit does not describe \
+         this one"
+    )]
+    EvidenceOffHead {
+        review_id: i64,
+        round: i64,
+        found: String,
+        head_sha: String,
+    },
+
+    /// An older run was put after a newer one.
+    #[error(
+        "this is evidence run {found}, and review {review_id} already holds run {newest}, so \
+         nothing was recorded. A fresh evidence directory starts again at run 1: continue the \
+         one that holds run {newest} with rerun.py instead"
+    )]
+    OlderEvidenceRun {
+        review_id: i64,
+        found: i64,
+        newest: i64,
+    },
+
     /// A value read from the database is not one this version of the code knows.
     #[error("{field} holds {value:?}, which is not a valid {field}; expected one of: {expected}")]
     InvalidValue {
@@ -278,6 +319,10 @@ impl StoreError {
             StoreError::UnknownParent { .. } => "unknown_parent",
             StoreError::InvalidValue { .. } => "invalid_value",
             StoreError::NotTheContract { .. } => "not_the_contract",
+            StoreError::NotTheEvidenceContract { .. } => "not_the_evidence_contract",
+            StoreError::SecretInEvidence { .. } => "secret_in_evidence",
+            StoreError::EvidenceOffHead { .. } => "evidence_off_head",
+            StoreError::OlderEvidenceRun { .. } => "older_evidence_run",
             StoreError::Open { .. } => "cannot_open_database",
             StoreError::Migration { .. } => "migration_failed",
             StoreError::FromTheFuture { .. } => "database_from_the_future",
@@ -310,6 +355,10 @@ impl StoreError {
                 | StoreError::UnknownParent { .. }
                 | StoreError::InvalidValue { .. }
                 | StoreError::NotTheContract { .. }
+                | StoreError::NotTheEvidenceContract { .. }
+                | StoreError::SecretInEvidence { .. }
+                | StoreError::EvidenceOffHead { .. }
+                | StoreError::OlderEvidenceRun { .. }
         )
     }
 }

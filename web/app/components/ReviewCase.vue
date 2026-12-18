@@ -78,6 +78,20 @@ const desk = useReviewDesk()
 const reviewId = computed(() => Number(route.params.id))
 const detail = desk.review(reviewId)
 
+/**
+ * **The review's evidence run, read once its row is known** (DEV-1552, S21). It gives the
+ * criteria their proof, adds *Workflows, as driven* and *Spec against ticket*, and appends
+ * what it did not reach to *Not verified*. Until it arrives, or with no run, the tab is what it
+ * was.
+ */
+const evidenceAt = computed(() => {
+  const evidence = detail.data.value?.evidence
+  return evidence ? { reviewId: evidence.review_id, run: evidence.run } : null
+})
+const evidenceRun = desk.evidenceRun(evidenceAt)
+const runDocument = computed(() => evidenceRun.data.value?.document ?? null)
+const runPage = computed(() => detail.data.value?.evidence?.artifact_url ?? null)
+
 useHead({
   title: computed(() => {
     const review = detail.data.value?.review
@@ -168,10 +182,25 @@ function headline(brief: Brief): string {
         <CaseCriteria
           :review-id="data.review.id"
           :criteria="data.criteria ?? []"
+          :document="runDocument"
+          :page="runPage"
         />
+        <template v-if="runDocument && data.evidence">
+          <CaseWorkflows
+            :review-id="data.review.id"
+            :run="data.evidence.run"
+            :document="runDocument"
+            :page="runPage"
+          />
+          <CaseSpecDrift
+            :document="runDocument"
+            :page="runPage"
+          />
+        </template>
         <CaseNotVerified
           :not-checked="data.not_checked"
           :layers="data.layers"
+          :document="runDocument"
         />
 
         <!--
@@ -265,10 +294,25 @@ function headline(brief: Brief): string {
         <CaseCriteria
           :review-id="data.review.id"
           :criteria="data.criteria ?? []"
+          :document="runDocument"
+          :page="runPage"
         />
+        <template v-if="runDocument && data.evidence">
+          <CaseWorkflows
+            :review-id="data.review.id"
+            :run="data.evidence.run"
+            :document="runDocument"
+            :page="runPage"
+          />
+          <CaseSpecDrift
+            :document="runDocument"
+            :page="runPage"
+          />
+        </template>
         <CaseNotVerified
           :not-checked="data.not_checked"
           :layers="data.layers"
+          :document="runDocument"
         />
 
         <RemoveReview :detail="data" />
@@ -313,7 +357,7 @@ function headline(brief: Brief): string {
           <div class="case-grid">
             <CaseRail
               class="case-rail"
-              :bands="CASE_BANDS"
+              :bands="caseBands(!!(runDocument && data.evidence))"
             />
             <div class="bands">
               <CaseWrong
@@ -323,7 +367,21 @@ function headline(brief: Brief): string {
               <CaseCriteria
                 :review-id="data.review.id"
                 :criteria="data.criteria ?? []"
+                :document="runDocument"
+                :page="runPage"
               />
+              <template v-if="runDocument && data.evidence">
+                <CaseWorkflows
+                  :review-id="data.review.id"
+                  :run="data.evidence.run"
+                  :document="runDocument"
+                  :page="runPage"
+                />
+                <CaseSpecDrift
+                  :document="runDocument"
+                  :page="runPage"
+                />
+              </template>
               <CaseChosen
                 :brief="data.brief"
                 :layers="data.layers"
@@ -335,6 +393,7 @@ function headline(brief: Brief): string {
               <CaseNotVerified
                 :not-checked="data.not_checked"
                 :layers="data.layers"
+                :document="runDocument"
               />
             </div>
           </div>

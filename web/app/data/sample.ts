@@ -35,6 +35,7 @@ import desk from './desk.json'
 import drafts from './drafts.json'
 import reviews from './reviews.json'
 import rules from './rules.json'
+import sampleEvidence from './evidence.json'
 import { visibleWords } from '~/utils/draft'
 import {
   composeBody,
@@ -58,6 +59,7 @@ import type {
   DeskSource,
   Disposition,
   DraftDetail,
+  EvidenceRun,
   DuplicateRounds,
   DuplicateRoundsPage,
   ExtraRound,
@@ -2701,6 +2703,17 @@ export function sampleBackend(): DeskBackend {
          */
         rounds: detail.rounds ?? roundsOf(detail),
       })
+    },
+    /*
+     * **One invented evidence run**, Locus's synthetic example (`app/data/evidence.json`, a copy
+     * of `crates/store/tests/fixtures/evidence/synthetic.evidence.json`), for any review whose
+     * fixture states `evidence`. The app it describes is invented too.
+     */
+    getEvidenceRun: async (id, run) => {
+      const evidence = reviewById(id)?.evidence
+      if (!evidence || evidence.run !== run) throw notFound(`evidence run ${run} of review ${id}`)
+      const { stale: _stale, stale_rows: _rows, stale_files: _files, ...row } = evidence
+      return answered({ ...row, document: sampleEvidence as unknown as EvidenceRun['document'] })
     },
     getDraft: async (id) => {
       const detail = draftById(id)

@@ -1,0 +1,446 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/devergehq/locus/skills/evidence-run/schema/evidence-run.v1.schema.json",
+  "title": "Evidence run, v1",
+  "description": "One evidence run of a change against its requirements: what was driven, what it showed, how each requirement traces from the original source through the ticket to the work, and the verdict. The page renders from this document and nothing else. References between collections (a matrix row's evidence ids, a finding's matrix ids) are checked by evidence_lint.py, not here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "purpose", "run", "runs", "requirements", "flows", "evidence", "matrix", "findings", "plan", "success", "verdict"],
+  "properties": {
+    "schema": { "const": "evidence-run/v1" },
+    "purpose": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The one question this page answers for its reader, in plain words."
+    },
+    "run": { "$ref": "#/$defs/run" },
+    "runs": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Every run so far, oldest first. Run 1 is always full; later runs may be surgical.",
+      "items": { "$ref": "#/$defs/runEntry" }
+    },
+    "requirements": { "type": "array", "items": { "$ref": "#/$defs/requirement" } },
+    "trace_notes": { "type": "array", "items": { "$ref": "#/$defs/traceNote" } },
+    "acceptance": { "type": "array", "items": { "$ref": "#/$defs/acceptance" } },
+    "plan": { "$ref": "#/$defs/plan" },
+    "flows": { "type": "array", "items": { "$ref": "#/$defs/flow" } },
+    "evidence": { "type": "array", "items": { "$ref": "#/$defs/evidence" } },
+    "matrix": { "type": "array", "items": { "$ref": "#/$defs/matrixRow" } },
+    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+    "success": { "type": "array", "items": { "$ref": "#/$defs/successLine" } },
+    "verdict": { "$ref": "#/$defs/verdict" }
+  },
+  "$defs": {
+    "status": {
+      "enum": ["met", "partial", "not_met", "diverges", "outside", "not_run"],
+      "description": "met, partial, not met, diverges (does something other than asked, possibly rightly), outside the ticket, or not run in this run."
+    },
+    "evidenceIds": { "type": "array", "items": { "type": "string", "pattern": "^E-[0-9]+$" } },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "repo", "head_sha", "env", "started_at", "generated_by"],
+      "properties": {
+        "target": { "enum": ["pr", "branch", "worktree"] },
+        "repo": { "type": "string", "description": "OWNER/REPO." },
+        "branch": { "type": "string" },
+        "head_sha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+        "base_sha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+        "base_branch": { "type": "string" },
+        "pr": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["number"],
+          "properties": { "number": { "type": "integer" }, "url": { "type": "string" }, "title": { "type": "string" } }
+        },
+        "tickets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key"],
+            "properties": {
+              "key": { "type": "string" },
+              "title": { "type": "string" },
+              "url": { "type": "string" },
+              "workspace": { "type": "string", "description": "The Linear workspace the ticket was read from." }
+            }
+          }
+        },
+        "env": { "$ref": "#/$defs/env" },
+        "started_at": { "type": "string", "format": "date-time" },
+        "finished_at": { "type": "string", "format": "date-time" },
+        "artifact_url": { "type": "string", "description": "Where the page was published, once it was." },
+        "generated_by": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["skill", "version"],
+          "properties": { "skill": { "const": "evidence-run" }, "version": { "type": "string" }, "agent": { "type": "string" } }
+        }
+      }
+    },
+    "env": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["auth", "stack"],
+      "properties": {
+        "stack": { "type": "string", "description": "What ran and where: services, ports, hostnames." },
+        "urls": { "type": "array", "items": { "type": "string" } },
+        "auth": {
+          "enum": ["real_signin", "bypass", "token_injected", "none"],
+          "description": "How the driver became a user. real_signin went through the real sign-in; bypass used an auth bypass the app offers; token_injected put a token in the browser or request directly; none needed no user. Shown on the page as it is, never softened."
+        },
+        "auth_note": { "type": "string" },
+        "users": {
+          "type": "array",
+          "description": "Who the run signed in as. Logins and roles only: never a password.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["role"],
+            "properties": { "role": { "type": "string" }, "login": { "type": "string" }, "note": { "type": "string" } }
+          }
+        },
+        "driver": { "type": "string", "description": "e.g. Playwright 1.57, headless Chromium, 1440x900; or curl; or the CLI itself." },
+        "data": { "type": "string", "description": "Where the data came from: a seeder, fixtures, a copied database. Local only." },
+        "stubs": {
+          "type": "array",
+          "description": "Everything that was not real. Each stubbed evidence item names one of these.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "what", "why"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^S[0-9]+$" },
+              "what": { "type": "string" },
+              "why": { "type": "string" },
+              "run_notes": {
+                "type": "array",
+                "description": "What the stub was in a given run, when that changes (a seeded record's id). The page shows the latest.",
+                "items": { "type": "object", "additionalProperties": false, "required": ["run", "note"],
+                           "properties": { "run": { "type": "integer", "minimum": 1 }, "note": { "type": "string" } } }
+              },
+              "origin": { "enum": ["run", "change"], "description": "Who made it unreal. `run` (the default): the run stubbed it to get past something it could not reach. `change`: the change itself ships it, e.g. a screen that reads fixtures until its API lands. Evidence of either is never proof that the real thing works." },
+              "flows": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "capture": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "What the harness left out, from runs/N/capture.json: sign-in requests (never captured) and the hosts they were on, and dev-tool requests skipped as noise.",
+          "properties": {
+            "excluded_sign_in": { "type": "integer", "minimum": 0, "description": "Sign-in requests (page loads, calls and posts to sign-in paths) never captured. Assets whose path merely says auth are not counted." },
+            "learned_host_requests": { "type": "integer", "minimum": 0, "description": "Requests to a learned host after its sign-in, never captured." },
+            "excluded_hosts": { "type": "array", "items": { "type": "string" }, "description": "Every host a sign-in request was excluded on, the app's own included." },
+            "learned_hosts": { "type": "array", "items": { "type": "string" }, "description": "Hosts other than the app's that served a sign-in, and so were excluded whole for the rest of the run." },
+            "ignored_dev_tools": { "type": "integer", "minimum": 0 },
+            "passes": { "type": "integer", "minimum": 1, "description": "How many harness passes (openRun … close) the run took; the counts are their sum." }
+          }
+        },
+        "dependencies": {
+          "type": "array",
+          "description": "Services the change runs against (another app, a local Portal) and the version used. `brought_forward` when the run had to update one before the change would run: that is a fact about the environment, not a workaround in the change.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string" },
+              "ref": { "type": "string", "description": "The branch and commit, or version, it ran at." },
+              "brought_forward": { "type": "boolean" },
+              "note": { "type": "string", "description": "Why, and what it needed: e.g. the endpoint the change calls." }
+            }
+          }
+        }
+      }
+    },
+    "runEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "head_sha", "date", "scope"],
+      "properties": {
+        "n": { "type": "integer", "minimum": 1 },
+        "head_sha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+        "date": { "type": "string", "format": "date-time" },
+        "scope": { "enum": ["full", "surgical"] },
+        "reason": { "type": "string", "description": "Why this run happened: first pass, fixes pushed, ticket changed." },
+        "changed_files": { "type": "array", "items": { "type": "string" }, "description": "Files changed since the previous run's head, for a surgical run." },
+        "rerun": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "matrix": { "type": "array", "items": { "type": "string" } },
+            "flows": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "verdict": { "enum": ["ready", "ready_with_fixes", "request_changes", "blocked", "cannot_verify"] }
+      }
+    },
+    "requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "layer", "source", "text"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "description": "The source's own id where it has one (FR-C02, AC-1.7.1); otherwise T1… for a ticket line, W1… for the work." },
+        "layer": { "enum": ["original", "ticket", "work"] },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {
+            "kind": { "enum": ["spec", "architecture", "fr", "story", "ac", "decision", "design", "linear", "pr", "code", "other"] },
+            "title": { "type": "string" },
+            "ref": { "type": "string", "description": "Path and line, section, or ticket key." },
+            "url": { "type": "string" }
+          }
+        },
+        "text": { "type": "string", "minLength": 1 },
+        "priority": { "type": "string", "pattern": "^P[0-9]$", "description": "Only when the source states one." },
+        "traces_to": { "type": "array", "items": { "type": "string" }, "description": "Ids in the layer above that this one implements." },
+        "before": { "type": "string", "description": "What was true before this change, where a source records it." }
+      }
+    },
+    "traceNote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "text"],
+      "properties": {
+        "kind": { "enum": ["mistranslated", "dropped", "ticket_only", "consistent", "beyond_ticket", "decided_otherwise"] },
+        "requirements": { "type": "array", "items": { "type": "string" } },
+        "text": { "type": "string" },
+        "evidence": { "$ref": "#/$defs/evidenceIds", "description": "What shows the drift: the screen or response where the built thing departs from the spec." }
+      }
+    },
+    "acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text", "status"],
+      "properties": {
+        "id": { "type": "string" },
+        "text": { "type": "string", "description": "Given / when / then, binary." },
+        "source": { "type": "string" },
+        "requirements": { "type": "array", "items": { "type": "string" } },
+        "status": { "$ref": "#/$defs/status" },
+        "evidence": { "$ref": "#/$defs/evidenceIds" },
+        "note": { "type": "string" }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ran", "not_run"],
+      "properties": {
+        "ran": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["item", "detail"],
+            "properties": { "item": { "type": "string" }, "detail": { "type": "string" } }
+          }
+        },
+        "not_run": {
+          "type": "array",
+          "description": "What was not checked, and why. The most honest list on the page.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["item", "why"],
+            "properties": { "item": { "type": "string" }, "why": { "type": "string" } }
+          }
+        },
+        "workarounds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["what", "why"],
+            "properties": { "what": { "type": "string" }, "why": { "type": "string" }, "evidence": { "$ref": "#/$defs/evidenceIds" } }
+          }
+        }
+      }
+    },
+    "flow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "mode", "run"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+        "label": { "type": "string", "description": "Short display code, e.g. F2." },
+        "title": { "type": "string" },
+        "actor": { "type": "string" },
+        "mode": { "enum": ["ui", "api", "cli", "data"] },
+        "touches": { "type": "array", "items": { "type": "string" }, "description": "Path globs this flow exercises. A surgical re-run repeats the flow when the diff matches one." },
+        "video": { "type": "string", "description": "Evidence id of the flow's main recording." },
+        "stubs": { "type": "array", "items": { "type": "string", "pattern": "^S[0-9]+$" } },
+        "note": { "type": "string" },
+        "run": { "type": "integer", "minimum": 1, "description": "The run this flow was last driven in." }
+      }
+    },
+    "http": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "url", "status"],
+      "properties": {
+        "method": { "type": "string" },
+        "url": { "type": "string" },
+        "status": { "type": "integer" },
+        "duration_ms": { "type": "number" },
+        "request": { "$ref": "#/$defs/message" },
+        "response": { "$ref": "#/$defs/message" }
+      }
+    },
+    "message": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+        "body": {}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "caption", "run"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^E-[0-9]+$" },
+        "kind": { "enum": ["screenshot", "video", "http", "log", "db", "cli", "file", "note"] },
+        "flow": { "type": "string" },
+        "step": { "type": "integer", "minimum": 1 },
+        "run": { "type": "integer", "minimum": 1 },
+        "caption": { "type": "string", "minLength": 1, "description": "What the step was." },
+        "observed": { "type": "string", "description": "What it showed: the status, the toast, the row." },
+        "file": { "type": "string", "description": "Path relative to evidence.json. Required for screenshot, video and file." },
+        "thumb": { "type": "string" },
+        "stubbed": { "type": "boolean", "description": "True when anything in this item came from a stub. Shown on the item itself." },
+        "attempt": { "type": "integer", "minimum": 2, "description": "Set on every item of a retried flow's second or later attempt (retry: true). Absent means the first attempt. The flow's `video` is its last attempt's recording." },
+        "stub": {
+          "description": "Which run.env.stubs entry, or entries when the item shows more than one.",
+          "oneOf": [
+            { "type": "string", "pattern": "^S[0-9]+$" },
+            { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^S[0-9]+$" } }
+          ]
+        },
+        "shot": { "enum": ["full_page", "viewport", "element"], "description": "For a screenshot: what it covers. `viewport` when the page scrolls inside a container and a full-page capture could not reach past the window; `element` for a close-up." },
+        "target": { "type": "string", "description": "For an element close-up: the locator or selector it was taken of." },
+        "http": { "$ref": "#/$defs/http" },
+        "db": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "engine": { "type": "string" },
+            "query": { "type": "string" },
+            "columns": { "type": "array", "items": { "type": "string" } },
+            "rows": { "type": "array", "items": { "type": "array" } },
+            "before": { "type": "string", "description": "Rows as text, before the step." },
+            "after": { "type": "string", "description": "Rows as text, after the step." }
+          }
+        },
+        "log": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["lines"],
+          "properties": { "source": { "type": "string" }, "lines": { "type": "array", "items": { "type": "string" } } }
+        },
+        "cli": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command"],
+          "properties": {
+            "command": { "type": "string" },
+            "cwd": { "type": "string" },
+            "exit_code": { "type": "integer" },
+            "stdin": { "type": "string" },
+            "stdout": { "type": "string" },
+            "stderr": { "type": "string" }
+          }
+        }
+      }
+    },
+    "matrixRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "original", "ticket", "work", "evidence", "status", "history"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^M-[0-9]+$" },
+        "original": { "type": "array", "items": { "type": "string" } },
+        "ticket": { "type": "array", "items": { "type": "string" } },
+        "work": { "type": "string", "description": "What the branch does, in plain words." },
+        "evidence": { "$ref": "#/$defs/evidenceIds" },
+        "status": { "$ref": "#/$defs/status" },
+        "note": { "type": "string" },
+        "blocked_by": { "type": "string", "description": "For a row that is not_met, partial or not_run only because work outside this change has not landed (an API a later ticket builds): what it waits for, e.g. \"FUE-1970 (R5)\". The row still counts as not met; the verdict may be ready_with_fixes rather than request_changes on its account." },
+        "flows": { "type": "array", "items": { "type": "string" } },
+        "history": {
+          "type": "array",
+          "minItems": 1,
+          "description": "One entry per run. The last entry's status equals `status`.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["run", "status"],
+            "properties": {
+              "run": { "type": "integer", "minimum": 1 },
+              "status": { "$ref": "#/$defs/status" },
+              "carried": { "type": "boolean", "description": "True when the row was not re-run and its status was carried from the run before." },
+              "note": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "severity", "title"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^F[0-9]+$" },
+        "severity": { "enum": ["blocker", "should", "nit", "question"] },
+        "title": { "type": "string" },
+        "text": { "type": "string" },
+        "evidence": { "$ref": "#/$defs/evidenceIds" },
+        "matrix": { "type": "array", "items": { "type": "string" } },
+        "status": { "enum": ["open", "fixed", "wont_fix"], "description": "Across runs: a re-run marks a finding fixed rather than deleting it." }
+      }
+    },
+    "successLine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text", "status"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^G-[0-9]+$" },
+        "text": { "type": "string" },
+        "status": { "$ref": "#/$defs/status" },
+        "evidence": { "$ref": "#/$defs/evidenceIds" }
+      }
+    },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision", "headline", "reasons"],
+      "properties": {
+        "decision": { "enum": ["ready", "ready_with_fixes", "request_changes", "blocked", "cannot_verify"] },
+        "headline": { "type": "string", "minLength": 1, "description": "One sentence: the answer." },
+        "summary": { "type": "string" },
+        "reasons": { "type": "array", "items": { "type": "string" } },
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text", "weight"],
+            "properties": {
+              "text": { "type": "string" },
+              "weight": { "enum": ["blocker", "high", "medium", "low", "open"] },
+              "evidence": { "$ref": "#/$defs/evidenceIds" },
+              "matrix": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "split": { "type": "array", "items": { "type": "string" }, "description": "A suggested split of the change, where it carries more than its ticket." }
+      }
+    }
+  }
+}

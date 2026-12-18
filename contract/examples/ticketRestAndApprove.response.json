@@ -205,7 +205,8 @@
       "requested_at": "2026-10-08T11:34:00Z",
       "filed_at": null
     },
-    "not_for_signing": null
+    "not_for_signing": null,
+    "screenshots": []
   },
   "nit_ticket": {
     "review_id": 17,

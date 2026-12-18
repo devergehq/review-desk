@@ -44,6 +44,7 @@ import type {
   ReviewsShown,
   Disposition,
   DraftDetail,
+  EvidenceRun,
   Finding,
   FindingDecisionMade,
   Inbox,
@@ -318,6 +319,19 @@ export function foldRound(reviewId: number): Promise<FoldedRound> {
 /** `GET /reviews/{reviewId}` — one review whole. */
 export function getReview(reviewId: number): Promise<ReviewDetail> {
   return send<ReviewDetail>('GET', `/reviews/${reviewId}`)
+}
+
+/** `GET /reviews/{reviewId}/evidence/{run}` — one evidence run, its document whole. */
+export function getEvidenceRun(reviewId: number, run: number): Promise<EvidenceRun> {
+  return send<EvidenceRun>('GET', `/reviews/${reviewId}/evidence/${run}`)
+}
+
+/**
+ * Where one of a run's files is served from, for an `<img>` or a `<video>`. A path the run
+ * does not name, or one no longer on this machine, answers 404.
+ */
+export function evidenceFileUrl(reviewId: number, run: number, path: string): string {
+  return `${API_BASE}/reviews/${reviewId}/evidence/${run}/files/${path.split('/').map(encodeURIComponent).join('/')}`
 }
 
 /** `GET /reviews/{reviewId}/draft` — the draft preview in one call. */

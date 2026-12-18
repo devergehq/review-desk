@@ -194,6 +194,15 @@ export type HeadUpdate = Schema['HeadUpdate']
 export type HeadUpdates = Schema['HeadUpdates']
 export type ReviewDetail = Schema['ReviewDetail']
 
+/* ---- Evidence runs (DEV-1550) ---- */
+
+/** The run a review is drawn with, and whether it still describes the round's head. */
+export type ReviewEvidence = Schema['ReviewEvidence']
+/** One evidence run, with its `evidence-run/v1` document whole. */
+export type EvidenceRun = Schema['EvidenceRun']
+/** An `evidence-run/v1` document, as Locus's schema types it. */
+export type EvidenceDocument = Schema['EvidenceRun']['document']
+
 /* ---- GET /duplicate-rounds, and the fold it proposes ---- */
 
 /** Why a pull request is out of play: `draft` or `withdrawn`. Both come back. */
@@ -234,6 +243,7 @@ export type DraftSectionKind = Schema['DraftSectionKind']
  * drawn from the body alone would not be showing what posts.
  */
 export type DraftThread = Schema['DraftThread']
+export type DraftScreenshot = Schema['DraftScreenshot']
 export type DraftLint = Schema['DraftLint']
 export type DraftEdit = Schema['DraftEdit']
 export type HeldBackFinding = Schema['HeldBackFinding']

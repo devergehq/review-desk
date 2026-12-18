@@ -455,9 +455,23 @@ async fn answer(State(desk): State<Desk>, request: Request) -> Response {
 
         match answered {
             Ok(Answered {
+                file: Some((bytes, mime)),
+                ..
+            }) => {
+                let mut response = respond(200, bytes, mime);
+                // An evidence file is a picture or a recording, and is never run: it gets
+                // no sniffing and a sandbox if anything opens it as a page.
+                response.headers_mut().insert(
+                    header::CONTENT_SECURITY_POLICY,
+                    HeaderValue::from_static("sandbox; default-src 'none'"),
+                );
+                response
+            }
+            Ok(Answered {
                 status,
                 document,
                 set_cookie,
+                file: None,
             }) => {
                 let mut response = json_response(status, &document);
                 if let Some(value) = set_cookie.and_then(|v| HeaderValue::from_str(&v).ok()) {

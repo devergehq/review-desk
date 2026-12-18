@@ -16,6 +16,7 @@
 //! * **Without `--json`, standard output is for the answer and standard error is for the
 //!   failure.** Nothing is written to both.
 
+mod assets;
 mod commands;
 mod error;
 mod input;

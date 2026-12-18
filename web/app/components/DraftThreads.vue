@@ -53,6 +53,11 @@ const props = defineProps<{
    * carried finding says so. Absent, or no entry, for a finding raised in this round.
    */
   carriedFrom?: Readonly<Record<string, number>>
+  /**
+   * What a comment is drawn from, given what posts (DEV-1554): a screenshot's raw `pr-assets`
+   * address swapped for this machine's copy until sign-off commits it. Absent, as it posts.
+   */
+  preview?: (markdown: string) => string
 }>()
 
 /**
@@ -272,7 +277,7 @@ function measuredElsewhere(thread: DraftThread): string | null {
             {{ measuredElsewhere(thread) }}
           </p>
           <div class="comment">
-            <MarkdownView :source="thread.body" />
+            <MarkdownView :source="props.preview ? props.preview(thread.body) : thread.body" />
           </div>
           <!--
             **The line GitHub does not show, shown — and the reason said once.** It renders as

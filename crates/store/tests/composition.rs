@@ -1873,3 +1873,41 @@ fn hunk_of(hunk: &Value) -> Option<FindingHunk> {
 fn read(path: &PathBuf) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
+
+/// **A finding's evidence is posted with it** (DEV-1554), so changing which screenshots a
+/// posted finding cites after the sign-off is refused, as a decision is.
+#[test]
+fn citing_other_evidence_after_the_sign_off_is_refused() {
+    let (dir, store) = temp_store();
+    let review = seeded(&store);
+    let mut document: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/evidence/synthetic.evidence.json")).unwrap();
+    document["run"]["head_sha"] = serde_json::json!("3f9c2ab");
+    store
+        .put_evidence_run(
+            review,
+            &review_desk_store::NewEvidenceRun {
+                document: document.to_string(),
+                artifact_url: None,
+                dir: dir.path().to_path_buf(),
+            },
+        )
+        .expect("a run on the head");
+    store
+        .set_finding_evidence_ids(review, 1, &["E-1".to_string()])
+        .expect("citing before the sign-off");
+    store
+        .approve_draft(
+            review,
+            ReviewEvent::RequestChanges,
+            Actor::Developer,
+            &common::shown(&store, review),
+        )
+        .expect("the developer signs off");
+
+    let refused = store
+        .set_finding_evidence_ids(review, 1, &["E-2".to_string()])
+        .expect_err("a change to posted evidence after the sign-off");
+    assert_eq!(refused.code(), "draft_status");
+    assert_eq!(store.get_finding(review, 1).unwrap().evidence_ids, ["E-1"]);
+}

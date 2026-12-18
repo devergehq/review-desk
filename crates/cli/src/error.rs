@@ -35,6 +35,11 @@ pub enum CliError {
     /// causes this, so it is Review Desk being broken rather than a refusal.
     #[error("cannot turn the record into JSON: {0}")]
     Json(#[from] serde_json::Error),
+
+    /// The review's screenshots could not be committed to `pr-assets` (DEV-1554). Nothing
+    /// was posted: the commit comes before the review is sent.
+    #[error("the screenshots were not committed to pr-assets, so nothing was posted: {detail}")]
+    Assets { detail: String },
 }
 
 impl CliError {
@@ -69,6 +74,7 @@ impl CliError {
             CliError::Harvest(error) => error.code(),
             CliError::BadInput { .. } => "bad_input",
             CliError::Json(_) => "cannot_serialise",
+            CliError::Assets { .. } => "pr_assets_failed",
         }
     }
 
@@ -79,7 +85,7 @@ impl CliError {
             CliError::Store(error) => error.is_refusal(),
             CliError::Harvest(error) => error.is_refusal(),
             CliError::BadInput { .. } => true,
-            CliError::Json(_) => false,
+            CliError::Json(_) | CliError::Assets { .. } => false,
         }
     }
 

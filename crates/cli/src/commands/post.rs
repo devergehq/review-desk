@@ -144,6 +144,23 @@ pub fn run(args: &PostArgs) -> Result<Report> {
         },
     )?;
 
+    // **The screenshots go up now, and only now** (DEV-1554): the store has just checked
+    // that this is the draft the developer signed off, and GitHub has not been sent
+    // anything. The addresses are the ones in that draft. A commit or a push that fails
+    // stops here, and the attempt is marked failed: GitHub certainly created nothing.
+    let shots: Vec<_> = store
+        .posted_shots(args.review)?
+        .into_iter()
+        .filter(|shot| shot.attached() && pending.body_carries(&shot.raw_url))
+        .collect();
+    let committed = match crate::assets::commit(&pending.review.repo, pending.review.pr, &shots) {
+        Ok(committed) => committed,
+        Err(error) => {
+            store.fail_post(pending.tag_id, &error.to_string())?;
+            return Err(error);
+        }
+    };
+
     let payload = json!({
         "commit_id": pending.review.head_sha,
         "event": pending.event.as_str().to_ascii_uppercase(),
@@ -179,7 +196,12 @@ pub fn run(args: &PostArgs) -> Result<Report> {
     };
 
     Ok(Report::new(
-        json!({ "posted": posted, "tag": pending.tag, "basis_because": basis_because }),
+        json!({
+            "posted": posted,
+            "tag": pending.tag,
+            "basis_because": basis_because,
+            "screenshots": committed,
+        }),
         format!(
             "review {} is posted on {}#{} as GitHub review {} (basis {}: {})",
             posted.review_id,

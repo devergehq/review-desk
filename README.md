@@ -11,7 +11,7 @@ This repository is at the fourth slice: the store, the commands an agent session
 to record a review, the harvester that reads a posted review's outcomes back from GitHub,
 the dashboard's five screens, the local HTTP server that serves the JSON API and the
 dashboard from one binary, and **the dashboard reading and writing that API**. All
-thirty-three of the contract's operations are answered, and the dashboard calls every one
+thirty-six of the contract's operations are answered, and the dashboard calls every one
 it has a screen for — the two it does not are `GET /timings`, which no screen draws yet,
 and `GET /reviews/{id}/brief/problem-statement`, which a blind pass reads.
 
@@ -555,6 +555,56 @@ findings, the outcomes and the draft.
 ```sh
 review-desk review show --review "$REVIEW" --json
 ```
+
+### Recording an evidence run
+
+`evidence put` records what the change did when it was run: one `evidence-run/v1` document,
+written by Locus's `evidence-run` skill, stored exactly as written (DEV-1549).
+[docs/evidence-runs.md](docs/evidence-runs.md) says what each screen draws from it.
+
+```sh
+review-desk evidence put --review "$REVIEW" --file "$EV/site/evidence.json"
+review-desk evidence show --review "$REVIEW" --json   # the document, byte for byte
+review-desk evidence show --review "$REVIEW" --run 1
+```
+
+Give it the rendered `site/evidence.json`. `--artifact` names the published page when the
+document does not, and must start `https://`. `--dir` is where the document's files are, and
+defaults to the directory `--file` is in; they are read from there and never copied.
+
+Putting the same run again replaces it. **Refused, with nothing recorded:**
+
+| `code` | Why |
+| -- | -- |
+| `secret_in_evidence` | It still holds a credential. The JSON path is named, never the value |
+| `not_the_evidence_contract` | It does not validate against `contract/evidence-run.v1.schema.json` |
+| `evidence_off_head` | It was run on a commit that is not the round's head |
+| `older_evidence_run` | The round already holds a later run |
+
+**A finding cites the run's items** with `--evidence`, repeatable, on `finding add`, and
+`finding edit` replaces what one cites (DEV-1550). Each id must be in the review's run, so
+record the run first. `--clear-evidence` cites none. Refused once the draft is approved for a
+finding it posts, because a cited screenshot goes up with the review.
+
+```sh
+review-desk finding add  --review "$REVIEW" --file finding.json --evidence E-12 --evidence E-14
+review-desk finding edit --review "$REVIEW" --finding 3 --evidence E-12
+```
+
+**A cited screenshot posts with the review** (DEV-1554). A composed draft carries each one
+under its finding as an image linked raw from the repository's `pr-assets` branch, so the
+address is part of what is signed off, and `post` commits the images there after checking the
+sign-off and before sending the review. If that commit or push fails, nothing is posted
+(`pr_assets_failed`). The folder is the repository's style, set once:
+
+```sh
+review-desk repo pr-assets --repo Trilogy-Care/tc-portal --folder ticket   # pr-assets/<ticket>/
+review-desk repo pr-assets --repo devergehq/fini                           # pr-assets/pr-<n>/, the default
+```
+
+A `ticket` repository's review with no ticket is refused rather than filed under `pr-<n>/`.
+[docs/evidence-runs.md](docs/evidence-runs.md), *Where a posted screenshot lives*, has the
+rest.
 
 ### The draft
 
@@ -2057,8 +2107,15 @@ the resolver file, the daemon restart, or an apex.
 
 ### Which operations are answered
 
-**All thirty-three**, and the dashboard calls every one it has a screen for. One GET per
+**All thirty-six**, and the dashboard calls every one it has a screen for. One GET per
 screen, and every write the five screens make.
+
+**The three evidence reads (DEV-1550)** are `GET /reviews/{id}/evidence` (the runs, newest
+first), `GET …/evidence/{run}` (one run, its document whole) and
+`GET …/evidence/{run}/files/{path}` (a screenshot or recording the run names, read from its
+directory, 404 for anything else). `GET /reviews/{id}` carries the run the review is drawn
+with as `evidence`, with `stale`, `stale_rows` and `stale_files`, so Overview needs no second
+call. See [docs/evidence-runs.md](docs/evidence-runs.md).
 
 | Screen | Reads | Writes |
 | -- | -- | -- |
@@ -2205,6 +2262,7 @@ needs (version 4).
 | Brief option | One alternative considered: a key, a title, the argument each way, and whether it is what was built |
 | Draft | The review body, its status, the event chosen at approval, who approved it and when, the note it was sent back with, when it was posted, and what the lint said |
 | Rule exception | An accepted exception to a rule, with the reason. The rule stays in force |
+| Evidence run | What the change did when it was run: the `evidence-run/v1` document as written, the commit, the verdict, its counts, its page and where its files are. Migration 30 |
 | Message | What the developer and the review's session said on one step: who, which kind (`ask`, `send_back` or `reply`), the words, what it answers, and when and by which session it was read. Migration 22 |
 
 A review is unique on repository, pull request number and round. A review has one
@@ -2224,6 +2282,9 @@ the next change is a new entry.
 | 3 | What the harvester needs to read a posted review's outcomes back from GitHub |
 | 4 | What the local API contract needs: the draft, the per-layer status, the structured option map, rule exceptions, and the twelve columns the four screens read |
 | 5 | The one fact a brief could not hold: whether the developer has to confirm it at all |
+| 30 | `evidence_runs`: one row per evidence run, the document whole and its counts. Versions 6 to 29 are described where they are declared |
+| 31 | `finding_evidence_ids`: the evidence items a finding cites, `E-12`, in order. A carry copies them |
+| 32 | `repository_settings`: what Review Desk is told about a repository, one row each. So far the `pr-assets` folder style, `pr` or `ticket`; no row is `pr` |
 
 A brief written before migration 5 requires confirmation, which is the only honest
 backfill: it was written under a rule that said the developer confirms, and defaulting it

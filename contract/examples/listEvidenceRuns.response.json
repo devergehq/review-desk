@@ -1,0 +1,23 @@
+{
+  "runs": [
+    {
+      "review_id": 412,
+      "run": 2,
+      "head_sha": "9cf7e93",
+      "scope": "surgical",
+      "decision": "ready_with_fixes",
+      "headline": "Lower-case codes now work; the expired-code message and the loyalty line are still open.",
+      "criteria_total": 4,
+      "criteria_met": 4,
+      "drifts": 4,
+      "evidence_total": 48,
+      "rows_total": 9,
+      "rows_met": 7,
+      "rows_not_run": 0,
+      "open_blockers": 0,
+      "artifact_url": "https://claude.ai/artifact/example-evidence-page",
+      "schema": "evidence-run/v1",
+      "put_at": "2026-12-18T09:20:00Z"
+    }
+  ]
+}

@@ -96,11 +96,15 @@ export function listCounts(findings: readonly Finding[]): Record<FindingList, nu
  * How a finding was checked, as the chip S4 draws on its row and over its detail: **Ran**
  * for a finding reproduced by running something, **Read** for one read and not run.
  *
+ * **A finding that cites the evidence run ran**, whatever its verification says (DEV-1553):
+ * its proof is items the run took, which is running it.
+ *
  * `null` for `unknown`, and so no chip: a finding that said nothing about its method has not
  * said it was read. S4 also draws *Told by author*; the record holds no such basis, so it is
  * never drawn rather than guessed at.
  */
 export function basisOf(finding: Finding): 'Ran' | 'Read' | null {
+  if (finding.evidence_ids?.length) return 'Ran'
   if (finding.verification === 'reproduced') return 'Ran'
   if (finding.verification === 'read_not_run') return 'Read'
   return null
@@ -165,9 +169,8 @@ export function headline(posting: Finding[]): string {
  */
 export function reproducedLine(findings: Finding[]): string | null {
   if (findings.length === 0) return null
-  const reproduced = findings.filter(
-    finding => finding.verification === 'reproduced',
-  ).length
+  /* Counted as the chip is drawn, so a finding that cites the run is one that ran (DEV-1553). */
+  const reproduced = findings.filter(finding => basisOf(finding) === 'Ran').length
   /*
    * One finding is its own sentence here too. "None of these was reproduced … they were
    * read" is three plurals about one finding, which is the agreement the branches below

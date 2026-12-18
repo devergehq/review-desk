@@ -1165,6 +1165,96 @@ paths:
         '500':
           $ref: '#/components/responses/StoreUnavailable'
 
+  /reviews/{reviewId}/evidence:
+    parameters:
+      - $ref: '#/components/parameters/ReviewId'
+    get:
+      operationId: listEvidenceRuns
+      tags: [review]
+      summary: The review's evidence runs, newest first
+      description: |
+        **What the change did when it was run** (DEV-1550): each `evidence-run/v1` document
+        recorded on this review by `review-desk evidence put`, as its counted row, without
+        the document. Empty when none was recorded. See `docs/evidence-runs.md`.
+      responses:
+        '200':
+          description: The runs.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [runs]
+                properties:
+                  runs:
+                    type: array
+                    items: { $ref: '#/components/schemas/EvidenceRunSummary' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/StoreUnavailable'
+
+  /reviews/{reviewId}/evidence/{run}:
+    parameters:
+      - $ref: '#/components/parameters/ReviewId'
+      - $ref: '#/components/parameters/EvidenceRunN'
+    get:
+      operationId: getEvidenceRun
+      tags: [review]
+      summary: One evidence run, its document whole
+      description: |
+        The run's row and **the document exactly as it was put**, which is what the
+        Understanding and Findings steps draw workflows, rows and screenshots from.
+      responses:
+        '200':
+          description: The run.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EvidenceRun' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/StoreUnavailable'
+
+  /reviews/{reviewId}/evidence/{run}/files/{path}:
+    parameters:
+      - $ref: '#/components/parameters/ReviewId'
+      - $ref: '#/components/parameters/EvidenceRunN'
+      - name: path
+        in: path
+        required: true
+        description: |
+          A file the document names as an item's `file` or `thumb`, as written there —
+          `shots/E-12.png`. It may hold `/`.
+        schema: { type: string, minLength: 1 }
+    get:
+      operationId: getEvidenceFile
+      tags: [review]
+      summary: A screenshot, recording or other file of an evidence run
+      description: |
+        Read from the run's directory on this machine; never copied into the record.
+
+        **404 for anything but a file the document names that is still inside the run's
+        directory**: a path it does not name, one that resolves outside the directory
+        through `..` or a link, and one that is no longer on this machine. Served with
+        `Content-Security-Policy: sandbox`, so nothing in it runs.
+      responses:
+        '200':
+          description: The file, by its extension's media type.
+          content:
+            image/png:
+              schema: { type: string, format: binary }
+            image/jpeg:
+              schema: { type: string, format: binary }
+            video/webm:
+              schema: { type: string, format: binary }
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/StoreUnavailable'
+
   /developer/sign-in:
     post:
       operationId: signIn
@@ -1464,6 +1554,12 @@ components:
         `not_the_developer` before anything else about it is looked at.
 
   parameters:
+    EvidenceRunN:
+      name: run
+      in: path
+      required: true
+      description: The run's number, `run.n` in its document, from 1.
+      schema: { type: integer, format: int64, minimum: 1 }
     ReviewId:
       name: reviewId
       in: path
@@ -1506,6 +1602,101 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
 
   schemas:
+    EvidenceRunSummary:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/EvidenceRunCounts'
+      unevaluatedProperties: false
+      description: One evidence run's row, without the document.
+
+    EvidenceRunCounts:
+      type: object
+      required:
+        [review_id, run, head_sha, scope, decision, headline, criteria_total, criteria_met,
+         drifts, evidence_total, rows_total, rows_met, rows_not_run, open_blockers,
+         artifact_url, schema, put_at]
+      description: |
+        One evidence run as Review Desk counted it when it was put (DEV-1549): the numbers
+        Overview's band draws, without the document. Counted by the same rules as Locus's
+        `evidence_common.py`.
+      properties:
+        review_id: { type: integer, format: int64, minimum: 1 }
+        run: { type: integer, format: int64, minimum: 1, description: '`run.n`.' }
+        head_sha: { type: string, pattern: '^[0-9a-f]{7,40}$' }
+        scope: { type: string, enum: [full, surgical] }
+        decision:
+          type: string
+          enum: [ready, ready_with_fixes, request_changes, blocked, cannot_verify]
+        headline: { type: string, minLength: 1 }
+        criteria_total: { type: integer, minimum: 0, description: Acceptance criteria. }
+        criteria_met: { type: integer, minimum: 0 }
+        drifts:
+          type: integer
+          minimum: 0
+          description: Trace notes that are not `consistent`.
+        evidence_total: { type: integer, minimum: 0 }
+        rows_total: { type: integer, minimum: 0, description: Matrix rows. }
+        rows_met: { type: integer, minimum: 0 }
+        rows_not_run: { type: integer, minimum: 0 }
+        open_blockers: { type: integer, minimum: 0 }
+        artifact_url:
+          type: [string, 'null']
+          pattern: '^https://'
+          description: The published evidence page. `#E-12` addresses one item on it.
+        schema: { type: string, const: evidence-run/v1 }
+        put_at: { type: string, format: date-time }
+
+    ReviewEvidence:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/EvidenceRunCounts'
+      unevaluatedProperties: false
+      required: [stale, stale_rows, stale_flows, stale_files]
+      description: |
+        **The run a review is drawn with**: the newest on this round, else the newest of
+        the nearest earlier round that has one.
+      properties:
+        stale:
+          type: boolean
+          description: |
+            The run's `head_sha` is not the round's head now. An unposted round's head
+            moves (DEV-962), so a run can go stale on its own round.
+        stale_rows:
+          type: array
+          items: { type: string, pattern: '^M-[0-9]+$' }
+          description: |
+            The matrix rows `rerun.py plan` would repeat, in matrix order: the open rows,
+            those an open finding cites, and those a flow covers whose `touches` match a
+            changed file. Empty when not stale.
+        stale_flows:
+          type: array
+          items: { type: string, minLength: 1 }
+          description: |
+            The flows a re-run would drive again, in the document's order, as `rerun.py plan`
+            lists them: those whose `touches` match a changed file (a flow with no
+            `touches` touches everything), and every flow of a row it repeats — so an open
+            row's flows are here even when `stale_files` is null. Empty when not stale.
+        stale_files:
+          type: [array, 'null']
+          items: { type: string }
+          description: |
+            The files changed since the run's head, from the commits recorded with
+            `round commits`. **Null when they are not known**, which is not the same as
+            none: the banner says so, and the rows are the open ones only.
+
+    EvidenceRun:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/EvidenceRunCounts'
+      unevaluatedProperties: false
+      required: [document]
+      properties:
+        document:
+          $ref: './evidence-run.v1.schema.json'
+          description: |
+            The document as it was put, an `evidence-run/v1` document — vendored from Locus
+            and pinned by sha256 in `contract/README.md`.
+
 
     Error:
       type: object
@@ -3735,6 +3926,15 @@ components:
             Sibling code the fix should look like — `SendInvoiceEmail.php:44` — in the
             order the review gave them. Empty, not null, when there are none: a finding
             with no references has none, which is a measurement.
+        evidence_ids:
+          type: array
+          items: { type: string, pattern: '^E-[0-9]+$' }
+          uniqueItems: true
+          description: |
+            The items of the review's evidence run this finding cites, `E-12`, in the order
+            given (DEV-1550). Empty when it cites none. Served on every finding and not
+            required, for the reason the round fields are not. Set by
+            `finding add --evidence` and `finding edit --evidence`; a carry copies them.
         created_at: { type: string, format: date-time }
 
         # -- the finding across rounds (DEV-873) -------------------------------------
@@ -4034,6 +4234,15 @@ components:
             here, for the reason the `Finding` round fields are not: a response written
             before DEV-873 is missing it rather than wrong.
           minItems: 1
+        evidence:
+          oneOf:
+            - $ref: '#/components/schemas/ReviewEvidence'
+            - type: 'null'
+          description: |
+            **What the change did when it was run**, so Overview needs no second call.
+            Null when no round of this pull request up to this one has an evidence run;
+            Overview then draws no band. Served always, not required, for the reason
+            `rounds` is not.
         head_updates:
           allOf:
             - $ref: '#/components/schemas/HeadUpdates'
@@ -4385,7 +4594,7 @@ components:
       additionalProperties: false
       required:
         [draft, shown, review, lint, sections, threads, body_is_stale, edits, held_back,
-         nit_ticket, not_for_signing]
+         nit_ticket, not_for_signing, screenshots]
       description: Everything the Draft preview screen shows.
       properties:
         draft: { $ref: '#/components/schemas/Draft' }
@@ -4465,6 +4674,47 @@ components:
           type: array
           items: { $ref: '#/components/schemas/HeldBackFinding' }
         nit_ticket: { $ref: '#/components/schemas/NitTicket' }
+        screenshots:
+          type: array
+          items: { $ref: '#/components/schemas/DraftScreenshot' }
+          description: |
+            The screenshots of the review's evidence run that the posted findings cite
+            (DEV-1554, S25), finding by finding in the order each cites them — the attached
+            ones and the refused. Empty with no run, or when no posted finding cites one.
+
+            **An attached one is in the body already**, as an image linked raw from the
+            repository's `pr-assets` branch, so it is part of what is signed off. It is not
+            on GitHub yet: `review-desk post` commits it there, at sign-off, before the review
+            is sent. Until then the screen previews it from `file`, through
+            `getEvidenceFile`, and never from the run's page.
+
+    DraftScreenshot:
+      type: object
+      additionalProperties: false
+      required: [finding_seq, id, run, head_sha, caption, file, asset_path, raw_url, refused]
+      description: One cited screenshot of a posted finding, and where it goes at sign-off.
+      properties:
+        finding_seq: { type: integer }
+        id: { type: string, pattern: '^E-[0-9]+$' }
+        run: { type: integer, minimum: 1, description: The run that took it. }
+        head_sha: { type: string, description: The commit that run was at. }
+        caption: { type: string }
+        file:
+          type: string
+          description: The item's file, relative to the run's directory, for the preview.
+        asset_path:
+          type: string
+          description: Where it is committed under the `pr-assets` branch, `pr-62/E-105-confirm-withdraw.png`.
+        raw_url:
+          type: string
+          description: The address the posted review links, on raw.githubusercontent.com.
+        refused:
+          type: [string, 'null']
+          description: |
+            Why it is not attached — a credential in its item, named by where it is, or
+            its file no longer on this machine — or null when it is. A refused screenshot
+            is not in the body and is never committed; the screen names it under
+            *Screenshots, checked for secrets*.
 
     SaveDraftRequest:
       type: object

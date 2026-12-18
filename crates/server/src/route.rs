@@ -1,4 +1,4 @@
-//! The contract's thirty-three operations, as a type.
+//! The contract's thirty-six operations, as a type.
 //!
 //! [`Operation::ALL`] is the point of this module: a test walks every operation the
 //! contract declares and asserts that each one is routed and answers, rather than the set
@@ -108,6 +108,19 @@ pub enum Operation {
         rule_id: i64,
     },
     SignIn,
+    ListEvidenceRuns {
+        review_id: i64,
+    },
+    GetEvidenceRun {
+        review_id: i64,
+        run: i64,
+    },
+    /// The file's path is not carried here, so this stays `Copy`: [`crate::api::Api`]
+    /// reads it from the request path after `/files/`.
+    GetEvidenceFile {
+        review_id: i64,
+        run: i64,
+    },
 }
 
 impl Operation {
@@ -156,6 +169,15 @@ impl Operation {
         Operation::RetireRule { rule_id: 1 },
         Operation::DeferRule { rule_id: 1 },
         Operation::SignIn,
+        Operation::ListEvidenceRuns { review_id: 1 },
+        Operation::GetEvidenceRun {
+            review_id: 1,
+            run: 1,
+        },
+        Operation::GetEvidenceFile {
+            review_id: 1,
+            run: 1,
+        },
     ];
 
     /// The `operationId` from `contract/openapi.yaml`.
@@ -194,6 +216,9 @@ impl Operation {
             Operation::RetireRule { .. } => "retireRule",
             Operation::DeferRule { .. } => "deferRule",
             Operation::SignIn => "signIn",
+            Operation::ListEvidenceRuns { .. } => "listEvidenceRuns",
+            Operation::GetEvidenceRun { .. } => "getEvidenceRun",
+            Operation::GetEvidenceFile { .. } => "getEvidenceFile",
         }
     }
 
@@ -304,6 +329,15 @@ impl Operation {
             Operation::RetireRule { rule_id } => format!("POST /rules/{rule_id}/retire"),
             Operation::DeferRule { rule_id } => format!("POST /rules/{rule_id}/defer"),
             Operation::SignIn => "POST /developer/sign-in".to_string(),
+            Operation::ListEvidenceRuns { review_id } => {
+                format!("GET /reviews/{review_id}/evidence")
+            }
+            Operation::GetEvidenceRun { review_id, run } => {
+                format!("GET /reviews/{review_id}/evidence/{run}")
+            }
+            Operation::GetEvidenceFile { review_id, run } => {
+                format!("GET /reviews/{review_id}/evidence/{run}/files/{{path}}")
+            }
         }
     }
 }
@@ -527,6 +561,29 @@ pub fn match_route(method: &str, path: &str) -> Target {
                 method == "POST",
             ),
             None => (Target::Unknown, true),
+        },
+
+        // **The review's evidence runs (DEV-1550)**: reads, and the files they name.
+        ["reviews", id, "evidence"] => match number(id) {
+            Some(review_id) => (
+                Target::Operation(Operation::ListEvidenceRuns { review_id }),
+                method == "GET",
+            ),
+            None => (Target::Unknown, true),
+        },
+        ["reviews", id, "evidence", run] => match (number(id), number(run)) {
+            (Some(review_id), Some(run)) => (
+                Target::Operation(Operation::GetEvidenceRun { review_id, run }),
+                method == "GET",
+            ),
+            _ => (Target::Unknown, true),
+        },
+        ["reviews", id, "evidence", run, "files", _, ..] => match (number(id), number(run)) {
+            (Some(review_id), Some(run)) => (
+                Target::Operation(Operation::GetEvidenceFile { review_id, run }),
+                method == "GET",
+            ),
+            _ => (Target::Unknown, true),
         },
 
         ["rules", id, verb] => match (number(id), *verb) {
