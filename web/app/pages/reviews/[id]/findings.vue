@@ -111,6 +111,19 @@ const detail = desk.review(reviewId)
  */
 const draft = desk.draft(reviewId)
 
+/**
+ * **The review's evidence run** (DEV-1553, S22): what a finding's ids are, drawn under its
+ * code, and the picture mark on a row that cites a screenshot. Read once the review says which
+ * run it holds; with none, the page is what it was.
+ */
+const evidenceAt = computed(() => {
+  const evidence = detail.data.value?.evidence
+  return evidence ? { reviewId: evidence.review_id, run: evidence.run } : null
+})
+const evidenceRun = desk.evidenceRun(evidenceAt)
+const runDocument = computed(() => evidenceRun.data.value?.document ?? null)
+const runPage = computed(() => detail.data.value?.evidence?.artifact_url ?? null)
+
 useHead({
   title: computed(() => {
     const review = detail.data.value?.review
@@ -849,10 +862,41 @@ function coverage(data: ReviewDetail): string | null {
                         >new</span>
                       </template>
                     </span>
+                    <template v-if="citesScreenshot(runDocument, finding.evidence_ids)">
+                      {{ ' ' }}<span
+                        class="pictured"
+                        data-testid="finding-pictured"
+                        title="Cites a screenshot from the evidence run"
+                      ><svg
+                        viewBox="0 0 16 16"
+                        width="14"
+                        height="14"
+                        aria-hidden="true"
+                      ><rect
+                        x="2"
+                        y="3"
+                        width="12"
+                        height="10"
+                        rx="1.5"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.3"
+                      /><circle
+                        cx="6"
+                        cy="6.5"
+                        r="1.2"
+                        fill="currentColor"
+                      /><path
+                        d="M3 12l3.5-3.5 2.5 2.5 2-2 2.5 2.5"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.3"
+                      /></svg><span class="rd-visually-hidden">Cites a screenshot</span></span>
+                    </template>
                     <template v-if="basisOf(finding)">
                       {{ ' ' }}<span
                         class="basis"
-                        :class="{ 'basis--ran': finding.verification === 'reproduced' }"
+                        :class="{ 'basis--ran': basisOf(finding) === 'Ran' }"
                       ><span
                         class="dot"
                         aria-hidden="true"
@@ -881,7 +925,7 @@ function coverage(data: ReviewDetail): string | null {
                   <template v-if="basisOf(shown)">
                     {{ ' ' }}<span
                       class="basis"
-                      :class="{ 'basis--ran': shown.verification === 'reproduced' }"
+                      :class="{ 'basis--ran': basisOf(shown) === 'Ran' }"
                     ><span
                       class="dot"
                       aria-hidden="true"
@@ -1143,6 +1187,20 @@ function coverage(data: ReviewDetail): string | null {
                     </div>
 
                     <!--
+                      **From the evidence run, under the code** (S22): the screenshot it
+                      cites, or the record the run kept, and what it comes from.
+                    -->
+                    <FindingProof
+                      v-if="runDocument && data.evidence && (shown.evidence_ids ?? []).length"
+                      class="field"
+                      :review-id="data.evidence.review_id"
+                      :run="data.evidence.run"
+                      :document="runDocument"
+                      :ids="shown.evidence_ids ?? []"
+                      :page="runPage"
+                    />
+
+                    <!--
                       The comment on a finding with no hunk at all. There is no line to put
                       it under, and dropping it would lose the one thing the author will
                       actually read.
@@ -1373,7 +1431,7 @@ function coverage(data: ReviewDetail): string | null {
  */
 .row {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto;
   gap: 4px 12px;
   align-items: center;
   width: 100%;
@@ -1386,6 +1444,14 @@ function coverage(data: ReviewDetail): string | null {
   text-align: left;
   cursor: pointer;
   min-width: 0;
+}
+
+.row > .pictured {
+  grid-column: 4;
+}
+
+.row > .basis {
+  grid-column: 5;
 }
 
 .row:hover {
@@ -1472,10 +1538,10 @@ function coverage(data: ReviewDetail): string | null {
  */
 @container findings (max-width: 559px) {
   .row {
-    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
     grid-template-areas:
-      'grade key basis'
-      'said said said';
+      'grade key pictured basis'
+      'said said said said';
   }
 
   .grade {
@@ -1488,6 +1554,11 @@ function coverage(data: ReviewDetail): string | null {
 
   .said {
     grid-area: said;
+  }
+
+  .row > .pictured {
+    grid-area: pictured;
+    justify-self: end;
   }
 
   .row > .basis {
@@ -1514,6 +1585,13 @@ function coverage(data: ReviewDetail): string | null {
 
 .basis--ran {
   color: var(--rd-accent-dark);
+}
+
+/* S22's picture mark: this finding cites a screenshot from the evidence run. */
+.pictured {
+  display: inline-flex;
+  align-items: center;
+  color: var(--rd-ink-muted);
 }
 
 .new {

@@ -470,7 +470,17 @@ own after *Ticket against what was built*, which the rail names only when there 
 - ***Spec against ticket***: a row per drift, the kind marked in red at its left edge.
 - ***Not verified*** keeps the review's words first, then *From the evidence run*.
 
-Rules are in `web/app/utils/evidence.ts` (Overview) and `evidenceCase.ts` (Understanding).
+**Findings** draws the proof under the code (S22, S22b). The order is *Comes from* first, then the
+pictures, then the records: Patrick reads a review from the requirements and their proof back
+to the problem, so the finding says which rows, criteria and drifts it rests on before it shows
+anything. A cited screen is framed in `--rd-wrong`, with the run's line about it in red under
+the caption, and opens at full size, because a whole screen at the pane's width is a thumbnail.
+A request, query, log or command is a dark card in the mono face, as *How it was checked* is.
+The list's picture mark is a 14px outline of a picture in `--rd-ink-muted`, in its own column
+before the basis so the basis chips stay aligned.
+
+Rules are in `web/app/utils/evidence.ts` (Overview), `evidenceCase.ts` (Understanding) and
+`evidenceFinding.ts` (Findings).
 
 ## The case for a change is five bands on one tab and a derived answer line
 
