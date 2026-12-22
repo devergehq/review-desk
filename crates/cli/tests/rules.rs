@@ -160,3 +160,156 @@ fn a_repository_with_no_rules_is_still_answered() {
     let plain = desk.run(&["rules", "list", "--repo", "devergehq/nothing-learned-yet"]);
     assert_eq!(plain, "no rules in force for devergehq/nothing-learned-yet");
 }
+
+// -- the rulebook -----------------------------------------------------------------
+
+/// A stand-in `rulebook` that records what it was asked and prints `answer`.
+fn fake_rulebook(desk: &Desk, answer: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(desk.dir().join("answer"), answer).expect("the answer");
+    let path = desk.dir().join("rulebook");
+    let script = "#!/bin/sh\ncd \"$(dirname \"$0\")\"\nfor a in \"$@\"; do echo \"$a\"; done > asked\ncat answer\n";
+    std::fs::write(&path, script).expect("the script");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    path
+}
+
+fn asked(desk: &Desk) -> Vec<String> {
+    let asked = std::fs::read_to_string(desk.dir().join("asked")).expect("it was asked");
+    asked.lines().map(str::to_string).collect()
+}
+
+const ONE_RULE: &str = r#"{"rules":[{"id":7,"key":"R7","statement":"Fix every copy",
+    "prevents":"a sibling left broken","scope":"everywhere","stages":["review"]}],"unsigned":[]}"#;
+
+#[test]
+fn the_rules_come_from_the_rulebook_when_there_is_one() {
+    let desk = Desk::new();
+    drop(desk.store());
+    let book = fake_rulebook(&desk, ONE_RULE);
+    let list = ["rules", "list", "--repo", "Acme/Portal"];
+
+    let run = |json: bool| {
+        let mut command = desk.command();
+        command.env("REVIEW_DESK_RULEBOOK", &book).args(list);
+        if json {
+            command.arg("--json");
+        }
+        String::from_utf8(command.assert().success().get_output().stdout.clone()).expect("text")
+    };
+
+    let plain = run(false);
+    assert!(
+        plain.starts_with("R7 everywhere — Fix every copy"),
+        "{plain}"
+    );
+    assert!(plain.contains("rulebook applied|hindered"), "{plain}");
+    assert_eq!(
+        asked(&desk),
+        ["--json", "for", "--", "acme/portal", "review"]
+    );
+
+    let document: serde_json::Value = serde_json::from_str(&run(true)).expect("one document");
+    assert_eq!(document["source"], "rulebook");
+    assert_eq!(document["rules"][0]["key"], "R7");
+    assert!(
+        document["rules"][0]["id"].is_null(),
+        "a rulebook number must not be offered as this record's rule_id: {document}"
+    );
+}
+
+#[test]
+fn rules_kept_here_are_not_lost_when_the_rulebook_answers() {
+    let desk = Desk::new();
+    seed(&desk.store());
+    let book = fake_rulebook(&desk, ONE_RULE);
+    desk.command()
+        .env("REVIEW_DESK_RULEBOOK", &book)
+        .args(["rules", "list", "--repo", "devergehq/allele"])
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("Fix every copy"))
+        .stdout(predicates::str::contains(
+            "a composable is never called from a store",
+        ));
+}
+
+#[test]
+fn a_rulebook_that_fails_is_not_read_as_no_rules() {
+    let desk = Desk::new();
+    drop(desk.store());
+    for answer in [r#"{"error":"written by a newer version"}"#, "not json"] {
+        let book = fake_rulebook(&desk, answer);
+        desk.command()
+            .env("REVIEW_DESK_RULEBOOK", &book)
+            .args(["rules", "list", "--repo", "acme/portal"])
+            .assert()
+            .failure()
+            .stderr(predicates::str::contains("cannot read the rulebook"));
+    }
+}
+
+#[test]
+fn a_rule_is_proposed_from_findings_on_two_pull_requests() {
+    let desk = Desk::new();
+    let finding = |pr: &str, claim: &str| {
+        let review = common::open_review(&desk, "acme/portal", pr, "abc1234");
+        let file = desk.write_file(
+            "finding.json",
+            &format!(r#"{{"lens":"sibling diff","severity":"should","claim":"{claim}"}}"#),
+        );
+        let file = file.to_str().expect("a path").to_string();
+        let seq = desk.run(&["finding", "add", "--review", &review, "--file", &file]);
+        format!("{review}/{seq}")
+    };
+    let (one, two) = (
+        finding("41", "left one copy"),
+        finding("42", "left another"),
+    );
+    let same_pull = one.clone();
+    let book = fake_rulebook(&desk, r#"{"message":"Proposed as R1.","similar":[]}"#);
+
+    let propose = |findings: [&str; 2]| {
+        let mut command = desk.command();
+        command.env("REVIEW_DESK_RULEBOOK", &book).args([
+            "rules",
+            "propose",
+            "--statement=-Fix every copy",
+            "--prevents",
+            "p",
+            "--stages",
+            "build,review",
+            "--scope",
+            "acme/portal",
+        ]);
+        for finding in findings {
+            command.args(["--finding", finding]);
+        }
+        command.assert()
+    };
+
+    propose([&one, &same_pull])
+        .failure()
+        .stderr(predicates::str::contains("at least two pull requests"));
+    propose([&one, "nonsense"]).failure();
+    propose([&one, "999/1"]).failure();
+    assert!(
+        !desk.dir().join("asked").exists(),
+        "nothing refused here reaches the rulebook"
+    );
+
+    propose([&one, &two])
+        .success()
+        .stdout(predicates::str::contains("Proposed as R1."));
+    let asked = asked(&desk);
+    assert!(
+        asked.contains(&"--statement=-Fix every copy".to_string()),
+        "{asked:?}"
+    );
+    assert!(
+        asked.contains(&format!(
+            "--evidence=acme/portal#41 | left one copy (Review Desk finding {one})"
+        )),
+        "{asked:?}"
+    );
+}

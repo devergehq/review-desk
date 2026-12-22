@@ -29,6 +29,7 @@ use crate::error::{ApiError, Code};
 use crate::github::Github;
 use crate::handover::Nudger;
 use crate::route::{match_route, Operation, Target};
+use crate::rulebook::Rulebook;
 use crate::store::{now, Records};
 use crate::{assets, wire};
 
@@ -54,6 +55,7 @@ pub struct Api {
     /// Tells the handover thread a question has just been asked (DEV-1383). Empty while
     /// none is running.
     handover: Nudger,
+    rulebook: Rulebook,
 }
 
 /// One answer: a status, a document, and the cookie to set when the answer is a sign-in.
@@ -82,12 +84,19 @@ impl Api {
             allele: Allele::none(),
             developer,
             handover: Nudger::default(),
+            rulebook: Rulebook::none(),
         }
     }
 
     /// Read what each review's session is doing from this Allele.
     pub fn reading_sessions_from(mut self, allele: Allele) -> Self {
         self.allele = allele;
+        self
+    }
+
+    /// Show the rules this rulebook holds, beside this record's own.
+    pub fn reading_rules_from(mut self, rulebook: Rulebook) -> Self {
+        self.rulebook = rulebook;
         self
     }
 
@@ -2041,6 +2050,7 @@ impl Api {
                 "proposed": proposed,
                 "active": active,
                 "stale": stale,
+                "rulebook": self.rulebook.page(repo.as_deref()),
             }),
         ))
     }

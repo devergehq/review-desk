@@ -259,6 +259,7 @@ export type RuleCounts = Schema['RuleCounts']
 export type Rule = Schema['Rule']
 export type RulesSummary = Schema['RulesSummary']
 export type RulesPage = Schema['RulesPage']
+export type RulebookRule = Schema['RulebookRule']
 
 /* ---- GET /repos ---- */
 
@@ -416,5 +417,7 @@ export interface DeskSource {
    * `gh` present and logged in — which is what `POST /reviews` needs to resolve a head
    * commit, and which no fixture of the record itself could express.
    */
+  /** The rulebook's rules, as `GET /rules` carries them. Null when none is installed. */
+  rulebook: NonNullable<RulesPage['rulebook']> | null
   github_available: boolean
 }

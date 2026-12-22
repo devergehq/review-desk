@@ -11,7 +11,7 @@
 //! | Claude's name as a quoted program: the bare name, a command line starting with it, or a path ending in it | everywhere | starting Claude, whatever the call looks like |
 //! | Claude Code's package name | everywhere | starting Claude through a package runner |
 //! | Claude's dot-directory as a path component | everywhere | reading the developer's Claude files or login |
-//! | a process module (`std`, `tokio`, `async-std`, `smol` and the process crates), however imported or aliased, `Command::new`, and the libc calls that start one (`exec*`, `fork`, `posix_spawn`, `popen`, `system`) | every Rust file under `crates/` but its `tests/`: `src`, `build.rs` and any crate added later | spawning anything; `gh` is the one there is, pinned by count. `std::process::ExitCode` and `exit` are not process APIs and are allowed |
+//! | a process module (`std`, `tokio`, `async-std`, `smol` and the process crates), however imported or aliased, `Command::new`, and the libc calls that start one (`exec*`, `fork`, `posix_spawn`, `popen`, `system`) | every Rust file under `crates/` but its `tests/`: `src`, `build.rs` and any crate added later | spawning anything; `gh`, `git` and `rulebook` are the ones there are, pinned by count. `std::process::ExitCode` and `exit` are not process APIs and are allowed |
 //! | `child_process`, `execa`, `process.getBuiltinModule`, `Bun.spawn`, `Deno.Command` | every file under `web/` but `test`, `e2e`, `scripts` and the lockfile | the dashboard and its server spawn nothing |
 //!
 //! **Claude's name is matched in any case**, because macOS's file system is not
@@ -303,6 +303,10 @@ fn refused() -> Vec<Refused> {
             // And `git`, in `review-desk post` alone (DEV-1554): `use std::process::Command`,
             // its `Command::new("git")` and the `.output()` it reads. It commits a signed-off
             // review's screenshots to `pr-assets` and pushes; it drives nothing but git.
+            //
+            // And `rulebook`, in one file: `use std::process::Command` and its one
+            // `Command::new(program)`. It is a local store with a command line. It starts no
+            // session, and Review Desk runs only its `for`, `list` and `propose`.
             allowed: &[
                 (
                     "crates/harvest/src/gh.rs",
@@ -313,6 +317,11 @@ fn refused() -> Vec<Refused> {
                     "crates/cli/src/assets.rs",
                     3,
                     "post commits the signed-off review's screenshots to pr-assets with git",
+                ),
+                (
+                    "crates/server/src/rulebook.rs",
+                    2,
+                    "the rules are read from, and proposed to, the `rulebook` command",
                 ),
             ],
         },

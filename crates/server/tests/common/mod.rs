@@ -189,6 +189,20 @@ fn start_on_a_fresh_database(
     start_signed_in_or_not(github, proxied, allele, false, |server| server).0
 }
 
+/// Start a server that shows the rules this `rulebook` command prints.
+#[allow(dead_code)]
+pub fn start_reading_rules_from(program: &std::path::Path) -> Harness {
+    let rulebook = review_desk_server::Rulebook::at(program);
+    start_signed_in_or_not(
+        Recorded::nothing(),
+        None,
+        Allele::none(),
+        false,
+        move |server| server.reading_rules_from(rulebook),
+    )
+    .0
+}
+
 /// Start a server that hands questions over through the Allele at `socket`, sweeping every
 /// `every` and saying what it says to `say` — DEV-1383.
 #[allow(dead_code)]

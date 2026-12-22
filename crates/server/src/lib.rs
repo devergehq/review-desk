@@ -70,6 +70,7 @@ pub mod guard;
 pub mod handover;
 pub mod hostname;
 pub mod route;
+pub mod rulebook;
 pub mod store;
 pub mod wire;
 
@@ -94,6 +95,7 @@ pub use crate::error::{ApiError, Code};
 pub use crate::github::Github;
 pub use crate::handover::{Handover, Say};
 pub use crate::hostname::{Hostname, HostnameError};
+pub use crate::rulebook::Rulebook;
 pub use crate::store::Records;
 
 /// The port the contract's `servers` entry names: `http://127.0.0.1:7777/api/v1`.
@@ -220,6 +222,15 @@ impl Server {
     /// machine whose Allele socket is not there. See [`crate::allele`].
     pub fn reading_sessions_from(mut self, allele: Allele) -> Self {
         self.api = self.api.reading_sessions_from(allele);
+        self
+    }
+
+    /// Show the rules this rulebook holds.
+    ///
+    /// Not asked for, the server reads none and the Rules screen shows this record's own,
+    /// which is what the tests get. See [`crate::rulebook`].
+    pub fn reading_rules_from(mut self, rulebook: Rulebook) -> Self {
+        self.api = self.api.reading_rules_from(rulebook);
         self
     }
 
