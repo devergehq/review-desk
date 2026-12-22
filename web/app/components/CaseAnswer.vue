@@ -6,12 +6,13 @@ import type { Brief } from '~/types/desk'
  * holds**.
  *
  * ```
- *  Every request the browser sends to the portal now carries the gate's credentials…
+ *  Every loaf the bakery sends to the counter now carries the oven's batch number…
  *  4 problems · option B built · fixes 3 of 4 · blind pass would pick D
- *  Right shape; the fail-fast sits one call site too low, and nothing has tested it…
+ *  Right recipe; the timer starts one shelf too late, and its label has a typo in it…
  * ```
  *
- * Patrick's own example of the line, and his condition on it, 16 October 2026: it is
+ * The shape of Patrick's own example, in invented words, and his condition on it, 16 October
+ * 2026: it is
  * derived from existing review data — **no new session-written summary and no new field** —
  * and a fact that cannot be derived is left out rather than guessed at.
  *
