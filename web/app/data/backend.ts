@@ -149,7 +149,7 @@ export interface DeskBackend {
    * `POST /developer/sign-in` — trade the sign-in link's one-time token for the developer
    * cookie. The sample backend has no developer to be, and answers yes.
    */
-  signIn: (token: string) => Promise<{ developer: true }>
+  signIn: (token: string) => Promise<{ developer: true, already: boolean }>
   requestNitTicket: (reviewId: number, ticketId?: string | null) => Promise<NitTicket>
   /**
    * `POST …/dismiss` — the developer takes a review out of play, with a reason.

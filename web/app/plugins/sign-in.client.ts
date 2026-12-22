@@ -44,14 +44,29 @@ export default defineNuxtPlugin({
   async setup() {
     const notice = useSignInNotice()
 
-    /** Trade it, and say what came of it. The server's refusal says where a new link is. */
-    async function trade(token: string, open: boolean) {
+    /**
+     * Trade it, and say what came of it. The server's refusal says where a new link is.
+     *
+     * **A refused link is tried once more, a moment later.** Browsers load a link twice, and
+     * the other tab may be signing in just now. The server then answers that this browser is
+     * signed in already, and nothing is said. The page does not wait for the second try.
+     */
+    async function trade(token: string, open: boolean, again = false) {
       try {
-        await signIn(token)
-        notice.value = open ? { text: 'You are signed in.', problem: false } : null
+        const { already } = await signIn(token)
+        if (already || !open) {
+          if (notice.value?.problem) notice.value = null
+        }
+        else {
+          notice.value = { text: 'You are signed in.', problem: false }
+        }
       }
       catch (thrown) {
         const error = asDeskError(thrown)
+        if (error.code === 'not_the_developer' && !again) {
+          setTimeout(() => void trade(token, open, true), 1_000)
+          return
+        }
         notice.value = {
           text: error.code === 'unreachable'
             ? 'The sign-in did not reach Review Desk. Open a new link.'

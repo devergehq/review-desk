@@ -435,8 +435,8 @@ export function confirmBrief(reviewId: number, shownBriefSha256: string): Promis
  * `POST /developer/sign-in` — trade the one-time token from the sign-in link for the
  * developer's cookie. The token is spent by this call; the cookie is set by the answer.
  */
-export function signIn(token: string): Promise<{ developer: true }> {
-  return send<{ developer: true }>('POST', '/developer/sign-in', { token }, WAIT_FOR_SIGN_IN)
+export function signIn(token: string): Promise<{ developer: true, already: boolean }> {
+  return send<{ developer: true, already: boolean }>('POST', '/developer/sign-in', { token }, WAIT_FOR_SIGN_IN)
 }
 
 /** `PATCH /reviews/{id}/findings/{seq}` — move a finding, with the reason it moved. */

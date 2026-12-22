@@ -449,13 +449,12 @@ mod tests {
             }
             let again = ask(port, host, origin, sign_in, "");
             assert!(again.starts_with("HTTP/1.1 401"), "once: {again}");
-            assert!(!again.contains("still signed in"), "nobody is: {again}");
+            assert!(again.contains("Click Open on Review Desk"), "{again}");
+            // Loaded twice by the browser: the second is told that it is signed in.
             let again = ask(port, host, origin, sign_in, cookie);
-            assert!(
-                again.contains("Click Open on Review Desk")
-                    && again.contains("You are still signed in."),
-                "{again}"
-            );
+            assert!(again.starts_with("HTTP/1.1 200"), "{again}");
+            assert!(again.contains(r#""already":true"#), "{again}");
+            assert!(!again.to_lowercase().contains("set-cookie"), "{again}");
         }
         stop.send_replace(true);
         serving.join().unwrap();

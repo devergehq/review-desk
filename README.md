@@ -1488,7 +1488,8 @@ The browser gets the cookie like this:
 2. The page takes the fragment out of the address bar and trades it at
    `POST /developer/sign-in` for an `HttpOnly; SameSite=Strict` cookie. A link opened in a tab
    that already shows the page does the same, and the words typed there stay. A link that was
-   used or is too old says so, and leaves a sign-in that works alone.
+   used or is too old leaves a sign-in that works alone, and says so only to a browser that is
+   not signed in: browsers load a link twice.
 3. The token is spent by that trade. The cookie is a different random value, and lasts
    until the server stops. A restart means opening the new link.
 

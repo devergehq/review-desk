@@ -1389,7 +1389,9 @@ paths:
             schema: { $ref: '#/components/schemas/SignInRequest' }
       responses:
         '200':
-          description: Signed in. The cookie is in `Set-Cookie`.
+          description: |
+            Signed in. The cookie is in `Set-Cookie`, unless the token was refused and the
+            request carried a cookie that works: then `already` is true and none is set.
           headers:
             Set-Cookie:
               description: '`rd_developer=<value>; HttpOnly; SameSite=Strict; Path=/`'
@@ -1401,7 +1403,7 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           description: |
-            The token is wrong, too old or already spent. Restart `review-desk serve` for a new
+            The token is wrong, too old or already spent, and the caller is not signed in. Restart `review-desk serve` for a new
             one, or click Open in the Millryte menu.
           content:
             application/json:
@@ -5135,11 +5137,14 @@ components:
     SignedIn:
       type: object
       additionalProperties: false
-      required: [developer]
+      required: [developer, already]
       properties:
         developer:
           type: boolean
           const: true
+        already:
+          type: boolean
+          description: The token was refused, and the caller was signed in before it.
 
     SendBackDraftRequest:
       type: object

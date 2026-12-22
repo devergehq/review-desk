@@ -158,7 +158,7 @@ impl Api {
             Target::Health => self.health(),
             Target::Operation(Operation::SignIn) => {
                 self.sign_in(body, cookie).map(|(status, doc, cookie)| {
-                    set_cookie = Some(cookie);
+                    set_cookie = cookie;
                     (status, doc)
                 })
             }
@@ -210,15 +210,19 @@ impl Api {
     /// `POST /developer/sign-in`: trade the one-time token for the developer cookie.
     ///
     /// Spends the token. A second trade, or a wrong token, is a `401` that says where a
-    /// new one comes from, and whether the caller is signed in all the same: a link that
-    /// fails never ends a sign-in that works.
-    fn sign_in(&self, body: &[u8], cookie: Option<&str>) -> Result<(u16, Value, String), ApiError> {
+    /// new one comes from, **unless the caller is signed in already**: browsers load a link
+    /// twice, and the tab that comes second has nothing to be told.
+    fn sign_in(
+        &self,
+        body: &[u8],
+        cookie: Option<&str>,
+    ) -> Result<(u16, Value, Option<String>), ApiError> {
         let request: SignInRequest = read_body(body)?;
         match self.developer.sign_in(&request.token) {
             Some(Ok(cookie)) => Ok((
                 200,
-                json!({ "developer": true }),
-                developer::set_cookie(&cookie),
+                json!({ "developer": true, "already": false }),
+                Some(developer::set_cookie(&cookie)),
             )),
             Some(Err(error)) => Err(ApiError {
                 code: Code::StoreUnavailable,
@@ -226,21 +230,16 @@ impl Api {
                 field: None,
                 expected: None,
             }),
-            None => {
-                let refused = if self.from_app {
-                    "that sign-in link has been used or is too old. Click Open on Review Desk \
-                     in the Millryte menu for a new one."
-                } else {
-                    "that sign-in link has been used or is not from this run of the server. \
-                     Restart `review-desk serve` for a new one."
-                };
-                let still = if self.developer.recognises(cookie) {
-                    " You are still signed in."
-                } else {
-                    ""
-                };
-                Err(ApiError::not_the_developer(format!("{refused}{still}")))
+            None if self.developer.recognises(cookie) => {
+                Ok((200, json!({ "developer": true, "already": true }), None))
             }
+            None => Err(ApiError::not_the_developer(if self.from_app {
+                "that sign-in link has been used or is too old. Click Open on Review Desk in \
+                 the Millryte menu for a new one."
+            } else {
+                "that sign-in link has been used or is not from this run of the server. \
+                 Restart `review-desk serve` for a new one."
+            })),
         }
     }
 

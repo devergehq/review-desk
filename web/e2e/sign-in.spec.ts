@@ -72,24 +72,56 @@ test('a link opened with the page open signs in, keeps the words and leaves no t
   expect(await addresses(page, 2)).not.toContain(link)
 })
 
-test('a used link says so, and the sign-in stays', async ({ page, browser }) => {
+const used = 'That sign-in link has been used or is not from this run of the server.'
+
+test('a used link says nothing to somebody signed in, and the sign-in stays', async ({ page, browser }) => {
   await page.goto(`${desk.url}#sign-in=${link}`)
   await expect(start(page)).toBeVisible()
   const signedIn = await cookie(page)
   await start(page).fill(pasted)
 
-  const used = 'That sign-in link has been used or is not from this run of the server.'
   await follow(page, link)
-  await expect(page.getByText(used)).toContainText('You are still signed in.')
+  await page.waitForTimeout(2_000)
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0)
   expect(await cookie(page)).toBe(signedIn)
   await expect(start(page)).toHaveValue(pasted)
 
-  /* With the page closed too, and in a browser that never signed in. */
+  /* A browser that is not signed in is told, with the page closed and open. */
   const other = await (await browser.newContext()).newPage()
   await other.goto(`${desk.url}#sign-in=${link}`)
   await expect(other.getByText(used)).toBeVisible()
-  await expect(other.getByText('You are still signed in.')).toHaveCount(0)
+  await other.getByRole('button', { name: 'Close', exact: true }).click()
+  await follow(other, link)
+  await expect(other.getByText(used)).toBeVisible()
+  await expect(other.locator('code', { hasText: 'review-desk serve' })).toBeVisible()
   await other.context().close()
+})
+
+test('a link the browser loads twice at once signs in, and no tab says it was used', async ({ page, context }) => {
+  const second = await context.newPage()
+  const answers: number[] = []
+  for (const tab of [page, second]) {
+    tab.on('response', (answer) => {
+      if (answer.url().endsWith('/developer/sign-in')) answers.push(answer.status())
+    })
+    /* Both are sent before either is answered, so the loser has no cookie to show yet. */
+    await tab.route('**/developer/sign-in', async (route) => {
+      await new Promise(wait => setTimeout(wait, 300))
+      await route.continue()
+    })
+  }
+  await Promise.all([page, second].map(tab => tab.goto(`${desk.url}#sign-in=${link}`)))
+  await expect.poll(() => answers.at(-1), { timeout: 5_000 }).toBe(200)
+  await page.waitForTimeout(2_500)
+
+  expect(await cookie(page)).toBeTruthy()
+  for (const tab of [page, second]) {
+    await expect(start(tab)).toBeVisible()
+    await expect(tab.getByText('sign-in link')).toHaveCount(0)
+  }
+  /* One trade and one "signed in already", whatever was refused in between. */
+  expect(answers.filter(status => status === 200)).toHaveLength(2)
+  test.info().annotations.push({ type: 'answers', description: answers.join(' ') })
 })
 
 test('the app answering for a stopped desk reads as not running', async ({ page }) => {

@@ -24,7 +24,7 @@ watch(() => route.path, () => {
       class="said"
       :class="{ 'said--problem': notice.problem }"
     >
-      <span>{{ notice.text }}</span>
+      <span><TickedText :text="notice.text" /></span>
       <button
         type="button"
         class="rd-btn"
@@ -70,6 +70,11 @@ watch(() => route.path, () => {
   .sign-in {
     top: calc(var(--rd-control-min) + 17px);
     z-index: 1;
+  }
+
+  /* Under the scrim with the rest of the page, while the menu or the sheet is over it. */
+  [inert] > .sign-in {
+    z-index: 0;
   }
 }
 </style>
