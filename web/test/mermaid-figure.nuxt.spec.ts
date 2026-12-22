@@ -28,15 +28,15 @@ import MermaidFigure from '../app/components/MermaidFigure.vue'
  * makes it, in Chromium, against the binary.
  */
 
-/** The sketch from the review that found this, as the session wrote it. */
-const SKETCH = `BEFORE (shared surface, implicit flow record)
+/** A sketch in the shape of the one that found this. Its words are invented. */
+const SKETCH = `BEFORE (shared counter, implicit tray record)
 
-consumer app --> GET /oauth/authorize --(guest)--> redirect()->guest() writes url.intended
+bakery van --> GET /orders/wholesale --(empty)--> redirect()->shelf() writes tray.pending
     |
     v
-GET /login  (SHARED staff page)
+GET /counter  (SHARED shop page)
     |
-    FortifyServiceProvider reads url.intended`
+    CounterServiceProvider reads tray.pending`
 
 /** Mermaid by its first word, and rejected by mermaid's grammar. */
 const BROKEN = 'flowchart LR\n  A[[[-->'
@@ -100,7 +100,7 @@ describe('a source that is not a diagram at all', () => {
     const page = await mountSuspended(MermaidFigure, { props: { source: SKETCH } })
     const html = await settled(page)
     expect(page.find('pre.written').exists()).toBe(true)
-    expect(html).toContain('FortifyServiceProvider reads url.intended')
+    expect(html).toContain('CounterServiceProvider reads tray.pending')
   })
 
   it('says it is shown as written, and does not call it a failure', async () => {

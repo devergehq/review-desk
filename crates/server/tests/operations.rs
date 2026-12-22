@@ -347,7 +347,7 @@ pub fn call(
                 .create_review(review_desk_store::NewReview {
                     repo: "acme/portal".to_string(),
                     pr: 778,
-                    head_sha: "4d9464f".to_string(),
+                    head_sha: "8e1b6d3".to_string(),
                     round: 1,
                     ..Default::default()
                 })

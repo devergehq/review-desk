@@ -155,9 +155,9 @@ test.describe('the whole path, on a seeded database', () => {
      * developer, so it is in this count.
      *
      * **Four since DEV-957, and the noun changed with the count.** The fourth is
-     * `globex/portal#9541`, whose head has moved and which draws **one** row: a row is one
+     * `globex/portal#2316`, whose head has moved and which draws **one** row: a row is one
      * pull request, and the heading counts rows. The four rounds of merged
-     * `globex/portal#9568` add nothing at all — a finished review is in no group, which is that
+     * `globex/portal#2350` add nothing at all — a finished review is in no group, which is that
      * issue and is asserted below.
      */
     /*
@@ -169,11 +169,11 @@ test.describe('the whole path, on a seeded database', () => {
       .toHaveText('4')
 
     /*
-     * **One row for #9541, and one round behind it.** It was one row for two rounds until
+     * **One row for #2316, and one round behind it.** It was one row for two rounds until
      * DEV-962: the author's pushes moved this round's head instead of opening rounds beside
      * it, so the pull request the old rule recorded four times is one review.
      */
-    const moved = page.locator('.queue-line').filter({ hasText: '#9541' })
+    const moved = page.locator('.queue-line').filter({ hasText: '#2316' })
     await expect(moved, 'one row for one round').toHaveCount(1)
     await expect(moved).toContainText('round 1')
     await expect(moved.locator('.row')).toHaveAttribute(
@@ -794,7 +794,7 @@ test.describe('the whole path, on a seeded database', () => {
 
     const figure = page.locator('figure')
     await expect(figure.locator('pre')).toContainText(
-      'FortifyServiceProvider reads url.intended',
+      'CounterServiceProvider reads tray.pending',
     )
     await expect(figure.getByText('Shown as written.')).toBeVisible()
     await expect(figure.getByText('could not be drawn')).toHaveCount(0)
@@ -4008,7 +4008,7 @@ test.describe('a merged pull request finishes its review', () => {
     await expect(page.locator('.row').first()).toBeVisible()
 
     /* Not under Needs you, not with the agent, not waiting on an author. */
-    await expect(page.getByText('#9568')).toHaveCount(0)
+    await expect(page.getByText('#2350')).toHaveCount(0)
     await expect(page.getByText('Retry a failed delivery')).toHaveCount(0)
 
     /*
@@ -4019,7 +4019,7 @@ test.describe('a merged pull request finishes its review', () => {
     const work = cliJson(seededDatabase, ['work', 'list']) as unknown as {
       work: Array<{ repo: string, pr: number }>
     }
-    expect(work.work.filter(item => item.pr === 9568)).toHaveLength(0)
+    expect(work.work.filter(item => item.pr === 2350)).toHaveLength(0)
     expect(work.work.length, 'and the list is not empty, so this is not vacuous')
       .toBeGreaterThan(0)
   })
@@ -4029,7 +4029,7 @@ test.describe('a merged pull request finishes its review', () => {
     await expect(page.locator('.row:visible').first()).toBeVisible()
 
     /* Not in the default view. */
-    await expect(page.getByText('#9568')).toHaveCount(0)
+    await expect(page.getByText('#2350')).toHaveCount(0)
 
     await page.getByRole('radio').filter({ hasText: 'Finished' }).click()
     await expect(page.getByText('whose pull request merged or closed')).toBeVisible()
@@ -4041,8 +4041,8 @@ test.describe('a merged pull request finishes its review', () => {
      * four rounds of one pull request are one row rather than four. Every one of them is
      * still on the page, which is the property; where they are is the change.
      */
-    const rows = page.locator('#panel-every .queue-line').filter({ hasText: '#9568' })
-    await expect(rows, '#9568 is one row').toHaveCount(1)
+    const rows = page.locator('#panel-every .queue-line').filter({ hasText: '#2350' })
+    await expect(rows, '#2350 is one row').toHaveCount(1)
 
     const row = rows.first()
     await expect(row.locator('.earlier summary'))
@@ -4062,7 +4062,7 @@ test.describe('a merged pull request finishes its review', () => {
 
     /* Dismissed is a different view, and nothing here is in it. */
     await page.getByRole('radio').filter({ hasText: 'Dismissed' }).click()
-    await expect(page.getByText('#9568')).toHaveCount(0)
+    await expect(page.getByText('#2350')).toHaveCount(0)
   })
 
   test('step 7 of the round that posted reads done, and says how it ended', async ({ page }) => {
@@ -4207,7 +4207,7 @@ test.describe('a round whose head moved', () => {
       '--repo',
       'globex/portal',
       '--pr',
-      '9541',
+      '2316',
     ]) as unknown as { reviews: Array<{ head_sha: string, round: number, started: boolean }> }
 
     expect(found.reviews, 'one request, one review').toHaveLength(1)
@@ -4237,7 +4237,7 @@ test.describe('a round whose head moved', () => {
         '--repo',
         'acme/portal',
         '--pr',
-        '9542',
+        '2317',
         '--head',
         'e1f2a31',
         '--title',
@@ -4288,7 +4288,7 @@ test.describe('a round whose head moved', () => {
         '--repo',
         'acme/portal',
         '--pr',
-        '9542',
+        '2317',
         '--head',
         'f2a3b42',
       ])
@@ -4337,7 +4337,7 @@ test.describe('a round whose head moved', () => {
       '--repo',
       'acme/portal',
       '--pr',
-      '9543',
+      '2318',
       '--head',
       'a2b3c41',
       '--title',
@@ -4349,7 +4349,7 @@ test.describe('a round whose head moved', () => {
       '--review',
       String(one.review.id),
       '--github-review',
-      'PRR_acme9543r1',
+      'PRR_acme2318r1',
     ])
     const two = cliJson(seededDatabase, [
       'review',
@@ -4357,7 +4357,7 @@ test.describe('a round whose head moved', () => {
       '--repo',
       'acme/portal',
       '--pr',
-      '9543',
+      '2318',
       '--head',
       'b3c4d52',
     ]) as unknown as { review: { id: number }, action: string }
@@ -4468,15 +4468,15 @@ test.describe('a queue row’s links and its edges', () => {
     test(`the GitHub link is in the repository line at ${name}`, async ({ page }) => {
       await page.setViewportSize({ width, height })
       /*
-       * **`globex/portal#9541`, on the queue.** This block runs after the acceptance path,
+       * **`globex/portal#2316`, on the queue.** This block runs after the acceptance path,
        * which signs `#412`'s draft off and takes it out of the queue — so a row named
        * there is a row whose presence depends on the order these tests ran in. Nothing in
-       * this suite touches #9541, so its row is on the queue from the first test to the
+       * this suite touches #2316, so its row is on the queue from the first test to the
        * last.
        */
       await page.goto(seeded)
 
-      const row = page.locator('.queue-line').filter({ hasText: '#9541' }).first()
+      const row = page.locator('.queue-line').filter({ hasText: '#2316' }).first()
       await expect(row).toBeVisible()
 
       /*
@@ -4487,17 +4487,17 @@ test.describe('a queue row’s links and its edges', () => {
       const line = row.locator('.row-meta')
       await expect(line).toBeVisible()
       await expect(line).toContainText('globex/portal')
-      const github = line.getByRole('link', { name: /pull request #9541/ })
+      const github = line.getByRole('link', { name: /pull request #2316/ })
       await expect(github).toHaveAttribute(
         'href',
-        'https://github.com/globex/portal/pull/9541',
+        'https://github.com/globex/portal/pull/2316',
       )
       await expect(row.locator('.row').locator('.row-out-link')).toHaveCount(0)
 
       /*
        * **And it reads after the repository rather than above it or beside the action.**
        * The complaint was where it sat: "on most rows it sits alone on a line under the
-       * pull request number, and on the #9568 row it floats top right above the action".
+       * pull request number, and on the #2350 row it floats top right above the action".
        *
        * **At 1440 it shares a line with the repository; at 390 that line wraps**, and the
        * link falls under the repository text rather than beside it — which is the line

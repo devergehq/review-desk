@@ -133,7 +133,7 @@ describe('the answer line', () => {
 
   it('reads how far it goes off the built option’s verdicts, not off the parts', () => {
     /*
-     * **The distinction the line turns on.** On review #9639 the built option's verdicts are
+     * **The distinction the line turns on.** On review #2407 the built option's verdicts are
      * three `fixed` and one `partly` — "fixes 3 of 4" — while the parts between them claim
      * all four problems. A part claiming a problem says the change touched it; a verdict
      * says the approach solves it, and the approach is what the line is about.

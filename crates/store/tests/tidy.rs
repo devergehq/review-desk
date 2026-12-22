@@ -42,7 +42,7 @@ fn legacy_round(store: &Store, pr: i64, round: i64, head: &str) -> i64 {
 #[test]
 fn a_pull_request_with_one_round_is_not_in_the_answer() {
     let (_dir, store) = temp_store();
-    store.open_review(REPO, 41, "4d9464f").expect("round 1");
+    store.open_review(REPO, 41, "8e1b6d3").expect("round 1");
 
     assert_eq!(
         store.duplicate_rounds(None).expect("the proposal").len(),
@@ -56,7 +56,7 @@ fn four_unposted_rounds_are_three_extras_and_the_newest() {
     // Patrick's second shape: a pull request that reached round 4 with no post at all.
     let (_dir, store) = temp_store();
     let rounds: Vec<i64> = (1..=4)
-        .map(|round| legacy_round(&store, 9568, round, &format!("{round}aaaaaa")))
+        .map(|round| legacy_round(&store, 2350, round, &format!("{round}aaaaaa")))
         .collect();
 
     let found = store.duplicate_rounds(None).expect("the proposal");
@@ -64,7 +64,7 @@ fn four_unposted_rounds_are_three_extras_and_the_newest() {
     let pull_request = &found[0];
 
     assert_eq!(pull_request.repo, REPO);
-    assert_eq!(pull_request.pr, 9568);
+    assert_eq!(pull_request.pr, 2350);
     assert_eq!(
         pull_request.newest.review_id, rounds[3],
         "round 4 is the one the others fold into"
@@ -93,7 +93,7 @@ fn four_unposted_rounds_are_three_extras_and_the_newest() {
 fn a_round_holding_work_would_be_dismissed_rather_than_folded() {
     // The sentence the screen says before the developer agrees to anything.
     let (_dir, store) = temp_store();
-    let one = legacy_round(&store, 42, 1, "4d9464f");
+    let one = legacy_round(&store, 42, 1, "8e1b6d3");
     legacy_round(&store, 42, 2, "a41c9e2");
 
     store
@@ -121,7 +121,7 @@ fn a_round_holding_work_would_be_dismissed_rather_than_folded() {
 #[test]
 fn a_posted_round_is_not_an_extra_and_neither_is_a_dismissed_one() {
     let (_dir, store) = temp_store();
-    let one = legacy_round(&store, 43, 1, "4d9464f");
+    let one = legacy_round(&store, 43, 1, "8e1b6d3");
     let two = legacy_round(&store, 43, 2, "a41c9e2");
     let three = legacy_round(&store, 43, 3, "c7730bd");
     posted(&store, one);
@@ -155,7 +155,7 @@ fn folding_records_the_folded_rounds_head_and_takes_the_row() {
     // What `open_review` would have done had DEV-962's rule existed when the commit
     // arrived, which is why the history survives the row.
     let (_dir, store) = temp_store();
-    let one = legacy_round(&store, 44, 1, "4d9464f");
+    let one = legacy_round(&store, 44, 1, "8e1b6d3");
     let two = legacy_round(&store, 44, 2, "a41c9e2");
 
     let folded = store.fold_round(one).expect("it holds nothing");
@@ -173,7 +173,7 @@ fn folding_records_the_folded_rounds_head_and_takes_the_row() {
     assert_eq!(updates.since_sha, None);
     assert_eq!(updates.updates[0].kind, HeadUpdateKind::Folded);
     assert_eq!(
-        updates.updates[0].from_sha, "4d9464f",
+        updates.updates[0].from_sha, "8e1b6d3",
         "the request was at this commit before it was at the one it is at"
     );
     assert_eq!(updates.updates[0].to_sha, "a41c9e2");
@@ -184,7 +184,7 @@ fn folding_a_round_that_holds_work_is_refused_by_what_it_holds() {
     // One deletion path and one refusal: a screen that offered a fold the store refuses is
     // the shape this avoids, and `duplicate_rounds` says `dismiss` for exactly these.
     let (_dir, store) = temp_store();
-    let one = legacy_round(&store, 45, 1, "4d9464f");
+    let one = legacy_round(&store, 45, 1, "8e1b6d3");
     legacy_round(&store, 45, 2, "a41c9e2");
     store
         .put_draft(one, NewDraft::ready("One finding on the retry path.\n"))
@@ -208,7 +208,7 @@ fn folding_a_round_that_holds_work_is_refused_by_what_it_holds() {
 #[test]
 fn folding_the_newest_round_is_refused_by_name() {
     let (_dir, store) = temp_store();
-    legacy_round(&store, 46, 1, "4d9464f");
+    legacy_round(&store, 46, 1, "8e1b6d3");
     let two = legacy_round(&store, 46, 2, "a41c9e2");
 
     let error = store.fold_round(two).expect_err("it is the newest round");
@@ -225,7 +225,7 @@ fn folding_a_posted_round_is_refused() {
     // A round that posted is a review that happened. Folding it would delete the record
     // that a review was posted on that pull request at all.
     let (_dir, store) = temp_store();
-    let one = legacy_round(&store, 47, 1, "4d9464f");
+    let one = legacy_round(&store, 47, 1, "8e1b6d3");
     legacy_round(&store, 47, 2, "a41c9e2");
     // Posted the one way the command line can say so, which is also the only way left for
     // a round a newer one supersedes: `not_for_signing` refuses the sign-off such a round
@@ -243,10 +243,10 @@ fn folding_a_posted_round_is_refused() {
 #[test]
 fn the_proposal_can_be_asked_for_one_repository() {
     let (_dir, store) = temp_store();
-    legacy_round(&store, 48, 1, "4d9464f");
+    legacy_round(&store, 48, 1, "8e1b6d3");
     legacy_round(&store, 48, 2, "a41c9e2");
     store
-        .create_review(common::new_review("devergehq/locus", 70, "4d9464f", 1))
+        .create_review(common::new_review("devergehq/locus", 70, "8e1b6d3", 1))
         .expect("another repository");
     store
         .create_review(common::new_review("devergehq/locus", 70, "a41c9e2", 2))
@@ -268,8 +268,8 @@ fn two_rounds_of_the_same_commit_fold_with_nothing_recorded() {
     // reviewed — but a record written by hand can hold it, and the table refuses a move from
     // a commit to itself. The honest reading is that there is nothing to record.
     let (_dir, store) = temp_store();
-    let one = legacy_round(&store, 49, 1, "4d9464f");
-    let two = legacy_round(&store, 49, 2, "4d9464f");
+    let one = legacy_round(&store, 49, 1, "8e1b6d3");
+    let two = legacy_round(&store, 49, 2, "8e1b6d3");
 
     store.fold_round(one).expect("it holds nothing");
 

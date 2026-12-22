@@ -212,8 +212,8 @@ function changedDetail(seq: number, linesChanged: boolean): string {
     line: 40 + seq * 7,
     lines_changed: linesChanged,
     file_status: 'modified',
-    commit: `65eff63${seq}a04f7b9c0d8e5a1b2c3d4e5f607182`,
-    basis: 'compare 633e04a...65eff63',
+    commit: `7c3fa92${seq}a04f7b9c0d8e5a1b2c3d4e5f607182`,
+    basis: 'compare 5d2b81c...7c3fa92',
   })
 }
 
@@ -299,7 +299,7 @@ const ROUNDS: RoundSummary[] = [
   {
     review_id: 12,
     round: 1,
-    head_sha: '633e04a',
+    head_sha: '5d2b81c',
     dismissed: false,
     created_at: '2026-10-06T11:00:00Z',
     posted_at: '2026-10-07T09:00:00Z',
@@ -314,7 +314,7 @@ const ROUNDS: RoundSummary[] = [
   {
     review_id: REVIEW,
     round: 2,
-    head_sha: '65eff63',
+    head_sha: '7c3fa92',
     dismissed: false,
     created_at: '2026-10-09T07:00:00Z',
     posted_at: '2026-10-09T18:00:00Z',
@@ -381,7 +381,7 @@ function dense(over: {
       id: REVIEW,
       repo: 'acme/portal',
       pr: 601,
-      head_sha: '65eff63',
+      head_sha: '7c3fa92',
       round: over.round ?? 1,
       title: 'Give a scheduled export its own context',
       ticket_id: 'ABC-402',
@@ -666,7 +666,7 @@ describe('what came back', () => {
     expect(said).toHaveLength(3)
     expect(said[0]).toContain('A reply from dana-okoye')
     expect(said[1]).toContain('The thread was resolved by dana-okoye')
-    expect(said[2]).toContain('The code at line 47 changed in 65eff63')
+    expect(said[2]).toContain('The code at line 47 changed in 7c3fa92')
   })
 
   it('quotes the author’s words, whole, however long they run', async () => {
@@ -936,7 +936,7 @@ describe('the states a posted review can be in', () => {
         line: 47,
         lines_changed: true,
         file_status: 'modified',
-        commit: '65eff631a04',
+        commit: '7c3fa921a04',
       }),
     })]
     await withDense(dense({ outcomes: renamed }))

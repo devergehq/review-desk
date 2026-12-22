@@ -2,7 +2,7 @@
  * **The case for a change, as the one page draws it.**
  *
  * Steps 2, 3 and 4 were a page each — Understand, Alternatives, Solution — and on review
- * #9639 they came to 3,653 + 3,132 + 2,768 pixels and three navigations for one review.
+ * #2407 they came to 3,653 + 3,132 + 2,768 pixels and three navigations for one review.
  * Patrick, 16 October 2026, on all three: the content is good, but they are "quite broad,
  * quite large, you've got to dig into them". He picked the second of three options put to
  * him: one page, a band per question, each band the shape of its own answer rather than a
@@ -191,7 +191,7 @@ export interface AnswerFact {
  * How many of the numbered problems the option that was built says it fixes.
  *
  * **Read off the built option's verdicts, not off the parts.** The two answer different
- * questions and on review #9639 they answer differently: the built option's verdicts are
+ * questions and on review #2407 they answer differently: the built option's verdicts are
  * three `fixed` and one `partly`, which is Patrick's own "fixes 3 of 4", while the parts
  * between them claim all four. A part claiming a problem says the change touched it; a
  * verdict says the approach solves it, and the approach is what the line is about.

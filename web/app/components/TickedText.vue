@@ -3,7 +3,7 @@
  * One string a session wrote, with each pair of backticks drawn as inline code.
  *
  * **The session already marks code names; the page was printing the marks.** On the review
- * this was read against, a problem's detail read `` `url.intended` held the pending… `` —
+ * this was read against, a problem's detail read `` `tray.pending` held the pending… `` —
  * backticks and all — and "all the back ticks… makes it a little bit harder to see". The
  * words are right and the record is right. What was missing was a page that knew what the
  * marks meant.

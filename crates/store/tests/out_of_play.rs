@@ -86,8 +86,8 @@ fn waiting(store: &Store, pr: i64, head: &str) -> i64 {
 #[test]
 fn a_pull_request_converted_to_draft_leaves_the_queue_with_the_reason() {
     let (_dir, store) = temp_store();
-    let review = waiting(&store, 61, "4d9464f");
-    let elsewhere = requested(&store, 161, "4d9464f");
+    let review = waiting(&store, 61, "8e1b6d3");
+    let elsewhere = requested(&store, 161, "8e1b6d3");
     assert_eq!(
         work_ids(&store),
         vec![elsewhere],
@@ -132,7 +132,7 @@ fn a_pull_request_converted_to_draft_leaves_the_queue_with_the_reason() {
 #[test]
 fn a_withdrawn_review_request_is_out_of_play_with_its_own_reason() {
     let (_dir, store) = temp_store();
-    let review = requested(&store, 62, "4d9464f");
+    let review = requested(&store, 62, "8e1b6d3");
     assert_eq!(work_ids(&store), vec![review]);
 
     store
@@ -150,7 +150,7 @@ fn a_withdrawn_review_request_is_out_of_play_with_its_own_reason() {
 #[test]
 fn it_returns_to_play_on_the_round_it_was_on() {
     let (_dir, store) = temp_store();
-    let review = requested(&store, 63, "4d9464f");
+    let review = requested(&store, 63, "8e1b6d3");
 
     store
         .set_pr_out_of_play(REPO, 63, Some(OutOfPlay::Draft))
@@ -176,7 +176,7 @@ fn every_round_of_the_pull_request_carries_it() {
     // answering from whichever round a query reached first.
     let (_dir, store) = temp_store();
 
-    let one = store.open_review(REPO, 64, "4d9464f").expect("round 1");
+    let one = store.open_review(REPO, 64, "8e1b6d3").expect("round 1");
     common::posted(&store, one.review.id);
     let two = store.open_review(REPO, 64, "a41c9e2").expect("round 2");
 
@@ -205,7 +205,7 @@ fn a_round_opened_while_the_pull_request_is_out_of_play_inherits_it() {
     // pulled back back in front of a session, which is the thing the column exists to stop.
     let (_dir, store) = temp_store();
 
-    let one = store.open_review(REPO, 65, "4d9464f").expect("round 1");
+    let one = store.open_review(REPO, 65, "8e1b6d3").expect("round 1");
     common::posted(&store, one.review.id);
     let out = store
         .set_pr_out_of_play(REPO, 65, Some(OutOfPlay::Draft))
@@ -247,7 +247,7 @@ fn saying_the_same_reason_again_does_not_move_when_it_went_out_of_play() {
     // back last week. Measured on a clock the test moves, because the two calls would
     // otherwise land in the same second and prove nothing.
     let (_dir, store, clock) = stopped_store();
-    requested(&store, 72, "4d9464f");
+    requested(&store, 72, "8e1b6d3");
 
     let first = store
         .set_pr_out_of_play(REPO, 72, Some(OutOfPlay::Draft))
@@ -272,7 +272,7 @@ fn a_different_reason_replaces_the_one_held() {
     // The newer assertion is the one that is true, and it is a different fact, so it takes
     // its own time.
     let (_dir, store, clock) = stopped_store();
-    requested(&store, 73, "4d9464f");
+    requested(&store, 73, "8e1b6d3");
 
     store
         .set_pr_out_of_play(REPO, 73, Some(OutOfPlay::Draft))
@@ -295,7 +295,7 @@ fn putting_a_pull_request_in_play_that_already_is_changes_nothing_and_is_not_an_
     // The caller cannot always know whether it has already said so, and asking first would
     // be a read it should not need.
     let (_dir, store) = temp_store();
-    let review = requested(&store, 74, "4d9464f");
+    let review = requested(&store, 74, "8e1b6d3");
 
     let back = store
         .set_pr_out_of_play(REPO, 74, None)
@@ -309,7 +309,7 @@ fn the_reviews_list_keeps_it_and_says_where_the_review_went() {
     // **Not a filter position.** A pull request out of play is coming back, so the one row
     // that explains where the review went must not be the row nobody can find.
     let (_dir, store) = temp_store();
-    let review = waiting(&store, 66, "4d9464f");
+    let review = waiting(&store, 66, "8e1b6d3");
     store
         .set_pr_out_of_play(REPO, 66, Some(OutOfPlay::Draft))
         .expect("out of play");
@@ -331,7 +331,7 @@ fn a_dismissal_outranks_it_and_so_does_a_finish() {
     // the two answers nothing takes back come first.
     let (_dir, store) = temp_store();
 
-    let dismissed = waiting(&store, 67, "4d9464f");
+    let dismissed = waiting(&store, 67, "8e1b6d3");
     store
         .set_pr_out_of_play(REPO, 67, Some(OutOfPlay::Draft))
         .expect("out of play");
@@ -339,7 +339,7 @@ fn a_dismissal_outranks_it_and_so_does_a_finish() {
         .dismiss_review(dismissed, "not reviewing this one")
         .expect("dismissed as well");
 
-    let merged = waiting(&store, 68, "4d9464f");
+    let merged = waiting(&store, 68, "8e1b6d3");
     store
         .set_pr_out_of_play(REPO, 68, Some(OutOfPlay::Withdrawn))
         .expect("out of play");
@@ -380,7 +380,7 @@ fn a_sign_off_is_still_offered_while_it_is_out_of_play() {
     // developer wants to approve is a draft that will post when it does; refusing would
     // leave the stuck review DEV-929 removed rather than protect anybody.
     let (_dir, store) = temp_store();
-    let review = waiting(&store, 70, "4d9464f");
+    let review = waiting(&store, 70, "8e1b6d3");
     store
         .set_pr_out_of_play(REPO, 70, Some(OutOfPlay::Withdrawn))
         .expect("out of play");
@@ -395,7 +395,7 @@ fn a_sign_off_is_still_offered_while_it_is_out_of_play() {
 #[test]
 fn the_repository_is_one_repository_however_it_is_spelled() {
     let (_dir, store) = temp_store();
-    waiting(&store, 71, "4d9464f");
+    waiting(&store, 71, "8e1b6d3");
 
     let rounds = store
         .set_pr_out_of_play(" Acme/Portal ", 71, Some(OutOfPlay::Draft))

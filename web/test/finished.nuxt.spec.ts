@@ -22,13 +22,13 @@ import Overview from '../app/pages/reviews/[id]/index.vue'
  *
  * | Pull request | What the fixture holds |
  * | -- | -- |
- * | `globex/portal#9541` | rounds 1 and 2, both unposted drafts |
- * | `globex/portal#9585` | round 1 posted and replied to, round 2 an unposted draft |
- * | `globex/portal#9568` | four rounds, one posted and three not, **merged on 11 October** |
+ * | `globex/portal#2316` | rounds 1 and 2, both unposted drafts |
+ * | `globex/portal#2372` | round 1 posted and replied to, round 2 an unposted draft |
+ * | `globex/portal#2350` | four rounds, one posted and three not, **merged on 11 October** |
  *
  * The merged one is where the defect was: three of its four rounds hold no `pr_state` of
  * their own, because the harvest reads the round that was posted. So every claim below
- * about #9568 is a claim about the derivation and not about a column.
+ * about #2350 is a claim about the derivation and not about a column.
  */
 
 const STILL_READING = /Reading [^…]*…/
@@ -75,7 +75,7 @@ async function draftOf(reviewId: number) {
   return shown(Draft, { route: `/reviews/${reviewId}/draft` })
 }
 
-/** The four rounds of merged `globex/portal#9568`, round 1 being the one that posted. */
+/** The four rounds of merged `globex/portal#2350`, round 1 being the one that posted. */
 const MERGED = { posted: 64, unposted: [65, 66, 67] }
 
 beforeEach(async () => {
@@ -93,16 +93,16 @@ describe('the Reviews list’s Finished view', () => {
     const page = await shown(Reviews)
     expect(page.text()).toContain('Every review in play')
     expect(page.text(), 'no round of a merged pull request is in play')
-      .not.toContain('#9568')
+      .not.toContain('#2350')
     /* And the pull requests that are still open are there, so this is not a dead page. */
-    expect(page.text()).toContain('#9541')
+    expect(page.text()).toContain('#2316')
   })
 
   it('draws all four rounds as one row, with three of them in its fold', async () => {
     /*
-     * **Four rounds, one pull request, one row.** The design pass's seventh finding: "#9541
+     * **Four rounds, one pull request, one row.** The design pass's seventh finding: "#2316
      * appears five times on Reviews, once per round, with near-identical titles and
-     * status." #9568 is the same shape under Finished — four rounds of one merged pull
+     * status." #2350 is the same shape under Finished — four rounds of one merged pull
      * request — so the row is the pull request and the three earlier rounds open from a
      * fold on it.
      *
@@ -115,8 +115,8 @@ describe('the Reviews list’s Finished view', () => {
     await choose(page, 'Finished')
 
     expect(page.text()).toContain('The reviews whose pull request merged or closed')
-    const rows = page.findAll('.queue-line').filter(row => row.text().includes('#9568'))
-    expect(rows, '#9568 is one row').toHaveLength(1)
+    const rows = page.findAll('.queue-line').filter(row => row.text().includes('#2350'))
+    expect(rows, '#2350 is one row').toHaveLength(1)
 
     const row = rows[0]!
     expect(row.find('.earlier summary').text(), 'the fold says what is behind it')
@@ -146,7 +146,7 @@ describe('the Reviews list’s Finished view', () => {
     const page = await shown(Reviews)
     await choose(page, 'Finished')
 
-    const row = page.findAll('.queue-line').find(one => one.text().includes('#9568'))!
+    const row = page.findAll('.queue-line').find(one => one.text().includes('#2350'))!
     expect(row.text()).toContain('Finished — the pull request merged')
     expect(row.text()).toContain('No round of it can be posted')
     expect(row.text(), 'and nobody dismissed it').not.toContain('Dismissed')
@@ -165,7 +165,7 @@ describe('the Reviews list’s Finished view', () => {
 describe('a superseded round in the Reviews list', () => {
   /*
    * **The third state that is nobody's turn, and the one DEV-957's comment is about.**
-   * `globex/portal#9541` round 1 is in play — its pull request is open — and the store refuses
+   * `globex/portal#2316` round 1 is in play — its pull request is open — and the store refuses
    * every act on it, so the row read "Draft · waiting on you" while its own draft page said
    * "Nothing left to do". Found by a review of this branch.
    */
@@ -173,12 +173,12 @@ describe('a superseded round in the Reviews list', () => {
     /*
      * **In the fold of its own pull request's row, which is where an earlier round is
      * now.** It is still on the page in the default view, which is what this test is for;
-     * what changed is that #9541 is one row rather than two, and round 1 is behind the
+     * what changed is that #2316 is one row rather than two, and round 1 is behind the
      * fold on it with its sentence intact.
      */
     const page = await shown(Reviews)
-    const row = page.findAll('.queue-line').find(one => one.text().includes('#9541'))
-    expect(row, '#9541 is in the default view').toBeDefined()
+    const row = page.findAll('.queue-line').find(one => one.text().includes('#2316'))
+    expect(row, '#2316 is in the default view').toBeDefined()
 
     const fold = row!.find('.row-rounds')
     expect(fold.exists(), 'round 1 is behind a fold on it').toBe(true)
@@ -190,7 +190,7 @@ describe('a superseded round in the Reviews list', () => {
 
     const earlier = fold.findAll('.earlier-round')
       .find(one => one.text().includes('Round 1 of 2'))
-    expect(earlier, 'round 1 of #9541 is in the default view').toBeDefined()
+    expect(earlier, 'round 1 of #2316 is in the default view').toBeDefined()
     expect(earlier!.text()).toContain('was waiting on you')
     expect(earlier!.text()).toContain('Superseded by round 2')
     expect(earlier!.text(), 'nobody dismissed it').not.toContain('Dismissed')
@@ -204,7 +204,7 @@ describe('a superseded round in the Reviews list', () => {
      * third. `test/format.spec.ts` holds the wording; this is the row drawing it.
      */
     const page = await shown(Reviews)
-    const row = page.findAll('.queue-line').find(one => one.text().includes('#9541'))!
+    const row = page.findAll('.queue-line').find(one => one.text().includes('#2316'))!
 
     expect(row.find('.step').text()).toMatch(/^Draft 6\/7/)
     expect(row.find('.step-of').text()).toBe('waiting on you')
@@ -221,8 +221,8 @@ describe('a superseded round in the Reviews list', () => {
     for (const view of ['Dismissed', 'Finished']) {
       await choose(page, view)
       expect(
-        page.findAll('.queue-line').filter(one => one.text().includes('#9541')),
-        `#9541 is not under ${view}`,
+        page.findAll('.queue-line').filter(one => one.text().includes('#2316')),
+        `#2316 is not under ${view}`,
       ).toHaveLength(0)
     }
   })
@@ -235,7 +235,7 @@ describe('a superseded round in the Reviews list', () => {
      */
     const page = await shown(Reviews)
     const row = page.findAll('.queue-line').find(one => one.text().includes('round 2 of 2'))
-    expect(row, 'round 2 of #9541').toBeDefined()
+    expect(row, 'round 2 of #2316').toBeDefined()
 
     const face = row!.find('.what').text()
     expect(face).toContain('waiting on you')
@@ -425,7 +425,7 @@ describe('the draft page of a review that cannot be posted', () => {
     /*
      * The converse, and the one that would fail silently: a guard that answered "finished"
      * for a pull request nobody has harvested would take the sign-off off every draft on a
-     * fresh database. Round 2 of `#9541` is open and unharvested.
+     * fresh database. Round 2 of `#2316` is open and unharvested.
      */
     const page = await draftOf(61)
     /* The header's action is the sign-off on Draft (DEV-1329), named for round 2. */
@@ -437,7 +437,7 @@ describe('the draft page of a review that cannot be posted', () => {
 
   it('says a superseded round is superseded, and names the round that can post', async () => {
     /*
-     * `globex/portal#9541` round 1, which drew the second of Patrick's two rows for one pull
+     * `globex/portal#2316` round 1, which drew the second of Patrick's two rows for one pull
      * request. Its pull request is open, so this is the supersession and not the merge.
      */
     const page = await draftOf(60)
@@ -448,7 +448,7 @@ describe('the draft page of a review that cannot be posted', () => {
 
   it('says the pull request merged on a round that is both merged and superseded', async () => {
     /*
-     * Round 1 of #9568 posted, so it is not superseded; rounds 2 and 3 are both superseded
+     * Round 1 of #2350 posted, so it is not superseded; rounds 2 and 3 are both superseded
      * *and* on a merged pull request. The merge is the bigger fact — once the pull request
      * is over, which round is newest no longer matters — and the page says that one.
      */

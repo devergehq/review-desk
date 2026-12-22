@@ -34,9 +34,9 @@ import WhatHappened from '../app/pages/reviews/[id]/replies.vue'
  *
  * | Fixture | Rounds | What it is here for |
  * |---|---|---|
- * | `globex/portal#9568` | 4 (reviews 64–67) | round 1 posted, round 2 wrote the brief, round 4 unposted and newest |
- * | `globex/portal#9541` | 2 (reviews 60, 61) | round 2 points back at round 1 |
- * | `globex/portal#9585` | 2 (reviews 62, 63) | no round wrote a brief, so no page claims one did |
+ * | `globex/portal#2350` | 4 (reviews 64–67) | round 1 posted, round 2 wrote the brief, round 4 unposted and newest |
+ * | `globex/portal#2316` | 2 (reviews 60, 61) | round 2 points back at round 1 |
+ * | `globex/portal#2372` | 2 (reviews 62, 63) | no round wrote a brief, so no page claims one did |
  * | `acme/portal#514` | 1 (review 41) | a single-round review draws no switcher at all |
  *
  * **What a jsdom test cannot check is the layout.** "It fits at 390 px with no horizontal
@@ -45,17 +45,17 @@ import WhatHappened from '../app/pages/reviews/[id]/replies.vue'
  * stated and the links are right; the browser checks that it holds.
  */
 
-/** #9568 round 3: no brief of its own, and round 2 is the round that wrote one. */
+/** #2350 round 3: no brief of its own, and round 2 is the round that wrote one. */
 const THIRD_OF_FOUR = 66
-/** #9568 round 2: the round that wrote the brief. */
+/** #2350 round 2: the round that wrote the brief. */
 const SECOND_OF_FOUR = 65
-/** #9568 round 1: posted, no brief, and nothing before it to point at. */
+/** #2350 round 1: posted, no brief, and nothing before it to point at. */
 const FIRST_OF_FOUR = 64
-/** #9568 round 4: the newest round, unposted — the one being worked on. */
+/** #2350 round 4: the newest round, unposted — the one being worked on. */
 const FOURTH_OF_FOUR = 67
-/** #9541 round 2, whose round 1 wrote the brief. */
+/** #2316 round 2, whose round 1 wrote the brief. */
 const SECOND_OF_TWO = 61
-/** #9585 round 2, where no round of the pull request wrote a brief. */
+/** #2372 round 2, where no round of the pull request wrote a brief. */
 const NEITHER_WROTE_ONE = 63
 /** #514, the real-length review, and the only round of its pull request. */
 const ONE_ROUND = 41
@@ -179,7 +179,7 @@ describe('every step page of a multi-round review', () => {
 
   describe('what each round says about where it stands', () => {
     /*
-     * **`#9568` merged**, which is why its newest unposted round reads "not posted" rather
+     * **`#2350` merged**, which is why its newest unposted round reads "not posted" rather
      * than "being worked on": nothing is being worked on once the pull request is over, and
      * three rounds of this very pull request sitting in "drafts to approve" was DEV-957.
      * The open pull request's wording is asserted below.
@@ -210,7 +210,7 @@ describe('every step page of a multi-round review', () => {
     })
 
     /*
-     * No round of `#9568` is dismissed in the fixtures, so no chip carries the word. That a
+     * No round of `#2350` is dismissed in the fixtures, so no chip carries the word. That a
      * dismissed one *does* is measured in a real browser — `e2e/rounds.spec.ts` dismisses a
      * round through the dashboard's own API, which is the only path to it — and the rule
      * behind it in `test/rounds.spec.ts`.
@@ -241,7 +241,7 @@ describe('where a step was written, when this round did not write it', () => {
    * wrote none and an earlier round did" — said in words, with a link to that round.
    *
    * Round 2 rather than round 1, which is the case the contract field exists for: round 1 of
-   * `#9568` wrote no brief and round 2 did, so guessing the first round would be wrong here.
+   * `#2350` wrote no brief and round 2 did, so guessing the first round would be wrong here.
    */
   it('says so in the heading, and links to the round that wrote the last brief', async () => {
     for (const page of FROM_THE_BRIEF) {

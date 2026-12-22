@@ -4,7 +4,7 @@
 at the end says which ticket builds what.
 
 **Revised on 18 December 2026, before building**, to the contract as it stands at Locus
-`92e6613` and to what the first real run held (BAKE-1971, three runs). What moved is under
+`92e6613` and to what the first real run held (BAKE-41, three runs). What moved is under
 [What changed when it met a real run](#what-changed-when-it-met-a-real-run).
 
 **Revised later on 16 December 2026** for Review Desk's five tabs (Overview, Understanding,
@@ -78,7 +78,7 @@ was asked of the old trail, and the five tabs have no layers to number.
 **Which screenshots a flow's card draws.** Items of that flow whose `run` is the flow's `run`
 and whose `attempt` is the highest among them (`attempt` is absent on a first attempt, and
 counts from 2 on a retry; Locus `92e6613`). A document written before `attempt` existed (the
-BAKE-1971 run is one) is read by its recordings instead: each attempt ends in one and
+BAKE-41 run is one) is read by its recordings instead: each attempt ends in one and
 `flow.video` names the one that stands, so the card draws the items after the previous
 recording of that flow and run.
 
@@ -93,7 +93,7 @@ naming each file by its evidence id and a slug of its caption:
 
 ```text
 pr-assets/pr-514/E-12-empty-definition-export.png
-pr-assets/BAKE-1971/E-105-confirm-withdraw.png
+pr-assets/BAKE-41/E-105-confirm-withdraw.png
 https://raw.githubusercontent.com/<owner>/<repo>/pr-assets/pr-514/E-12-empty-definition-export.png
 ```
 
@@ -210,7 +210,7 @@ of the Understanding tab. A review with no evidence run draws no band, not an em
 | **Overview · *What you'd be asked*** (S20) | "Does it work when you run it?", answered from the verdict, linking to *Understanding › Ticket* | `verdict` |
 | **Understanding · *Ticket against what was built*** (S21) | A *Proof* column: each criterion's E-ids, or *not run*. *Observed* comes from the run when the review recorded none. A recorded criterion always wins. It is matched to the run's by the `AC-n` it names (review-craft asks for that from Locus `7f28f87`), else by position, only when the two lists are the same length | `document.acceptance`, `matrix` |
 | **Understanding · new band *Spec against ticket*** (S21) | One row per drift: *Dropped*, *Beyond the ticket*, *Mistranslated*, *Decided otherwise*, with the ids it joins (`spec §4.2 → —`), one plain line and its proof (`trace_notes[].evidence`, from Locus `7f28f87`; drawn when present). *Consistent* notes are not drawn | `trace_notes` |
-| **Understanding · waits on** | A row or criterion that names `blocked_by` says *Waits on BAKE-1970* beside its status, which stays what it is. A criterion waits on the `blocked_by` of every open row that shares one of its requirements (ticket or spec ids); a met one waits on nothing | `matrix[].blocked_by` |
+| **Understanding · waits on** | A row or criterion that names `blocked_by` says *Waits on BAKE-40* beside its status, which stays what it is. A criterion waits on the `blocked_by` of every open row that shares one of its requirements (ticket or spec ids); a met one waits on nothing | `matrix[].blocked_by` |
 | **Understanding · *Not verified*** (S21) | `plan.not_run` lines and not-run rows appended under the review's own, ending *From the evidence run* | `plan.not_run`, `matrix` |
 | **Understanding · new band *Workflows, as driven*** (S21) | One card per flow: its name, status and criterion, then its steps as a strip of screen thumbnails with E-id and caption. A flow whose rows include one not met is washed red, and the last screen a not-met row cites is outlined. A thumbnail opens the page at its E-id | `flows[]`, `flows[].steps[].evidence`, `evidence[]` (kind `screenshot`) |
 | **Findings · list** (S22) | A picture mark on a row whose finding cites a screenshot | `finding.evidence_ids` |

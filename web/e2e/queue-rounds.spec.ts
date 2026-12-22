@@ -456,7 +456,7 @@ test('the heading and the repository chip count the rows drawn', async ({ page }
  * > harvest" fills three lines to say *nothing new*. Titles switch between serif (Needs
  * > you) and sans (everything else) on the same list.
  * >
- * > **07 · One pull request, many rows.** #9541 appears five times on Reviews, once per
+ * > **07 · One pull request, many rows.** #2316 appears five times on Reviews, once per
  * > round, with near-identical titles and status. The Queue already folds rounds together;
  * > Reviews doesn't.
  *

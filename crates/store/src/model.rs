@@ -991,7 +991,7 @@ pub struct Brief {
     /// On 10 October 2026 this was mixed into `problem`, which is why the problem half
     /// could not be handed to anything on its own.
     pub how_it_works_today: Option<String>,
-    /// The sub-caption above the before flow — "The staff page handles OAuth sign-in".
+    /// The sub-caption above the before flow — "The shop counter takes wholesale orders".
     pub flow_before_caption: Option<String>,
     /// The sub-caption above the after flow.
     pub flow_after_caption: Option<String>,
@@ -2090,7 +2090,7 @@ pub struct ReviewAtStep {
     /// Which way its pull request ended, for a finished review: merged or closed.
     ///
     /// **Read off the pull request and not off this round's own column**, which is the
-    /// correctness of the whole field: three of the four rounds of Patrick's merged #9568
+    /// correctness of the whole field: three of the four rounds of Patrick's merged #2350
     /// have no `pr_state` of their own, so a row wording itself from `review.pr_state`
     /// would say "merged" about a pull request that closed, or say nothing. `None` for a
     /// review in play and for a dismissed one.
@@ -2905,7 +2905,7 @@ pub struct HeadUpdate {
 
 /// Everything that has happened to one round's head, with the counts a page reads.
 ///
-/// **This is the sentence "Updated for 3 commits since `4d9464f`" and the evidence under
+/// **This is the sentence "Updated for 3 commits since `8e1b6d3`" and the evidence under
 /// it.** DEV-962 asks the review page to say that and the code review to show what changed
 /// since the draft was written, so the rows come with the answer rather than the page
 /// deriving one and the API another.

@@ -80,7 +80,7 @@ impl Store {
     /// pull request twice — round 1 and round 2, both offering "changes since your last
     /// review" — over a round 1 he had never posted. So an unposted newest round *moves*,
     /// whoever calls it, and the move is recorded: [`Store::head_updates`] is what lets the
-    /// page say "Updated for 3 commits since `4d9464f`" and the code review show what
+    /// page say "Updated for 3 commits since `8e1b6d3`" and the code review show what
     /// changed since the draft was written.
     ///
     /// **Whoever calls it, including over a session at work — and that is the reversal
@@ -615,7 +615,7 @@ impl Store {
     /// reads them to say what changed since the draft was written.
     ///
     /// **The commit count is derived from `round_commits` and is null rather than zero when
-    /// it cannot be.** "Updated for 3 commits since `4d9464f`" is a sentence about the pull
+    /// it cannot be.** "Updated for 3 commits since `8e1b6d3`" is a sentence about the pull
     /// request's commits, and the only record of those is what a session wrote when it last
     /// read the pull request. So the count is the commits recorded *after* the one the round
     /// was opened on — and when that commit is not among them, because nothing recorded them

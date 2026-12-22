@@ -23,7 +23,7 @@ import type { Absence } from '~/utils/steps'
  *
  * **Eight options are eight rows, and a verdict is a dot.** The matrix drew each verdict as
  * a word — "Fixed", "Not assessed" — which made every problem column as wide as its widest
- * word: on review #9639 that is eight rows of four words each, and the matrix took the
+ * word: on review #2407 that is eight rows of four words each, and the matrix took the
  * width of the page. As dots a row is one line a reader scans across, and the legend under
  * it says what the four shapes are. `VerdictCell`'s `compact` keeps each word in the
  * markup, visually hidden, so nothing depends on telling four shapes apart.

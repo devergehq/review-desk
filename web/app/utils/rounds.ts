@@ -64,7 +64,7 @@ export function commitLabel(sha: string): string {
 }
 
 /**
- * "Updated for 3 commits since 4d9464f", or null when the head has never moved.
+ * "Updated for 3 commits since 8e1b6d3", or null when the head has never moved.
  *
  * **The count is dropped rather than guessed when the record has none.** `commits` is null
  * for a round whose commits nobody recorded, and "updated for 0 commits" would read as
@@ -221,7 +221,7 @@ export function roundLinks(detail: ReviewDetail, step: ReviewLayerName): RoundLi
  * **And it is said only where the record positively says the pull request is still in
  * play**, which is the same correction `StepTrail` makes to a step's tense: a round of a
  * merged pull request that was never posted will not be now. DEV-957's record is exactly
- * that shape — `globex/portal#9568` merged with three unposted rounds behind it.
+ * that shape — `globex/portal#2350` merged with three unposted rounds behind it.
  */
 function standingOf(round: RoundSummary, rounds: RoundSummary[], live: boolean): string {
   /*
@@ -321,7 +321,7 @@ export interface WrittenEarlier {
    * caught it claiming.** `brief_written` says a `briefs` row exists for that round and
    * nothing more. It had been promoted into "Round 2 wrote this pull request's
    * alternatives", which the fixtures themselves falsify: review 65 is round 2 of
-   * `globex/portal#9568` and its brief holds `options: []` and no parts, so round 3's
+   * `globex/portal#2350` and its brief holds `options: []` and no parts, so round 3's
    * Alternatives page claimed round 2 wrote some and linked to a page reading "None was
    * recorded". A positive claim pointing at a page that contradicts it is the ambiguity
    * inverted, not removed.

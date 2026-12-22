@@ -56,27 +56,27 @@ describe('what a page says about a head that moved', () => {
   })
 
   it('counts the commits when the record knows them', () => {
-    expect(updatedLine(updates({ moved: 1, since_sha: '4d9464f', commits: 3 })))
-      .toBe('Updated for 3 commits since 4d9464f')
+    expect(updatedLine(updates({ moved: 1, since_sha: '8e1b6d3', commits: 3 })))
+      .toBe('Updated for 3 commits since 8e1b6d3')
   })
 
   it('says one commit in the singular', () => {
-    expect(updatedLine(updates({ moved: 1, since_sha: '4d9464f', commits: 1 })))
-      .toBe('Updated for 1 commit since 4d9464f')
+    expect(updatedLine(updates({ moved: 1, since_sha: '8e1b6d3', commits: 1 })))
+      .toBe('Updated for 1 commit since 8e1b6d3')
   })
 
   it('drops the count rather than printing a nought', () => {
     // A null count is a round whose commits nobody recorded. "Updated for 0 commits" would
     // read as "nothing changed", which is the one thing a moved head is not.
-    expect(updatedLine(updates({ moved: 2, since_sha: '4d9464f', commits: null })))
-      .toBe('Updated since 4d9464f')
-    expect(updatedLine(updates({ moved: 2, since_sha: '4d9464f', commits: 0 })))
-      .toBe('Updated since 4d9464f')
+    expect(updatedLine(updates({ moved: 2, since_sha: '8e1b6d3', commits: null })))
+      .toBe('Updated since 8e1b6d3')
+    expect(updatedLine(updates({ moved: 2, since_sha: '8e1b6d3', commits: 0 })))
+      .toBe('Updated since 8e1b6d3')
   })
 
   it('abbreviates a full commit to the seven characters a reader quotes', () => {
-    expect(commitLabel('4d9464f1b7c4e0aa41c9e2c7730bd9d02e713f9c')).toBe('4d9464f')
-    expect(commitLabel('4d9464f')).toBe('4d9464f')
+    expect(commitLabel('8e1b6d31b7c4e0aa41c9e2c7730bd9d02e713f9c')).toBe('8e1b6d3')
+    expect(commitLabel('8e1b6d3')).toBe('8e1b6d3')
   })
 
   it('says a base-branch merge changed nothing', () => {
@@ -95,10 +95,10 @@ describe('what a page says about a head that moved', () => {
 describe('what changed since the draft was written', () => {
   const held = updates({
     moved: 2,
-    since_sha: '4d9464f',
+    since_sha: '8e1b6d3',
     commits: 3,
     updates: [
-      move('4d9464f', 'a41c9e2', '2026-10-10T09:00:00Z'),
+      move('8e1b6d3', 'a41c9e2', '2026-10-10T09:00:00Z'),
       { kind: 'base_only', from_sha: 'a41c9e2', to_sha: '7e2a9d3', at: '2026-10-10T10:00:00Z' },
       move('a41c9e2', '1b7c4e0', '2026-10-11T08:00:00Z'),
     ],
@@ -129,9 +129,9 @@ describe('what changed since the draft was written', () => {
      */
     const withdrawn = updates({
       moved: 1,
-      since_sha: '4d9464f',
+      since_sha: '8e1b6d3',
       commits: 2,
-      updates: [move('4d9464f', 'a41c9e2', '2026-10-11T08:00:00Z')],
+      updates: [move('8e1b6d3', 'a41c9e2', '2026-10-11T08:00:00Z')],
     })
     expect(movesSince(withdrawn, '2026-10-11T08:00:00Z')).toHaveLength(1)
   })
@@ -143,10 +143,10 @@ describe('why a sign-off went', () => {
   it('says which commit was approved and where the pull request is now', () => {
     const draft = {
       signoff_withdrawn_at: '2026-10-11T08:00:00Z',
-      signoff_withdrawn_head: '4d9464f',
+      signoff_withdrawn_head: '8e1b6d3',
     } as Draft
     const line = withdrawnLine(draft, review)
-    expect(line).toContain('4d9464f')
+    expect(line).toContain('8e1b6d3')
     expect(line).toContain('a41c9e2')
     expect(line).toContain('withdrawn')
   })
@@ -529,7 +529,7 @@ describe('where a step was written, when it was not written here', () => {
    * **And it claims a brief, never a step.** `brief_written` says a `briefs` row exists for
    * that round and nothing more. Worded as "Round 2 wrote this pull request's alternatives"
    * it was falsified by the fixtures themselves — review 65 is round 2 of
-   * `globex/portal#9568` and its brief holds `options: []` — so round 3's Alternatives page
+   * `globex/portal#2350` and its brief holds `options: []` — so round 3's Alternatives page
    * claimed options that the page it linked to reads "None was recorded" for. Found by a
    * review of this branch.
    */
@@ -567,7 +567,7 @@ describe('where a step was written, when it was not written here', () => {
 describe('the rounds the fixtures already hold', () => {
   /*
    * **Read through the sample backend's own derivation**, not through a literal: the
-   * fixtures hold every round of `globex/portal#9568` as a review of its own, and
+   * fixtures hold every round of `globex/portal#2350` as a review of its own, and
    * `roundsOf` is what turns that into the array the wire carries. A test that built the
    * array here would be testing a copy.
    */
@@ -584,23 +584,23 @@ describe('the rounds the fixtures already hold', () => {
 
   /**
    * The case that justifies the contract field, and it is in the fixtures already: round 1
-   * of `#9568` wrote no brief and round 2 did, so round 3 points at round 2.
+   * of `#2350` wrote no brief and round 2 did, so round 3 points at round 2.
    */
   it('points round 3 of the four-round pull request at round 2', () => {
-    const four = rounds(9568)
+    const four = rounds(2350)
     expect(four.map(one => one.brief_written)).toEqual([false, true, false, false])
     const third = detail(66, { rounds: four })
     expect(briefWrittenEarlier(third, 'understand')?.round).toBe(2)
   })
 
   it('points round 2 of the two-round pull request at round 1', () => {
-    const two = rounds(9541)
+    const two = rounds(2316)
     expect(two.map(one => one.brief_written)).toEqual([true, false])
     expect(briefWrittenEarlier(detail(61, { rounds: two }), 'understand')?.round).toBe(1)
   })
 
   it('points nowhere where no round of the pull request wrote one', () => {
-    const two = rounds(9585)
+    const two = rounds(2372)
     expect(two.map(one => one.brief_written)).toEqual([false, false])
     expect(briefWrittenEarlier(detail(63, { rounds: two }), 'understand')).toBeNull()
   })

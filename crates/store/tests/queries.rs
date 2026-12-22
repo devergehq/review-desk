@@ -868,7 +868,7 @@ fn every_lookup_finds_a_repository_however_it_is_spelled() {
     // rule the inserts keep was kept by some of the reads.
     let (_dir, store) = temp_store();
     let opened = store
-        .open_review("Globex/Portal", 9585, "ABC1234")
+        .open_review("Globex/Portal", 2372, "ABC1234")
         .expect("open");
     assert_eq!(opened.review.repo, "globex/portal");
 
@@ -879,22 +879,22 @@ fn every_lookup_finds_a_repository_however_it_is_spelled() {
         "globex/portal",
     ] {
         assert_eq!(
-            store.list_reviews(spelling, 9585).unwrap().len(),
+            store.list_reviews(spelling, 2372).unwrap().len(),
             1,
             "list_reviews missed {spelling:?}"
         );
         assert!(
-            store.find_review(spelling, 9585, 1).unwrap().is_some(),
+            store.find_review(spelling, 2372, 1).unwrap().is_some(),
             "find_review missed {spelling:?}"
         );
         assert_eq!(
-            store.latest_round(spelling, 9585).unwrap(),
+            store.latest_round(spelling, 2372).unwrap(),
             Some(1),
             "latest_round missed {spelling:?}"
         );
         assert!(
             store
-                .find_review_by_head(spelling, 9585, "ABC1234")
+                .find_review_by_head(spelling, 2372, "ABC1234")
                 .unwrap()
                 .is_some(),
             "find_review_by_head missed {spelling:?}"

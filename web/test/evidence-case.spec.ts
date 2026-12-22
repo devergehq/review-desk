@@ -50,17 +50,17 @@ describe('Ticket against what was built: proof', () => {
     const run = fresh()
     run.acceptance[0]!.status = 'not_met'
     run.matrix[0]!.status = 'not_met'
-    run.matrix[0]!.blocked_by = 'BAKE-1970'
+    run.matrix[0]!.blocked_by = 'BAKE-40'
     run.acceptance[1]!.status = 'not_met'
     run.acceptance[1]!.requirements = ['CHK-7']
-    expect(proofOf(doc(run), run.acceptance[0]!).waitsOn).toEqual(['BAKE-1970'])
-    expect(proofOf(doc(run), run.acceptance[1]!).waitsOn).toEqual(['BAKE-1970'])
+    expect(proofOf(doc(run), run.acceptance[0]!).waitsOn).toEqual(['BAKE-40'])
+    expect(proofOf(doc(run), run.acceptance[1]!).waitsOn).toEqual(['BAKE-40'])
   })
 
   it('says nothing waits for a met criterion', () => {
     const run = fresh()
     run.matrix[0]!.status = 'not_met'
-    run.matrix[0]!.blocked_by = 'BAKE-1970'
+    run.matrix[0]!.blocked_by = 'BAKE-40'
     expect(proofOf(doc(run), run.acceptance[0]!).waitsOn).toEqual([])
   })
 

@@ -878,8 +878,8 @@ UPDATE drafts SET body = '' WHERE TRIM(body, char(10)) = '';
 ALTER TABLE briefs ADD COLUMN headline           TEXT;
 ALTER TABLE briefs ADD COLUMN how_it_works_today TEXT;
 
--- The two sub-captions above the flows -- "The staff page handles OAuth sign-in", "OAuth
--- sign-in has a page of its own". They are the one part of rows 2 and 3 that is not a box.
+-- The two sub-captions above the flows -- "The shop counter takes wholesale orders",
+-- "wholesale orders have a counter of their own". They are the one part of rows 2 and 3 that is not a box.
 ALTER TABLE briefs ADD COLUMN flow_before_caption TEXT;
 ALTER TABLE briefs ADD COLUMN flow_after_caption  TEXT;
 

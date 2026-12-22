@@ -483,13 +483,13 @@ fn the_outstanding_requests_are_newest_first_across_every_repository() {
         .record_review_request(REPO, 412, START, false)
         .expect("the oldest");
     store
-        .record_review_request("globex/portal", 9568, START + 60, false)
+        .record_review_request("globex/portal", 2350, START + 60, false)
         .expect("the newest");
 
     // Newest first, which is the order every array of `GET /inbox` serves; the page sorts
     // them oldest first, as it does every group.
     assert_eq!(
         outstanding(&store),
-        ["globex/portal#9568", "acme/portal#412"]
+        ["globex/portal#2350", "acme/portal#412"]
     );
 }

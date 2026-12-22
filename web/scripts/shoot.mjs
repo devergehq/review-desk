@@ -45,17 +45,17 @@
  *
  * | Id | Pull request | What it stresses |
  * |---|---|---|
- * | 36 | #9639, round 1 of 1 | 16 findings, 12 draft sections and 6 threads on the code, under the index the house style writes. The design pass's own example, so its screens read beside that artifact — and one of the two ids in `baseline-shots-2026-10-15/`, so a shot here can be checked against the live desk's own baseline. |
- * | 1 | #9584, round 1 of 4 | 17 findings over a 19,750-character draft, the longest body with a real finding count — the shape the Draft page's height is about. **And it carries no index**, having been written before the house style grew one, so it is the control: a change that touches the index must leave this page alone. |
- * | 35 | #9541, round 5 of 5 | The only draft in the fixture that draws the whole sign-off rail. 19 findings, 5 held back, a pull request still open and a draft already signed off, so the rail carries the event, the sign-off, the take-back and the posting watch at once — and five rounds behind it for the switcher and the timeline. |
+ * | 36 | #2407, round 1 of 1 | 16 findings, 12 draft sections and 6 threads on the code, under the index the house style writes. The design pass's own example, so its screens read beside that artifact — and one of the two ids in `baseline-shots-2026-10-15/`, so a shot here can be checked against the live desk's own baseline. |
+ * | 1 | #2371, round 1 of 4 | 17 findings over a 19,750-character draft, the longest body with a real finding count — the shape the Draft page's height is about. **And it carries no index**, having been written before the house style grew one, so it is the control: a change that touches the index must leave this page alone. |
+ * | 35 | #2316, round 5 of 5 | The only draft in the fixture that draws the whole sign-off rail. 19 findings, 5 held back, a pull request still open and a draft already signed off, so the rail carries the event, the sign-off, the take-back and the posting watch at once — and five rounds behind it for the switcher and the timeline. |
  *
  * **Every other draft in the fixture is `posted`, `drafting`, or on a pull request that has
  * finished.** Three are `ready` and all three are refused — two merged, one dismissed — so
  * they draw "Nothing to sign off" rather than the panel. That is why 35 is in the set and
  * why a change to the sign-off rail cannot be judged on 36 or 1: neither draws one.
  *
- * Review 29 (#9541 round 3) was in the first cut for its 24 findings and is folded into 35,
- * the same pull request four rounds later. Review 26 (#9622) is the baseline's other id and
+ * Review 29 (#2316 round 3) was in the first cut for its 24 findings and is folded into 35,
+ * the same pull request four rounds later. Review 26 (#2394) is the baseline's other id and
  * stresses nothing these three do not. Pass `--ids` to shoot either, or anything else,
  * without editing this.
  *

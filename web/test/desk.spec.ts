@@ -83,9 +83,9 @@ describe('the inbox', () => {
      * `screens.nuxt.spec.ts`.
      *
      * It was eight until DEV-878 gave the real-length review a draft, and nine until
-     * DEV-957 added the fixtures in the shape of Patrick's own queue: `globex/portal#9541`
-     * round 2's draft, `#9585` round 2's draft, and `#9585` round 1's author reply. Three
-     * more items, on a third repository. The four rounds of merged `#9568` add none — a
+     * DEV-957 added the fixtures in the shape of Patrick's own queue: `globex/portal#2316`
+     * round 2's draft, `#2372` round 2's draft, and `#2372` round 1's author reply. Three
+     * more items, on a third repository. The four rounds of merged `#2350` add none — a
      * finished review is in no group, which is that issue.
      */
     expect(inbox.totals).toEqual({ items: 12, repos: 3 })
@@ -94,7 +94,7 @@ describe('the inbox', () => {
   it('leaves every round of a merged pull request out of every group', async () => {
     /*
      * **The record this is built from is Patrick's own**, from DEV-957: four rounds of
-     * `globex/portal#9568`, one posted and three not, on a pull request that merged on 11
+     * `globex/portal#2350`, one posted and three not, on a pull request that merged on 11
      * October. Every one of those three drafts was in "drafts to approve" and none of them
      * could ever be posted.
      *
@@ -122,23 +122,23 @@ describe('the inbox', () => {
 
   it('leaves an unposted round a newer round supersedes out of the queue', async () => {
     /*
-     * `globex/portal#9541` drew two rows on Patrick's screen, round 1 and round 2, both "Draft
+     * `globex/portal#2316` drew two rows on Patrick's screen, round 1 and round 2, both "Draft
      * ready". Round 1 can never be the review that posts — the author pushed past the
      * commit it was written against — so it is in no group, and round 2 is.
      */
     const inbox = await settled(desk().inbox())
     const drafts = inbox.drafts_to_approve.map(item => item.review_id)
 
-    expect(drafts, 'round 1 of #9541 is superseded').not.toContain(60)
+    expect(drafts, 'round 1 of #2316 is superseded').not.toContain(60)
     expect(drafts, 'and round 2 is the one waiting').toContain(61)
   })
 
   it('has all five groups filled', async () => {
     const inbox = await settled(desk().inbox())
     expect(inbox.briefs_to_confirm).toHaveLength(1)
-    /* Four, plus round 2 of each of `globex/portal#9541` and `#9585` — see DEV-957's shape. */
+    /* Four, plus round 2 of each of `globex/portal#2316` and `#2372` — see DEV-957's shape. */
     expect(inbox.drafts_to_approve).toHaveLength(6)
-    /* The one on review 12, plus `#9585` round 1's, which its author answered. */
+    /* The one on review 12, plus `#2372` round 1's, which its author answered. */
     expect(inbox.author_replies).toHaveLength(2)
     expect(inbox.own_prs_without_reviewer).toHaveLength(2)
     expect(inbox.proposed_rules).toHaveLength(1)
@@ -244,7 +244,7 @@ describe('the inbox', () => {
   /* ---- a code change a later posted round has already reviewed (DEV-983) ---- */
 
   /*
-   * **`globex/portal#9585`, with round 2 posted.** Patrick's queue on 14 October 2026 drew
+   * **`globex/portal#2372`, with round 2 posted.** Patrick's queue on 14 October 2026 drew
    * a two-round pull request as "round 1 · The code under F1 changed · See what changed"
    * and opened round 1, though round 2 had been posted the day before — and the change it
    * reported was round 2's own head.
@@ -263,7 +263,7 @@ describe('the inbox', () => {
 
   /** The detail the harvester writes for a code change, at this commit and comparison. */
   const changeDetail = (commit: string, from: string, to: string) => JSON.stringify({
-    file: 'app/Providers/FortifyServiceProvider.php',
+    file: 'app/Providers/CounterServiceProvider.php',
     line: 72,
     lines_changed: false,
     file_status: 'modified',
@@ -298,10 +298,10 @@ describe('the inbox', () => {
     actor: 'author' as const,
     occurred_at: at,
     detail: JSON.stringify({
-      comment_id: 'RC_globex9585_later',
-      in_reply_to: 'RC_globex9585_1',
+      comment_id: 'RC_globex2372_later',
+      in_reply_to: 'RC_globex2372_1',
       login: 'author',
-      body: 'Moved it to the staff guard in the next push.',
+      body: 'Moved it to the wholesale counter in the next push.',
       time_basis: 'github',
     }),
   })
@@ -342,7 +342,7 @@ describe('the inbox', () => {
             ...detail,
             /* Posted, which is what makes it a round that reviewed its own head. */
             review: posts
-              ? { ...detail.review, github_review_id: 'PRR_globex9585r2' }
+              ? { ...detail.review, github_review_id: 'PRR_globex2372r2' }
               : detail.review,
             outcomes: options.onRoundTwo ?? [],
           }
@@ -412,7 +412,7 @@ describe('the inbox', () => {
   it('leaves out a code change the harvester could not know about', async () => {
     const unknown = {
       ...codeChanged(ROUND_TWO, 9300, JSON.stringify({
-        file: 'app/Providers/FortifyServiceProvider.php',
+        file: 'app/Providers/CounterServiceProvider.php',
         line: 72,
         reason: 'history_rewritten',
         basis: `compare ${ROUND_TWO_HEAD}...${LATER_HEAD}`,
@@ -547,7 +547,7 @@ describe('the reviews list', () => {
     expect(answer.repo).toBeNull()
     /*
      * Every review in play, including the two that were posted — and **not** the four
-     * rounds of merged `globex/portal#9568`, which are under Finished. This is the default
+     * rounds of merged `globex/portal#2350`, which are under Finished. This is the default
      * view, and DEV-957 is what the four absences are.
      *
      * **Review 70 leads it, and it is the one nothing has touched.** DEV-994 added it to

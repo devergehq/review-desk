@@ -793,7 +793,7 @@ fn round_ref(round: &RoundRef) -> Value {
 /// The contract's `HeadUpdates`: what has happened to this round's head commit.
 ///
 /// **The sentence and the evidence under it.** `since_sha` with `commits` is "Updated for 3
-/// commits since `4d9464f`"; `base_only` is "2 commits brought the base branch in and
+/// commits since `8e1b6d3`"; `base_only` is "2 commits brought the base branch in and
 /// changed nothing"; and `updates` is each one with its time, which is what lets the code
 /// review show what changed since the draft was written. `commits` is null rather than zero
 /// when the round's commits were never recorded — see the store, which will not count what

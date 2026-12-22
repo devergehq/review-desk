@@ -161,7 +161,7 @@ impl Store {
     /// What it does is what `open_review` would have done had DEV-962's rule existed when
     /// the commit arrived: the folded round's head is recorded against the newest round as a
     /// [`HeadUpdateKind::Folded`] update, and the empty row goes. So the history survives
-    /// the row — "the request was at `4d9464f` before it was at `a41c9e2`" stays answerable
+    /// the row — "the request was at `8e1b6d3` before it was at `a41c9e2`" stays answerable
     /// — which is the difference between folding and deleting.
     ///
     /// **It refuses anything that would lose something.** A round that is the newest, that

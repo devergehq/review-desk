@@ -20,7 +20,7 @@ import type { Brief, ReviewLayerName } from '~/types/desk'
  * Understand, Alternatives and Solution were a page each, and Patrick — who reads about
  * seventy-two reviews a month — said of all three on 16 October 2026 that the content is
  * good and that they are "quite broad, quite large, you've got to dig into them". Measured
- * on review #9639: 3,653 + 3,132 + 2,768 pixels, and three navigations to read one case.
+ * on review #2407: 3,653 + 3,132 + 2,768 pixels, and three navigations to read one case.
  *
  * Three options were put to him on an artifact. He picked this one: **the three steps become
  * one page with a band each, and every band is the shape of its own answer rather than a

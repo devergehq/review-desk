@@ -49,8 +49,8 @@ Review Desk validates every `evidence put` against it and serves the document un
 | | |
 |---|---|
 | `$id` | `https://github.com/devergehq/locus/skills/evidence-run/schema/evidence-run.v1.schema.json` |
-| Taken from | `devergehq/locus` at `7f28f87` (PR #130), 18 December 2026 |
-| sha256 | `6f7720796d4be45438a5ff68f66e3a20c5a6408a8f9c10277ac4fb1e22f0acc8` |
+| Taken from | `devergehq/locus` at `3225f41` (PR #135), 22 December 2026 |
+| sha256 | `0b4103d817c852ba9d3c5cfc07f1abe15283a906a2f797cfb21e26116e23e797` |
 
 A test in `crates/store/tests/evidence_runs.rs` fails when the file and the hash disagree. To
 take a newer one, copy it from Locus and change both rows. A v2 is a new file beside this one.
@@ -212,7 +212,7 @@ Everything else on the five screens is below.
 | "acme/portal · #412" as a link in the header | `review.repo` and `review.pr`, built into `https://github.com/{repo}/pull/{pr}` — never taken from a stored string |
 | "round 1" | `review.round` |
 | "head 3f9c2ab" | `review.head_sha` |
-| "Updated for 3 commits since 4d9464f" | `head_updates.commits` and `.since_sha` — the sentence drops the count when `commits` is null, which is a round whose commits nobody recorded |
+| "Updated for 3 commits since 8e1b6d3" | `head_updates.commits` and `.since_sha` — the sentence drops the count when `commits` is null, which is a round whose commits nobody recorded |
 | "2 commits brought the base branch in" | `head_updates.base_only` |
 | "Paused — the pull request is a draft" | `review.out_of_play`, with `.out_of_play_at` for since when |
 | "214 changed lines" | `review.changed_lines` |
@@ -671,7 +671,7 @@ branch in.
 
 | Event on the pull request | Before a post | After a post |
 |---|---|---|
-| New commits that change the pull request's own diff | **the same round**: the head moves, `head_updates` records it, and the page says "Updated for 3 commits since `4d9464f`" | **a new round**, as before |
+| New commits that change the pull request's own diff | **the same round**: the head moves, `head_updates` records it, and the page says "Updated for 3 commits since `8e1b6d3`" | **a new round**, as before |
 | Commits that only bring the base branch in | **nothing**: no round, no moved head, no session woken, and a `base_only` row saying they arrived | nothing, and the same row |
 | Converted to draft, or the review request withdrawn | **out of play** with the reason, and back when the pull request is | the same |
 | Merged or closed | **finished**, which is DEV-957's | the same |
@@ -797,7 +797,7 @@ is changes nothing.
 | "F4 · Backoff schedule repeated in two files" | `held_back[].finding_key`, `.claim` |
 | the "Post as" options | the `ReviewEvent` enum — `comment`, `request_changes`, `approve` |
 | whether the approve controls are live | `draft.status` |
-| "You approved 4d9464f, and the pull request has moved on" | `draft.signoff_withdrawn_head` and `.signoff_withdrawn_at`, beside `review.head_sha` |
+| "You approved 8e1b6d3, and the pull request has moved on" | `draft.signoff_withdrawn_head` and `.signoff_withdrawn_at`, beside `review.head_sha` |
 | that a ticket has already been asked for | `nit_ticket.status`, `.ticket_id` |
 
 The example body carries a mermaid fence and a `<details>` fold, which is what DEV-855's

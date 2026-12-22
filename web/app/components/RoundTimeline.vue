@@ -6,7 +6,7 @@
  * ```
  *  ROUNDS
  *  [ Round 1 · posted 9 Oct · 6 findings ]  [ Round 2 · dismissed ]  [ Round 3 · this one ]
- *  Updated for 3 commits since 4d9464f · 1 push brought the base branch in and changed nothing
+ *  Updated for 3 commits since 8e1b6d3 · 1 push brought the base branch in and changed nothing
  * ```
  *
  * **Two things the record could say and no screen did.** DEV-954: a dismissed round was drawn

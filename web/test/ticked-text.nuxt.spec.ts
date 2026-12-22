@@ -33,12 +33,12 @@ describe('a session’s sentence, with its code names drawn as code', () => {
    */
   it('draws two code elements, one literal backtick, and the angle brackets as text', async () => {
     const page = await drawn(
-      'The `url.intended` slot and `redirect()` disagree ` about <script>alert(1)</script>',
+      'The `tray.pending` slot and `redirect()` disagree ` about <script>alert(1)</script>',
     )
 
     const code = page.findAll('code')
     expect(code).toHaveLength(2)
-    expect(code.map(one => one.text())).toEqual(['url.intended', 'redirect()'])
+    expect(code.map(one => one.text())).toEqual(['tray.pending', 'redirect()'])
 
     /* The odd backtick is a character the session typed, so it is drawn. */
     expect(page.text()).toContain('disagree ` about')

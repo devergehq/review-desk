@@ -49,8 +49,8 @@ import type { ReviewState } from '~/utils/stateWord'
  * from the developer is one row showing its next action."
  *
  * **DEV-957 moved the key from the review to the pull request**, which is the same rule
- * applied one level up. A review is one *round*, and Patrick's queue drew #9541 twice —
- * round 1 and round 2, both "Draft ready" — and #9585 twice, its posted round 1's reply
+ * applied one level up. A review is one *round*, and Patrick's queue drew #2316 twice —
+ * round 1 and round 2, both "Draft ready" — and #2372 twice, its posted round 1's reply
  * and its round 2 draft. One pull request is one thing to deal with. The row is about the
  * **newest round**: an unposted older round can never be the review that posts, and the
  * store no longer serves one. The heading counts these rows, so it counts pull requests.
@@ -164,7 +164,7 @@ interface Waiting {
    * `null` when they are the same round, which is the ordinary case, and the row then says
    * nothing about it. A reply is always on the round that was *posted*, and once a row is
    * one per pull request that can be an earlier round than the one the row is numbered —
-   * which is Patrick's #9585: round 1 posted and replied to, round 2 still a draft.
+   * which is Patrick's #2372: round 1 posted and replied to, round 2 still a draft.
    */
   replyRound: number | null
   /**
@@ -233,7 +233,7 @@ function needingYou(data: Inbox): Waiting[] {
    * The row for this pull request, taking the newest round's identity.
    *
    * **Keyed on the pull request, and that is DEV-957's first correction.** It was keyed on
-   * the review, which is one *round*, so #9585 drew two rows — its posted round 1, where
+   * the review, which is one *round*, so #2372 drew two rows — its posted round 1, where
    * the author had replied, and its round 2 draft — and the heading counted both. One pull
    * request is one thing to deal with, and the row is about the newest round of it: an
    * unposted older round can never be the review that posts, and the store no longer
@@ -277,7 +277,7 @@ function needingYou(data: Inbox): Waiting[] {
    * list showed the link for that same review.
    *
    * **But only from an item about the round this row *is*.** Once a row is one pull
-   * request, two of its rounds can both be in the answer — `#9585`'s posted round 1 and its
+   * request, two of its rounds can both be in the answer — `#2372`'s posted round 1 and its
    * round 2 draft — and the loops run in a fixed order, so the last one to touch the row
    * was deciding its ticket whatever round it was about. The two rounds of a pull request
    * usually carry the same ticket and the fault was invisible for that reason alone; where
@@ -292,7 +292,7 @@ function needingYou(data: Inbox): Waiting[] {
     /*
      * **Only from an item about the round this row *is*.** The row is one pull request and
      * two of its rounds can both be in the answer, so without this the last loop to touch
-     * the row decided its ticket whatever round it was about: `#9585`'s row is round 2's
+     * the row decided its ticket whatever round it was about: `#2372`'s row is round 2's
      * and took round 1's ticket. The two rounds of a pull request usually carry the same
      * one, which is why it was invisible.
      *
@@ -500,7 +500,7 @@ function needingYou(data: Inbox): Waiting[] {
    * then: a reply on round 1 reaches a row that round 2's draft later takes over.
    *
    * `posted_awaiting_author` cannot answer this — it serves a pull request's newest round
-   * only, and the replied-to round is by definition one that posted, which on `#9585` is
+   * only, and the replied-to round is by definition one that posted, which on `#2372` is
    * round 1 while round 2 is the newest. So the reply item carries its own round, which is
    * what DEV-957 added it for.
    */
@@ -615,7 +615,7 @@ function nextAction(row: Waiting) {
      * The words are `outcomeLine`, and this is the defect DEV-958 is named after: the
      * expression here was `first.detail ?? replyLabel(first)`, and a harvested detail is
      * JSON — so the row printed
-     * `{"basis":"compare 633e04a…","commit":…,"lines_changed":true}` and ran off the page.
+     * `{"basis":"compare 5d2b81c…","commit":…,"lines_changed":true}` and ran off the page.
      * Preferring the stored detail was not a careless reach for a raw field; it was the
      * only way to say anything about *this* outcome, because the function beside it worded
      * the kind and dropped the detail. `outcomeLine` does both, so there is nothing left to
@@ -658,7 +658,7 @@ function alsoWaiting(row: Waiting): string[] {
   /*
    * **And which round the reply was on, when it was not this one.** A row is one pull
    * request and is numbered for its newest round, so the reply it carries can be the
-   * author's answer to a round that was posted earlier — #9585, round 1 posted and replied
+   * author's answer to a round that was posted earlier — #2372, round 1 posted and replied
    * to while round 2 is still a draft. "The author has replied too" over a row numbered
    * round 2 would leave a reader to work out which review the reply was on.
    */
@@ -1006,7 +1006,7 @@ const alsoWithAgent = computed(() => {
  * **"With the agent" needed this and had it only by accident.** `reviews_in_progress` asks
  * whether a layer is `running` and says nothing about which round — the group's own comment
  * says so — so a session working on round 2 while round 1's harvest step is still running
- * drew #9541 twice, and the note beside the heading counted rounds. That is the defect
+ * drew #2316 twice, and the note beside the heading counted rounds. That is the defect
  * DEV-957 names, in the one group the merge above does not reach: a needs-you row is built
  * by `needingYou`, and these items are drawn as they come.
  *
