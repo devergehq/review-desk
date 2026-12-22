@@ -1,0 +1,4 @@
+#!/bin/sh
+# A `gh` that takes its input and never answers, for the deadline test in src/gh.rs.
+/bin/cat > /dev/null
+exec /bin/sleep 30
