@@ -390,17 +390,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_post_that_hangs_is_killed_at_the_deadline_and_is_not_a_refusal() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::TempDir::new().unwrap();
-        let script = dir.path().join("gh");
-        std::fs::write(
-            &script,
-            "#!/bin/sh\n/bin/cat > /dev/null\nexec /bin/sleep 30\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // **Kept in the repository, never written here** (DEV-1666). Linux will not run a file
+        // that any process has open for writing, and a program another test starts at the
+        // same moment holds a copy of every file this process has open.
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/stand-ins/gh-that-hangs");
 
-        let gh = Gh::with_program(&script).with_post_deadline(Duration::from_millis(300));
+        let gh = Gh::with_program(script).with_post_deadline(Duration::from_millis(300));
         let started = Instant::now();
         let error = gh
             .post_review("devergehq/locus", 64, "{}")

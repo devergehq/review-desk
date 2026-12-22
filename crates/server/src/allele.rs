@@ -281,9 +281,16 @@ impl Connection {
                 ));
             }
             let left = self.left()?;
-            self.stream
-                .set_read_timeout(Some(left))
-                .map_err(|error| error.to_string())?;
+            // macOS refuses a timeout on a socket whose other side has closed, and the answer
+            // may already be here (DEV-1666). So a refusal is not the end: one read that
+            // cannot wait takes what arrived, and with nothing to take, the refusal is
+            // the error.
+            let refused = self.stream.set_read_timeout(Some(left)).err();
+            if refused.is_some() {
+                self.stream
+                    .set_nonblocking(true)
+                    .map_err(|error| error.to_string())?;
+            }
             match self.stream.read(&mut chunk) {
                 Ok(0) => return Err("Allele closed the connection without answering".to_string()),
                 Ok(read) => self.pending.extend_from_slice(&chunk[..read]),
@@ -293,7 +300,7 @@ impl Connection {
                         std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
                     ) =>
                 {
-                    return Err(self.late())
+                    return Err(refused.map_or_else(|| self.late(), |error| error.to_string()))
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(format!("could not read Allele's answer: {error}")),
@@ -889,6 +896,91 @@ mod tests {
             "took {:?}",
             started.elapsed()
         );
+    }
+
+    /// How many connections each of the tests below makes. What they are about is a race between
+    /// the other side closing and this side getting ready to read, so one is not enough.
+    const RACES: usize = 3_000;
+
+    /// A socket that reads one line from each of [`RACES`] connections, sends `reply` exactly
+    /// as given, and closes at once. **In two parts**, so that this side has one part and is
+    /// getting ready to read again just as the other side closes.
+    fn allele_that_closes_at_once(reply: &'static str) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::Builder::new()
+            .prefix("rd")
+            .tempdir_in("/tmp")
+            .expect("a temporary directory");
+        let path = dir.path().join("a.sock");
+        let listener = UnixListener::bind(&path).expect("binding a socket");
+        thread::spawn(move || {
+            for stream in listener.incoming().take(RACES).flatten() {
+                let mut asked = String::new();
+                let _ = BufReader::new(&stream).read_line(&mut asked);
+                let (first, rest) = reply.as_bytes().split_at(reply.len() / 2);
+                let _ = (&stream).write_all(first);
+                let _ = (&stream).write_all(rest);
+            }
+        });
+        (dir, path)
+    }
+
+    fn ask_each_time(path: &Path) -> Vec<Result<String, String>> {
+        (0..RACES)
+            .map(|_| {
+                Connection::open(path, TIMEOUT)
+                    .expect("connecting")
+                    .ask(&serde_json::json!({ "op": "hello" }))
+            })
+            .collect()
+    }
+
+    /// **An answer that arrived is read, even when Allele closed straight after it**
+    /// (DEV-1666). macOS refuses to set a timeout on a socket whose other side has closed,
+    /// and giving up there lost an answer that was already waiting.
+    #[test]
+    fn an_answer_is_read_from_an_allele_that_closes_at_once() {
+        let (_dir, path) = allele_that_closes_at_once("{\"result\":\"ok\"}\n");
+        let lost: Vec<_> = ask_each_time(&path)
+            .into_iter()
+            .filter(|answer| answer.as_deref() != Ok("{\"result\":\"ok\"}\n"))
+            .collect();
+        assert!(
+            lost.is_empty(),
+            "{} of {RACES} answers lost, the first to {:?}",
+            lost.len(),
+            lost[0]
+        );
+    }
+
+    /// The same for what the page reads: a session Allele said is waiting is not
+    /// drawn as one whose Allele could not be reached.
+    #[test]
+    fn a_status_is_read_from_an_allele_that_closes_at_once() {
+        let (_dir, path) = allele_that_closes_at_once(
+            "{\"result\":\"status\",\"session\":{\"session_id\":\"s1\",\"state\":\"awaiting_input\"}}\n",
+        );
+        let wrong: Vec<_> = (0..RACES)
+            .map(|_| ask(&path, "s1"))
+            .filter(|reading| reading.status != SessionStatus::AwaitingInput)
+            .collect();
+        assert!(
+            wrong.is_empty(),
+            "{} of {RACES} reads wrong, the first {:?}",
+            wrong.len(),
+            wrong[0]
+        );
+    }
+
+    /// The other half: half an answer, and then a close, is still an error that says so.
+    #[test]
+    fn an_allele_that_closes_before_finishing_its_answer_is_reported() {
+        let (_dir, path) = allele_that_closes_at_once("{\"result\":");
+        for answer in ask_each_time(&path) {
+            assert_eq!(
+                answer,
+                Err("Allele closed the connection without answering".to_string())
+            );
+        }
     }
 
     /// F4 of the review: a socket anyone can open is not Allele's, and is sent no notice.
