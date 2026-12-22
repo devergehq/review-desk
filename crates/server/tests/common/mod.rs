@@ -221,6 +221,11 @@ pub fn start_handing_over(
     .0
 }
 
+/// Start a server that `configure` has changed something about.
+pub fn start_configured(configure: impl FnOnce(Server) -> Server) -> Harness {
+    start_signed_in_or_not(Recorded::nothing(), None, Allele::none(), false, configure).0
+}
+
 /// A server that has not been signed in to, and the token that would sign in to it.
 ///
 /// For the tests of signing in itself: every other harness spends its token at start.
@@ -295,6 +300,30 @@ pub fn start_with_no_github() -> Harness {
 }
 
 impl Harness {
+    /// Every row of every table, for a test that nothing was written.
+    pub fn everything(&self) -> Vec<String> {
+        let conn = rusqlite::Connection::open(self.store.path()).expect("the database");
+        let mut tables = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+            .unwrap();
+        let names: Vec<String> = tables
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let mut all = Vec::new();
+        for name in names {
+            let mut rows = conn.prepare(&format!("SELECT * FROM \"{name}\"")).unwrap();
+            let columns = rows.column_count();
+            let mut rows = rows.query([]).unwrap();
+            while let Some(row) = rows.next().unwrap() {
+                let values: Vec<_> = (0..columns).map(|at| row.get_ref(at).unwrap()).collect();
+                all.push(format!("{name}: {values:?}"));
+            }
+        }
+        all
+    }
+
     /// A request to the API, under the contract's `/api/v1`.
     pub fn api(&self, method: &str, path: &str, body: Option<&str>) -> Answer {
         self.request(method, &format!("/api/v1{path}"), body)

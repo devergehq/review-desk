@@ -618,12 +618,16 @@ function raisedBefore(finding: Finding): string {
 
 /* ---------------------------------- The writes ----------------------------------- */
 
+/** Counts the decisions recorded, so the fields that asked for words know to close. */
+const recorded = ref(0)
+
 async function decide(seq: number, request: DecideFindingRequest) {
   const id = detail.data.value?.review.id
   if (id == null) return
   working.value = true
   const result = await desk.decideFinding(id, seq, request)
   working.value = false
+  if (result.ok) recorded.value += 1
   notice.value = noticeFor(result)
 }
 
@@ -1013,6 +1017,7 @@ function coverage(data: ReviewDetail): string | null {
                     :sections="draft.data.value?.sections ?? null"
                     :draft-status="data.draft_status ?? null"
                     :working="working"
+                    :recorded="recorded"
                     @decide="request => decide(shown!.seq, request)"
                   />
                   <!--

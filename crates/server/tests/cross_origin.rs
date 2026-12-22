@@ -838,26 +838,45 @@ fn the_guard_has_no_way_to_be_turned_off() {
     // about where rustfmt chose to wrap it.
     let collapsed = guard.split_whitespace().collect::<Vec<_>>().join(" ");
 
-    // And the things it *is* told stay the bound address and one optional name, rather
-    // than becoming a list of hosts somebody can add to.
-    assert!(
-        collapsed.contains(
-            "pub fn check( bound: SocketAddr, proxied: Option<&Hostname>, method: &str, \
-             headers: Headers<'_>, )"
-        ),
-        "the guard's signature changed; it takes the bound address, at most one hostname, \
-         the method and the headers, and nothing that could carry a policy"
-    );
-
-    for (needle, what) in [
-        ("Vec<Hostname>", "a list of hostnames"),
-        ("&[Hostname]", "a list of hostnames"),
-        ("Vec<&Hostname>", "a list of hostnames"),
+    // And the things it *is* told stay an address and one optional name, rather than
+    // becoming a list of hosts somebody can add to. Two shapes since DEV-1643: started by
+    // hand, and started by the Millryte app, which says its own address on standard input.
+    for shape in [
+        "ByHand { bound: SocketAddr, proxied: Option<Hostname>, },",
+        "FromApp { address: Address, hostname: Option<Hostname>, }, }",
+        "pub fn check(names: &Names, method: &str, headers: Headers<'_>) -> \
+         Result<Passed, ApiError>",
+        "fn check_by_hand( bound: SocketAddr, proxied: Option<&Hostname>, method: &str, \
+         headers: Headers<'_>, )",
+        "fn check_from_app( address: &Address, hostname: Option<&Hostname>, method: &str, \
+         headers: Headers<'_>, )",
     ] {
         assert!(
-            !collapsed.contains(needle),
-            "crates/server/src/guard.rs contains {needle:?} — {what}. One name is a name \
-             the developer typed; a list is a configuration file waiting to happen."
+            collapsed.contains(shape),
+            "the guard's shape changed; it takes an address, at most one hostname, the \
+             method and the headers, and nothing that could carry a policy. Missing: {shape}"
         );
     }
+}
+
+/// `POST /use` changes no record and needs no sign-in, so it is held to a page of this
+/// server's own: the one request here that a missing `Origin` stops — DEV-1643.
+#[test]
+fn only_a_page_of_this_server_can_say_that_it_is_used() {
+    let harness = common::start_with_no_github();
+    let host = harness.running.address().to_string();
+    let own = format!("http://{host}");
+    let said = |origin: Option<&str>| {
+        let mut headers = vec![
+            ("Host", host.as_str()),
+            ("Content-Type", "application/json"),
+        ];
+        headers.extend(origin.map(|origin| ("Origin", origin)));
+        harness
+            .raw("POST", "/use", &headers, Some(r#"{"unsent":true}"#))
+            .status
+    };
+    assert_eq!(said(None), 400);
+    assert_eq!(said(Some("https://evil.example")), 400);
+    assert_eq!(said(Some(&own)), 204);
 }

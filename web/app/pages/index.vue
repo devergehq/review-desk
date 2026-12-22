@@ -112,12 +112,16 @@ const starting = ref(false)
  */
 const notice = ref<DeskNotice | null>(null)
 
+/** Whether the link itself was fine, so the same one may be sent again. */
+const sendAgain = ref(false)
+
 async function start() {
   starting.value = true
   const result = await desk.startReview(link.value)
   starting.value = false
 
   notice.value = noticeFor(result)
+  sendAgain.value = !result.ok && mayBeSentAgain(result.error)
   /* The link stays in the field when it is refused: retyping what was right is waste. */
   if (result.ok) link.value = ''
 }
@@ -1993,6 +1997,7 @@ function onTabKey(event: KeyboardEvent) {
               :working="starting"
               working-label="Reading…"
               :refusal="notice && notice.tone !== 'plain' ? notice.text : null"
+              :again="sendAgain"
               :hint="notice && notice.tone === 'plain' ? notice.text : null"
               @submit="start"
             />
@@ -2437,6 +2442,7 @@ function onTabKey(event: KeyboardEvent) {
               :working="starting"
               working-label="Reading…"
               :refusal="notice && notice.tone !== 'plain' ? notice.text : null"
+              :again="sendAgain"
               :hint="notice && notice.tone === 'plain' ? notice.text : null"
               @submit="start"
             />

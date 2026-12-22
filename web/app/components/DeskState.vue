@@ -90,7 +90,9 @@ const problem = computed(() => {
        * send the developer to different places. Writing the sentence here threw that
        * distinction away, which is exactly what the distinction was added to avoid.
        */
-      body: `${sentence(error.message)} The record is where it was.`,
+      body:
+        `${sentence(error.message)} The record is where it was. Open Review Desk from the `
+        + 'Millryte menu, or start it by hand:',
       command: 'review-desk serve',
       tone,
     }

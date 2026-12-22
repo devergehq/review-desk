@@ -15,14 +15,17 @@
 //!
 //! ## It binds `127.0.0.1` and there is no flag to change that
 //!
-//! Being able to reach the port is the authorisation for reading and for every write but
-//! six, which need the developer's cookie too — `crate::developer`, DEV-1346 — as
-//! `contract/README.md` states. **That is sound only
-//! while the bind holds** — on `0.0.0.0`, or through a tunnel, the whole record becomes
-//! readable and writable by anyone who can reach it. So the address is a constant, not an
+//! Being able to reach the port is the authorisation for reading, and a change needs the
+//! developer's cookie too — `crate::developer`, DEV-1346 — as `contract/README.md` states.
+//! **That is sound only while the bind holds** — on `0.0.0.0`, or through a tunnel, the whole
+//! record becomes readable by anyone who can reach it. So the address is a constant, not an
 //! option: a flag that could widen it is one typo away from publishing the record. The
-//! developer's cookie guards six acts and nothing else, so it is not the authentication
-//! that would make a wider bind safe.
+//! developer's cookie guards changes and not reads, so it is not the authentication that
+//! would make a wider bind safe.
+//!
+//! **Run by the Millryte app the server binds nothing at all.** The app keeps the port and
+//! hands over two open listeners, and [`from_app`] refuses one that is not on a loopback
+//! address.
 //!
 //! ## Why `axum`, and why it is not `tiny_http` any more
 //!
@@ -65,37 +68,45 @@ pub mod api;
 pub mod assets;
 pub mod developer;
 pub mod error;
+#[cfg(unix)]
+pub mod from_app;
 pub mod github;
 pub mod guard;
 pub mod handover;
 pub mod hostname;
+pub mod link;
+pub mod lock;
 pub mod route;
 pub mod rulebook;
+pub mod shared;
 pub mod store;
 pub mod wire;
 
-use std::future::{Future, IntoFuture};
+use std::future::IntoFuture;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
-use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::{to_bytes, Body};
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
+use axum::serve::ListenerExt;
 use axum::Router;
 use tokio::runtime::Builder;
-use tokio::sync::Notify;
+use tokio::sync::watch;
+use tokio::task::JoinSet;
 
 pub use crate::allele::Allele;
 pub use crate::api::{Answered, Api, API_PREFIX};
 pub use crate::developer::Developer;
 pub use crate::error::{ApiError, Code};
 pub use crate::github::Github;
+pub use crate::guard::{Address, Names};
 pub use crate::handover::{Handover, Say};
 pub use crate::hostname::{Hostname, HostnameError};
 pub use crate::rulebook::Rulebook;
+pub use crate::shared::Shared;
 pub use crate::store::Records;
 
 /// The port the contract's `servers` entry names: `http://127.0.0.1:7777/api/v1`.
@@ -119,16 +130,14 @@ pub enum BindError {
     NoToken { detail: String },
 }
 
-/// The store, the address it is answering on, and any name it also answers to, as every
-/// request sees them.
+/// The store and the names this server answers to, as every request sees them.
 ///
-/// The address is carried rather than looked up because the guard checks `Host` against
-/// the address actually bound, and with port 0 that is not known until it is.
+/// The names are carried rather than looked up because the guard checks `Host` against the
+/// address actually bound, and with port 0 that is not known until it is.
 #[derive(Debug, Clone)]
 struct Desk {
     api: Api,
-    bound: SocketAddr,
-    proxied: Option<Hostname>,
+    names: Names,
 }
 
 /// A listening server.
@@ -139,10 +148,10 @@ struct Desk {
 /// tests and `review-desk serve` print it.
 #[derive(Debug)]
 pub struct Server {
-    listener: TcpListener,
+    listeners: Vec<TcpListener>,
     address: SocketAddr,
     api: Api,
-    proxied: Option<Hostname>,
+    names: Names,
     developer: Developer,
     /// How often the handover thread sweeps, and where it says what it says. DEV-1383.
     sweep_every: Duration,
@@ -178,15 +187,41 @@ impl Server {
         let developer = Developer::signing_in_with(token);
 
         Ok(Server {
-            listener,
+            listeners: vec![listener],
             address,
             api: Api::new(records, github, developer.clone()),
             // Answering to a name is asked for, never assumed.
-            proxied: None,
+            names: Names::ByHand {
+                bound: address,
+                proxied: None,
+            },
             developer,
             sweep_every: handover::SWEEP_EVERY,
             say: Say::standard_error(),
         })
+    }
+
+    /// Answer on two listeners the Millryte app opened, at the address it gave.
+    ///
+    /// No sign-in token is made: the app asks for a link each time one is wanted.
+    #[cfg(unix)]
+    pub(crate) fn on(
+        listeners: from_app::Listeners,
+        address: Address,
+        hostname: Option<Hostname>,
+        records: Records,
+        github: Github,
+    ) -> Self {
+        let developer = Developer::default();
+        Server {
+            address: SocketAddr::from((Ipv4Addr::LOCALHOST, address.port())),
+            listeners: listeners.into(),
+            api: Api::new(records, github, developer.clone()).run_by_the_app(),
+            names: Names::FromApp { address, hostname },
+            developer,
+            sweep_every: handover::SWEEP_EVERY,
+            say: Say::standard_error(),
+        }
     }
 
     /// The sign-in link: the dashboard's URL with the one-time token as its fragment.
@@ -200,6 +235,11 @@ impl Server {
             .map(|token| format!("{}#sign-in={token}", self.url()))
     }
 
+    /// Whether changes are taken, and when a page was last used.
+    pub fn shared(&self) -> &Shared {
+        self.api.shared()
+    }
+
     /// The one-time token itself, for a test to trade the way the page does.
     pub fn sign_in_token(&self) -> Option<String> {
         self.developer.token()
@@ -210,8 +250,10 @@ impl Server {
     /// `None` leaves the server answering only to the address it bound, which is what
     /// every caller that does not pass `--hostname` gets. See [`crate::hostname`] for
     /// what this widens and what it deliberately does not.
-    pub fn also_answering_to(mut self, proxied: Option<Hostname>) -> Self {
-        self.proxied = proxied;
+    pub fn also_answering_to(mut self, named: Option<Hostname>) -> Self {
+        if let Names::ByHand { proxied, .. } = &mut self.names {
+            *proxied = named;
+        }
         self
     }
 
@@ -257,6 +299,7 @@ impl Server {
             self.api.allele().clone(),
             self.say.clone(),
         )
+        .heeding(self.api.shared().clone())
         .start(self.sweep_every)?;
         self.api = self.api.clone().handing_over_through(nudger);
         Some(running)
@@ -279,15 +322,34 @@ impl Server {
     /// transport a detail of this file.
     pub fn serve(mut self) {
         let _handover = self.start_handover();
+        // By hand it stops when the process does: `_never` is held and nothing is sent.
+        let (_never, stop) = watch::channel(false);
+        runtime().block_on(run(self.listeners, self.api, self.names, stop, || None));
+    }
+
+    /// Answer requests until `stop` turns true, then finish what is being answered.
+    ///
+    /// No new request is taken from then on. An answer has until `grace` is over, and so has
+    /// the handover thread, which is told at the same moment; whatever is left is dropped,
+    /// because the Millryte app is waiting for this process to end.
+    pub(crate) fn serve_until(mut self, stop: watch::Receiver<bool>, grace: Duration) {
+        let handover = self.start_handover();
+        let shared = self.api.shared().clone();
+        let mut deadline = None;
         let runtime = runtime();
-        runtime.block_on(run(
-            self.listener,
-            self.address,
-            self.api,
-            self.proxied,
-            // Production stops when the process does.
-            std::future::pending::<()>(),
-        ));
+        runtime.block_on(run(self.listeners, self.api, self.names, stop, || {
+            shared.stop_starting_work();
+            if let Some(handover) = &handover {
+                handover.tell_to_stop();
+            }
+            deadline = Some(Instant::now() + grace);
+            deadline
+        }));
+        if let (Some(handover), Some(deadline)) = (handover, deadline) {
+            handover.wait_until(deadline);
+        }
+        // Not dropped, which would wait for a read of GitHub that is still going.
+        runtime.shutdown_background();
     }
 
     /// Answer requests on a background thread, handing back a handle that stops them.
@@ -298,22 +360,12 @@ impl Server {
     pub fn spawn(mut self) -> Running {
         let handover = self.start_handover();
         let address = self.address;
-        let stopping = Arc::new(Notify::new());
-        let signal = Arc::clone(&stopping);
+        let (stopping, stop) = watch::channel(false);
 
         let worker = thread::Builder::new()
             .name("review-desk-http".to_string())
             .spawn(move || {
-                let runtime = runtime();
-                runtime.block_on(run(
-                    self.listener,
-                    self.address,
-                    self.api,
-                    self.proxied,
-                    async move {
-                        signal.notified().await;
-                    },
-                ));
+                runtime().block_on(run(self.listeners, self.api, self.names, stop, || None));
             })
             .expect("spawning the HTTP thread");
 
@@ -340,20 +392,17 @@ fn runtime() -> tokio::runtime::Runtime {
         .expect("building the HTTP runtime")
 }
 
-/// Serve `listener` until `stop` resolves.
+/// Serve every listener, all the same way, until `stop` turns true.
+///
+/// `stopping` is called at that moment, and says until when the requests being answered may
+/// go on. `None` drops them.
 async fn run(
-    listener: TcpListener,
-    bound: SocketAddr,
+    listeners: Vec<TcpListener>,
     api: Api,
-    proxied: Option<Hostname>,
-    stop: impl Future<Output = ()>,
+    names: Names,
+    stop: watch::Receiver<bool>,
+    stopping: impl FnOnce() -> Option<Instant>,
 ) {
-    listener
-        .set_nonblocking(true)
-        .expect("the listening socket could not be made non-blocking");
-    let listener = tokio::net::TcpListener::from_std(listener)
-        .expect("the listening socket could not join the runtime");
-
     // One handler for everything. The router does no matching, because `route.rs` already
     // does it from a method and a path and is the contract's own account of what the
     // routes are — a second table here would be a second thing to keep true.
@@ -362,27 +411,67 @@ async fn run(
     // not a permissive CORS one: `guard.rs` is the only thing that decides who may talk
     // to this server, and middleware that answered first, or added headers of its own,
     // would be a second rule in a place nobody looks.
-    let app = Router::new().fallback(answer).with_state(Desk {
-        api,
-        bound,
-        proxied,
-    });
+    let app = Router::new()
+        .fallback(answer)
+        .with_state(Desk { api, names });
 
-    let serving = axum::serve(listener, app).into_future();
-
-    tokio::select! {
-        outcome = serving => {
-            let _ = outcome;
-        }
-        () = stop => {}
+    let mut serving = JoinSet::new();
+    for listener in listeners {
+        listener
+            .set_nonblocking(true)
+            .expect("the listening socket could not be made non-blocking");
+        let listener = tokio::net::TcpListener::from_std(listener)
+            .expect("the listening socket could not join the runtime");
+        #[cfg(unix)]
+        let listener = {
+            use std::os::fd::AsRawFd;
+            let shared = listener.as_raw_fd();
+            // The listener too, or the next `accept` could block. Its number is good here:
+            // this runs inside the listener's own `accept`.
+            listener.tap_io(move |connection| {
+                never_block(connection.as_raw_fd());
+                never_block(shared);
+            })
+        };
+        serving.spawn(
+            axum::serve(listener, app.clone())
+                .with_graceful_shutdown(told(stop.clone()))
+                .into_future(),
+        );
     }
+    drop(app);
+
+    told(stop).await;
+    if let Some(deadline) = stopping() {
+        let finished = async { while serving.join_next().await.is_some() {} };
+        let _ = tokio::time::timeout_at(deadline.into(), finished).await;
+    }
+}
+
+/// Until this turns true. A sender that is gone will never say so.
+async fn told(mut stop: watch::Receiver<bool>) {
+    if stop.wait_for(|stop| *stop).await.is_err() {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Make sure that reading or accepting on this socket cannot stop the one thread everything is
+/// served on.
+///
+/// The Millryte app shares the listener and so its mode, and on macOS a connection copies the
+/// listener's. The runtime relies on both being non-blocking and checks neither.
+#[cfg(unix)]
+fn never_block(socket: std::os::fd::RawFd) {
+    let mut on: libc::c_int = 1;
+    // SAFETY: the caller holds the socket open, and `on` outlives the call.
+    unsafe { libc::ioctl(socket, libc::FIONBIO, &mut on) };
 }
 
 /// A server answering requests on its own thread.
 #[derive(Debug)]
 pub struct Running {
     address: SocketAddr,
-    stopping: Arc<Notify>,
+    stopping: watch::Sender<bool>,
     worker: Option<thread::JoinHandle<()>>,
     /// Stopped after the HTTP thread, by being dropped with this.
     _handover: Option<handover::Running>,
@@ -402,11 +491,9 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        // `notify_one` rather than `notify_waiters`, and the difference is a hang: a
-        // handle dropped before the runtime thread has reached its `await` would lose a
-        // notification sent to whoever is waiting *now*, and the join below would never
-        // return. `notify_one` leaves a permit behind, so the signal cannot be early.
-        self.stopping.notify_one();
+        // A value that stays, so it cannot be sent too early: a handle dropped before the
+        // runtime thread has reached its `await` still stops it.
+        self.stopping.send_replace(true);
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -443,15 +530,36 @@ async fn answer(State(desk): State<Desk>, request: Request) -> Response {
     // **Above the API branch, not inside it.** It began inside, which left the static
     // branch unguarded — no data leak, since the dashboard bundle is public code, but one
     // rule for the whole server is a thing a reader can check and two rules is not.
-    if let Err(refusal) = guard::check(desk.bound, desk.proxied.as_ref(), &method, &headers) {
-        return json_response(refusal.status(), &refusal.document());
+    match guard::check(&desk.names, &method, &headers) {
+        Ok(guard::Passed::Answer) => {}
+        Ok(guard::Passed::Redirect(address)) => return redirect(&address, &parts.uri),
+        Err(refusal) => return refused(&refusal),
+    }
+
+    // The two the Millryte app and the page use, at the root and not in the contract.
+    if path == "/health" && matches!(method.as_str(), "GET" | "HEAD") {
+        let api = desk.api.clone();
+        return match tokio::task::spawn_blocking(move || api.running_health()).await {
+            Ok((status, document)) => json_response(status, &document),
+            Err(_) => failed_while_answering(),
+        };
+    }
+    if path == "/use" && method == "POST" {
+        let used = match guard::names_its_origin(&headers) {
+            Ok(()) => read_body(&parts, body).await,
+            Err(refusal) => Err(refusal),
+        };
+        return match used.and_then(|body| desk.api.used(&body)) {
+            Ok(()) => respond(204, Vec::new(), ""),
+            Err(refusal) => refused(&refusal),
+        };
     }
 
     if let Some(rest) = api_path(&path) {
         let rest = rest.to_string();
         let body = match read_body(&parts, body).await {
             Ok(body) => body,
-            Err(error) => return json_response(error.status(), &error.document()),
+            Err(error) => return refused(&error),
         };
 
         // The one place blocking work leaves the runtime. `Api::answer` takes the store's
@@ -485,6 +593,9 @@ async fn answer(State(desk): State<Desk>, request: Request) -> Response {
                 file: None,
             }) => {
                 let mut response = json_response(status, &document);
+                if status == Code::Updating.status() {
+                    try_again_soon(&mut response);
+                }
                 if let Some(value) = set_cookie.and_then(|v| HeaderValue::from_str(&v).ok()) {
                     response.headers_mut().insert(header::SET_COOKIE, value);
                 }
@@ -493,15 +604,7 @@ async fn answer(State(desk): State<Desk>, request: Request) -> Response {
             // The blocking task panicked, which `Records` already turns into a refusal for
             // a poisoned lock. Reaching here means something else did, and the one honest
             // thing to say is that the request was not answered.
-            Err(_) => {
-                let failed = ApiError {
-                    code: Code::StoreUnavailable,
-                    message: "the request failed while it was being answered".to_string(),
-                    field: None,
-                    expected: None,
-                };
-                json_response(failed.status(), &failed.document())
-            }
+            Err(_) => failed_while_answering(),
         }
     } else if method == "GET" || method == "HEAD" {
         page_response(&path)
@@ -516,6 +619,38 @@ async fn answer(State(desk): State<Desk>, request: Request) -> Response {
             .document(),
         )
     }
+}
+
+fn refused(refusal: &ApiError) -> Response {
+    json_response(refusal.status(), &refusal.document())
+}
+
+fn failed_while_answering() -> Response {
+    refused(&ApiError::store_unavailable(
+        "the request failed while it was being answered",
+    ))
+}
+
+/// An update is over in moments, so the caller is told when to ask again.
+fn try_again_soon(response: &mut Response) {
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from_static("5"));
+}
+
+/// The same page at the address the app gave.
+///
+/// `307`, and not kept: a browser remembers a `301`, and would still follow it when the
+/// server runs without the app and answers at `127.0.0.1`.
+fn redirect(address: &str, uri: &axum::http::Uri) -> Response {
+    let path = uri.path_and_query().map_or("/", |both| both.as_str());
+    let mut response = respond(307, Vec::new(), "");
+    let headers = response.headers_mut();
+    if let Ok(location) = HeaderValue::from_str(&format!("{address}{path}")) {
+        headers.insert(header::LOCATION, location);
+    }
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 /// The part of a path after the API prefix, when the path is an API path at all.
@@ -597,7 +732,11 @@ fn respond(status: u16, body: Vec<u8>, mime: &str) -> Response {
         StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
 
     let headers = response.headers_mut();
-    if let Ok(value) = HeaderValue::from_str(mime) {
+    // Nothing to say about a body that is not there.
+    if let Some(value) = HeaderValue::from_str(mime)
+        .ok()
+        .filter(|_| !mime.is_empty())
+    {
         headers.insert(header::CONTENT_TYPE, value);
     }
     for (name, value) in framing_headers() {

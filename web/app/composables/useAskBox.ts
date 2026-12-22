@@ -19,3 +19,10 @@ export function useAskBox(reviewId: number) {
 
   return { text, fill }
 }
+
+/** Whether any review's box holds a question, from Nuxt's own state, where they are kept. */
+export function questionHeld(state: Record<string, unknown>): boolean {
+  return Object.entries(state).some(
+    ([key, text]) => key.startsWith('$sask-box:') && typeof text === 'string' && text.trim() !== '',
+  )
+}

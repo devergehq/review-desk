@@ -17,11 +17,16 @@ use std::process::Command;
 
 use serde_json::{json, Value};
 
+use crate::lock;
+
 /// Where the rulebook's page is, unless it was started on another port.
 pub const PAGE: &str = "http://127.0.0.1:4778";
 
 /// Names another `rulebook` command. Set to nothing, no rulebook is read.
 pub const ENVIRONMENT: &str = "REVIEW_DESK_RULEBOOK";
+
+/// Names the rulebook's own database. The rulebook reads it, not Review Desk.
+const DATABASE: &str = "RULEBOOK_DB";
 
 /// The rulebook on this machine, or none.
 #[derive(Debug, Clone, Default)]
@@ -35,6 +40,11 @@ impl Rulebook {
         Rulebook::default()
     }
 
+    /// Whether the rulebook was told which database to use, rather than its own.
+    pub fn has_a_copy() -> bool {
+        std::env::var_os(DATABASE).is_some_and(|named| !named.is_empty())
+    }
+
     /// The rulebook this command runs.
     pub fn at(program: impl Into<OsString>) -> Self {
         Rulebook {
@@ -44,7 +54,13 @@ impl Rulebook {
 
     /// The one this machine has: what [`ENVIRONMENT`] names, or `rulebook` on the path, or
     /// where `cargo install` puts it, which a server started outside a shell cannot see.
+    ///
+    /// In safe mode, none unless `RULEBOOK_DB` names a copy: without it the command would go
+    /// for the real rulebook, and refuse.
     pub fn installed() -> Self {
+        if review_desk_store::safe_mode() && !Rulebook::has_a_copy() {
+            return Rulebook::none();
+        }
         match std::env::var_os(ENVIRONMENT) {
             Some(named) if named.is_empty() => Rulebook::none(),
             Some(named) => Rulebook::at(named),
@@ -61,7 +77,11 @@ impl Rulebook {
     /// Run it. `Ok(None)` when there is no rulebook here; `Err` when there is and it failed.
     pub fn run(&self, arguments: &[&str]) -> Result<Option<Value>, String> {
         for program in &self.programs {
-            let output = match Command::new(program).arg("--json").args(arguments).output() {
+            let mut command = Command::new(program);
+            command.arg("--json").args(arguments);
+            // During an update it would wait for the lock, and the update for this process.
+            lock::hand_on(&mut command);
+            let output = match command.output() {
                 Ok(output) => output,
                 Err(error) if error.kind() == ErrorKind::NotFound => continue,
                 Err(error) => return Err(format!("the rulebook did not run: {error}")),

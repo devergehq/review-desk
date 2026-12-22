@@ -15,14 +15,22 @@
 //! output is a terminal, and never in `--json`. An agent that starts the server in its own
 //! shell is not at a terminal, so it is told how the developer signs in rather than handed
 //! the way to. See `crates/server/src/developer.rs` for what that does and does not stop.
+//!
+//! **`--from-app` is the other way in**, for the Millryte app: it hands over open listeners,
+//! nothing is printed, and `crates/server/src/from_app.rs` says the rest. Everything above is
+//! about a server started by hand.
 
 use clap::Args;
 use review_desk_harvest::gh::Gh;
 use std::io::IsTerminal;
+#[cfg(unix)]
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::ExitCode;
 
+use review_desk_server::guard::names_a_copy;
 use review_desk_server::{Allele, Github, Hostname, Records, Rulebook, Server, DEFAULT_PORT};
-use review_desk_store::Store;
+use review_desk_store::{Store, StoreError};
 use serde_json::json;
 
 use crate::error::{CliError, Result};
@@ -33,9 +41,9 @@ pub struct ServeArgs {
     /// The port to listen on. 0 asks the operating system for a free one.
     ///
     /// There is no flag for the address: the server binds 127.0.0.1 and nothing else.
-    /// Reaching the port is enough to read the whole record — only the six sign-off acts
-    /// need the developer's cookie — so a flag that could widen the bind is one typo away
-    /// from publishing it.
+    /// Reaching the port is enough to read the whole record — only changes need the
+    /// developer's cookie — so a flag that could widen the bind is one typo away from
+    /// publishing it.
     #[arg(long, value_name = "N", default_value_t = DEFAULT_PORT)]
     port: u16,
 
@@ -62,6 +70,61 @@ pub struct ServeArgs {
     /// not; `crates/server/src/handover.rs` says what is handed over.
     #[arg(long, value_name = "PATH")]
     allele_socket: Option<PathBuf>,
+
+    /// Run by the Millryte app, which says the rest on standard input.
+    ///
+    /// The app opens the port and hands the listeners over, so no other option goes with
+    /// this. It ends when standard input does. Exits 64 when what the app said is wrong, and
+    /// 78 when the store is refused.
+    #[arg(long, conflicts_with_all = ["port", "hostname", "allele_socket"])]
+    from_app: bool,
+}
+
+/// Exit code for a start line, or a listener, that is wrong. The app does not try again.
+#[cfg(unix)]
+const EXIT_WRONG_START: u8 = 64;
+
+/// Exit code for a store this must not open, or cannot. The app does not try again.
+#[cfg(unix)]
+const EXIT_STORE_REFUSED: u8 = 78;
+
+/// `serve --from-app`. Its exit codes are the app's and not this command line's, so it does
+/// not go through [`Report`], and what went wrong is the last line of standard error whether
+/// or not `--json` is given.
+#[cfg(unix)]
+pub fn run_from_app(args: &ServeArgs) -> Option<ExitCode> {
+    use review_desk_server::from_app::Start;
+
+    if !args.from_app {
+        return None;
+    }
+    let fail = |why: &dyn std::fmt::Display, code: u8| {
+        // The app may have stopped reading, which is no reason to panic.
+        let _ = writeln!(std::io::stderr(), "review-desk: {why}");
+        Some(ExitCode::from(code))
+    };
+    let start = match Start::read() {
+        Ok(Some(start)) => start,
+        Ok(None) => return Some(ExitCode::SUCCESS),
+        Err(why) => return fail(&why, EXIT_WRONG_START),
+    };
+    let store = match Store::open_default() {
+        Ok(store) => store,
+        Err(error @ (StoreError::SafeMode { .. } | StoreError::FromTheFuture { .. })) => {
+            return fail(&error, EXIT_STORE_REFUSED)
+        }
+        // Anything else is worth another try, so it ends as a crash does.
+        Err(error) => return fail(&error, crate::EXIT_BROKEN),
+    };
+    let allele = Allele::default_socket().map_or_else(Allele::none, Allele::at);
+    start.serve(Records::new(store), Github::new(Gh::new()), allele);
+    Some(ExitCode::SUCCESS)
+}
+
+/// The app and its open listeners are a Mac's.
+#[cfg(not(unix))]
+pub fn run_from_app(_args: &ServeArgs) -> Option<ExitCode> {
+    None
 }
 
 /// The sign-in link, to a person, or how a person gets one.
@@ -82,6 +145,32 @@ fn print_sign_in(server: &Server, hostname: Option<&Hostname>) {
 }
 
 pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
+    if args.from_app {
+        return Err(CliError::bad_input(
+            "--from-app",
+            "the Millryte app runs on a Mac only",
+        ));
+    }
+    if args.allele_socket.is_some() && review_desk_store::safe_mode() {
+        return Err(StoreError::SafeMode {
+            why: "Allele is not asked anything, so --allele-socket names nobody".to_string(),
+        }
+        .into());
+    }
+    if let Some(name) = &args.hostname {
+        // Browsers do not keep cookies apart by port, and this cannot know which other names
+        // the real tools have.
+        let copy = name.host().strip_suffix(".localhost");
+        if review_desk_store::safe_mode() && !copy.is_some_and(names_a_copy) {
+            return Err(StoreError::SafeMode {
+                why: format!(
+                    "a copy answers only to a name of its own under .localhost, such as \
+                     dd-1643.localhost, and not to {name}"
+                ),
+            }
+            .into());
+        }
+    }
     let store = Store::open_default()?;
     let database = store.path().display().to_string();
     let allele = args

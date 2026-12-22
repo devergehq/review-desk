@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use clap::{Args, Subcommand};
 use review_desk_server::Rulebook;
-use review_desk_store::{Rule, Store};
+use review_desk_store::{Rule, Store, StoreError};
 use serde_json::{json, Value};
 
 use crate::error::{CliError, Result};
@@ -155,6 +155,14 @@ fn or_none(lines: Vec<String>, repo: &str) -> String {
 }
 
 fn propose(args: &ProposeArgs) -> Result<Report> {
+    // A copy does not write in the real rulebook. With `RULEBOOK_DB` it has a copy to use.
+    if review_desk_store::safe_mode() && !Rulebook::has_a_copy() {
+        return Err(StoreError::SafeMode {
+            why: "nothing is proposed to the real rulebook".to_string(),
+        }
+        .into());
+    }
+
     let store = Store::open_default()?;
     let mut pulls = BTreeSet::new();
     let mut evidence = Vec::new();

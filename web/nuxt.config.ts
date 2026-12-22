@@ -154,8 +154,8 @@ export default defineNuxtConfig({
      * `test/dev-proxy.spec.ts` can fail if it is removed.
      */
     devHandlers: [
-      {
-        route: '/api/v1',
+      ...['/api/v1', '/use'].map(route => ({
+        route,
         handler: (event: {
           node: {
             req: { headers: Record<string, string | string[] | undefined> }
@@ -176,12 +176,18 @@ export default defineNuxtConfig({
             message: decision.reason,
           }
         },
-      },
+      })),
     ],
 
     devProxy: {
       '/api/v1': {
         target: `${devApi}/api/v1`,
+        changeOrigin: true,
+        headers: { origin: devApi },
+      },
+      /* Where the page says it is being used, which is not part of the API. */
+      '/use': {
+        target: `${devApi}/use`,
         changeOrigin: true,
         headers: { origin: devApi },
       },

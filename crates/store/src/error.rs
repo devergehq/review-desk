@@ -276,8 +276,16 @@ pub enum StoreError {
     },
 
     /// The database is newer than this binary understands.
-    #[error("database is at version {found}, but this build only knows up to {known}")]
+    #[error(
+        "this store is version {found}, and Review Desk {version} reads up to {known}. \
+         Nothing was changed. Update Review Desk.",
+        version = env!("CARGO_PKG_VERSION")
+    )]
     FromTheFuture { found: i64, known: i64 },
+
+    /// Something a trial or development copy must not do — see [`crate::safe_mode`].
+    #[error("safe mode: {why}")]
+    SafeMode { why: String },
 
     /// No home directory could be determined, so the default path is unknowable.
     #[error("cannot determine the home directory; set REVIEW_DESK_DB to choose a database")]
@@ -326,6 +334,7 @@ impl StoreError {
             StoreError::Open { .. } => "cannot_open_database",
             StoreError::Migration { .. } => "migration_failed",
             StoreError::FromTheFuture { .. } => "database_from_the_future",
+            StoreError::SafeMode { .. } => "safe_mode",
             StoreError::NoHome => "no_home",
             StoreError::Sqlite(_) => "database_error",
         }
@@ -359,6 +368,7 @@ impl StoreError {
                 | StoreError::SecretInEvidence { .. }
                 | StoreError::EvidenceOffHead { .. }
                 | StoreError::OlderEvidenceRun { .. }
+                | StoreError::SafeMode { .. }
         )
     }
 }

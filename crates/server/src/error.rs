@@ -23,6 +23,10 @@ pub enum Code {
     ChangedSinceShown,
     /// A developer act without the developer's cookie — DEV-1346. See [`crate::developer`].
     NotTheDeveloper,
+    /// A change sent to an address the page is not served at. See [`crate::guard`].
+    WrongAddress,
+    /// The Millryte app is updating, and asked for changes to wait.
+    Updating,
     GithubUnavailable,
     StoreUnavailable,
 }
@@ -37,6 +41,8 @@ impl Code {
             Code::Conflict => "conflict",
             Code::ChangedSinceShown => "changed_since_shown",
             Code::NotTheDeveloper => "not_the_developer",
+            Code::WrongAddress => "wrong_address",
+            Code::Updating => "updating",
             Code::GithubUnavailable => "github_unavailable",
             Code::StoreUnavailable => "store_unavailable",
         }
@@ -51,10 +57,12 @@ impl Code {
         match self {
             Code::BadRequest | Code::InvalidValue => 400,
             Code::NotTheDeveloper => 401,
+            Code::WrongAddress => 403,
             Code::NotFound => 404,
             Code::Conflict | Code::ChangedSinceShown => 409,
             Code::StoreUnavailable => 500,
             Code::GithubUnavailable => 502,
+            Code::Updating => 503,
         }
     }
 }
@@ -113,6 +121,21 @@ impl ApiError {
     /// A developer act, made without the developer's cookie.
     pub fn not_the_developer(message: impl Into<String>) -> Self {
         Self::new(Code::NotTheDeveloper, message)
+    }
+
+    /// A change sent to an address the page is not served at.
+    pub fn wrong_address(message: impl Into<String>) -> Self {
+        Self::new(Code::WrongAddress, message)
+    }
+
+    /// A change sent while the app is updating. Nothing was recorded.
+    pub fn updating() -> Self {
+        Self::new(Code::Updating, "updating, try again in a moment")
+    }
+
+    /// Review Desk could not run.
+    pub fn store_unavailable(message: impl Into<String>) -> Self {
+        Self::new(Code::StoreUnavailable, message)
     }
 
     /// A read of GitHub that Review Desk needed could not be made. The developer's

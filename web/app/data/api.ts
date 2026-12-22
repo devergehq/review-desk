@@ -86,6 +86,8 @@ const CONTRACT_CODES = new Set([
   'conflict',
   'changed_since_shown',
   'not_the_developer',
+  'wrong_address',
+  'updating',
   'github_unavailable',
   'store_unavailable',
 ])
@@ -625,4 +627,29 @@ export function deferRule(ruleId: number, days: number): Promise<Rule> {
  */
 export async function health(): Promise<{ status: string, schema_version: number }> {
   return send('GET', '/health')
+}
+
+/* ------------------------------ Not the contract ----------------------------- */
+
+/**
+ * `POST /use` — somebody typed or clicked, and whether text they typed is still unsent.
+ *
+ * At the root rather than under the API, because it is about the running program and not the
+ * record: it needs no sign-in, and the Millryte app reads it to choose a quiet moment to
+ * update. `useReport` decides when; `keepalive` lets the last one leave with the page. A
+ * report that fails is dropped, because the next one says the same thing.
+ */
+export async function reportUse(unsent: boolean): Promise<void> {
+  try {
+    await fetch('/use', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ unsent }),
+      credentials: 'same-origin',
+      keepalive: true,
+    })
+  }
+  catch {
+    /* Nobody is waiting for it. */
+  }
 }

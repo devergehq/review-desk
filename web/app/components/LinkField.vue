@@ -26,6 +26,8 @@ const props = withDefaults(
     action?: string
     /** What the desk said back. Present means refused; the field draws itself that way. */
     refusal?: string | null
+    /** The refusal was not about the link, so the same link may be sent again. */
+    again?: boolean
     /** A line under the field when there is nothing wrong — what the link resolved to. */
     hint?: string | null
     /** A write is in flight. */
@@ -36,6 +38,7 @@ const props = withDefaults(
     placeholder: 'Paste a pull request link',
     action: 'Start',
     refusal: null,
+    again: false,
     hint: null,
     working: false,
     workingLabel: 'Reading…',
@@ -73,8 +76,10 @@ const state = computed(() => {
 })
 
 /** Nothing is sent while the thing in the field is the thing that was just refused. */
+const held = computed(() => props.working || (refused.value && !props.again))
+
 function submit() {
-  if (props.working || refused.value) return
+  if (held.value) return
   emit('submit')
 }
 
@@ -117,6 +122,7 @@ const described = computed(() => {
         type="text"
         inputmode="url"
         :placeholder="placeholder"
+        :data-filter="value.includes('/pull/') ? undefined : ''"
         :aria-describedby="described"
         :aria-invalid="refused ? 'true' : undefined"
         @focus="focused = true"
@@ -126,7 +132,7 @@ const described = computed(() => {
       <button
         type="button"
         class="go"
-        :disabled="working || refused"
+        :disabled="held"
         :aria-busy="working ? 'true' : undefined"
         @click="submit"
       >

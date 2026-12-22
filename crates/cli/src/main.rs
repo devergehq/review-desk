@@ -46,6 +46,13 @@ fn main() -> ExitCode {
         Err(error) => return usage(error, json_was_asked_for),
     };
 
+    // Before any program is started, so that none keeps Millryte's lock.
+    review_desk_server::lock::keep();
+
+    if let Some(code) = commands::run_from_app(&cli) {
+        return code;
+    }
+
     match commands::run(&cli) {
         Ok(report) => {
             report.print(cli.json);

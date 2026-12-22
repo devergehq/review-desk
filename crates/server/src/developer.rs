@@ -1,14 +1,13 @@
-//! Who may sign off: the developer's cookie, and the one-time token that buys it — DEV-1346.
+//! Who may change the record from the page: the developer's cookie, and the one-time token
+//! that buys it — DEV-1346, DEV-1643.
 //!
-//! **Reading stays open and acting is the developer's.** Until this, being able to reach
-//! the port was the whole authorisation, and `crate::guard` closed it to web pages and to
-//! nothing else — so any process on the Mac, a review session included, could approve a
-//! draft with one `curl`. Six operations now need a cookie that only the developer's
-//! browser holds: confirming a brief, approving a draft, ticketing what is left and
-//! approving, sending a draft back, dismissing a review and restoring one. They are the
-//! ones [`crate::route::Operation::is_developer_act`] names, and the contract marks the
-//! same six with `security: developerCookie`; `tests/developer.rs` holds the two lists
-//! together.
+//! **Reading is open and changing is the developer's.** `crate::guard` keeps web pages out
+//! and nothing else, and any process on the Mac, a review session included, can reach the
+//! port. So every change needs a cookie that only the developer's browser holds. That is a
+//! rule and not a list — [`crate::route::Operation::is_developer_act`] is every operation
+//! that is not a read, except signing in — so an operation added later has it without
+//! anybody remembering to. The contract marks the same ones with `security:
+//! developerCookie`, and `tests/developer.rs` holds the two together.
 //!
 //! The way in is the same one Drafting Desk uses:
 //!
@@ -35,7 +34,8 @@
 
 use std::collections::HashSet;
 use std::io::Read;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The cookie's name.
 pub const COOKIE: &str = "rd_developer";
@@ -87,56 +87,82 @@ fn same_secret(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// The sign-in token, until it is spent, and the cookies handed out for it.
-#[derive(Debug, Clone)]
+/// The sign-in tokens not spent yet, and the cookies handed out for the ones that were.
+#[derive(Debug, Clone, Default)]
 pub struct Developer {
     inner: Arc<Inner>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Inner {
-    /// `None` once spent.
-    token: Mutex<Option<String>>,
+    tokens: Mutex<Vec<Token>>,
     /// Every cookie value handed out this run.
     cookies: Mutex<HashSet<String>>,
 }
 
+#[derive(Debug)]
+struct Token {
+    value: String,
+    /// When it stops working, for one made for the Millryte app. **On both clocks, and the
+    /// first to pass ends it**: one stands still while the Mac sleeps, and the other can be
+    /// set back.
+    until: Option<(Instant, SystemTime)>,
+}
+
+impl Token {
+    fn works(&self) -> bool {
+        self.until
+            .is_none_or(|(clock, date)| Instant::now() < clock && SystemTime::now() < date)
+    }
+}
+
 impl Developer {
-    /// A developer who signs in with this token.
+    /// A developer who signs in with this token, whenever they get to it.
     pub fn signing_in_with(token: String) -> Self {
-        Developer {
-            inner: Arc::new(Inner {
-                token: Mutex::new(Some(token)),
-                cookies: Mutex::new(HashSet::new()),
-            }),
-        }
+        let developer = Developer::default();
+        developer.tokens().push(Token {
+            value: token,
+            until: None,
+        });
+        developer
     }
 
-    /// The token, while it is still unspent. For `review-desk serve` to print, once.
+    /// One more token, which works once and for this long.
+    pub fn new_token(&self, lasts: Duration) -> std::io::Result<String> {
+        let value = new_secret()?;
+        let mut tokens = self.tokens();
+        tokens.retain(Token::works);
+        tokens.push(Token {
+            value: value.clone(),
+            until: Some((Instant::now() + lasts, SystemTime::now() + lasts)),
+        });
+        Ok(value)
+    }
+
+    /// Drop a token nobody was given.
+    pub fn forget(&self, token: &str) {
+        self.tokens().retain(|held| held.value != token);
+    }
+
+    /// The token this server started with, while it is still unspent. For `review-desk
+    /// serve` to print, once.
     pub fn token(&self) -> Option<String> {
-        self.inner
-            .token
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        self.tokens()
+            .iter()
+            .find(|token| token.until.is_none())
+            .map(|token| token.value.clone())
     }
 
-    /// Trade the token for a cookie value, spending the token. `None` when the token is
-    /// wrong or already spent.
+    /// Trade a token for a cookie value, spending the token. `None` when the token is wrong,
+    /// too old or already spent.
     pub fn sign_in(&self, offered: &str) -> Option<std::io::Result<String>> {
         {
-            let mut token = self
-                .inner
-                .token
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let matches = token
-                .as_deref()
-                .is_some_and(|held| same_secret(offered.as_bytes(), held.as_bytes()));
-            if !matches {
-                return None;
-            }
-            *token = None;
+            let mut tokens = self.tokens();
+            tokens.retain(Token::works);
+            let at = tokens
+                .iter()
+                .position(|held| same_secret(offered.as_bytes(), held.value.as_bytes()))?;
+            tokens.remove(at);
         }
 
         Some(new_secret().inspect(|cookie| {
@@ -146,6 +172,13 @@ impl Developer {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .insert(cookie.clone());
         }))
+    }
+
+    fn tokens(&self) -> MutexGuard<'_, Vec<Token>> {
+        self.inner
+            .tokens
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Whether this cookie value is one this run handed out.
@@ -202,6 +235,30 @@ mod tests {
         assert!(developer.sign_in(&"b".repeat(64)).is_none());
         assert!(developer.sign_in("").is_none());
         assert!(developer.sign_in(&"a".repeat(64)).is_some());
+    }
+
+    #[test]
+    fn each_link_for_the_app_has_a_token_of_its_own_that_ends() {
+        let developer = Developer::default();
+        assert_eq!(developer.token(), None, "nothing to print");
+        let (one, two) = (
+            developer.new_token(Duration::from_secs(60)).unwrap(),
+            developer.new_token(Duration::from_secs(60)).unwrap(),
+        );
+        assert_ne!(one, two);
+        assert!(developer.sign_in(&one).is_some());
+        assert!(developer.sign_in(&one).is_none(), "spent");
+        assert!(
+            developer.sign_in(&two).is_some(),
+            "and the other still works"
+        );
+
+        let late = developer.new_token(Duration::ZERO).unwrap();
+        assert!(developer.sign_in(&late).is_none(), "its time is over");
+
+        let dropped = developer.new_token(Duration::from_secs(60)).unwrap();
+        developer.forget(&dropped);
+        assert!(developer.sign_in(&dropped).is_none(), "nobody was given it");
     }
 
     #[test]

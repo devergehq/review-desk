@@ -36,3 +36,9 @@ tempfile.workspace = true
 # itself, as `crates/server/tests/staleness.rs` does. Test-only, and already a dependency of
 # the store.
 rusqlite.workspace = true
+
+# `tests/from_app.rs` plays the Millryte app: it hands the binary open listeners and an open
+# lock file, stops it with a signal, and leaves the store unreadable. Test-only, and already a
+# dependency of the server.
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"

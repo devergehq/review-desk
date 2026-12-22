@@ -55,25 +55,30 @@ Review Desk validates every `evidence put` against it and serves the document un
 A test in `crates/store/tests/evidence_runs.rs` fails when the file and the hash disagree. To
 take a newer one, copy it from Locus and change both rows. A v2 is a new file beside this one.
 
-## Who may sign off
+## Who may change the record
 
-**The server binds `127.0.0.1` only. Reaching it is enough to read, and signing off needs
-the developer's cookie as well** (DEV-1346). Six operations carry
-`security: developerCookie`: `confirmBrief`, `approveDraft`, `ticketRestAndApprove`,
-`sendBackDraft`, `dismissReview` and `restoreReview`. The document's top-level
-`security: [{}]` says that everything else is open. That is why `redocly.yaml` turns
-`security-defined` back on: it was off while the honest statement was "no auth".
+**The server is on the loopback interface only. Reaching it is enough to read, and every
+change needs the developer's cookie as well** (DEV-1346, DEV-1643). Every operation that is
+not a `GET` carries `security: developerCookie`, except `signIn`, which is how a browser gets
+the cookie. The document's top-level `security: [{}]` says that reads are open. That is why
+`redocly.yaml` turns `security-defined` back on: it was off while the honest statement was
+"no auth".
 
-The cookie comes from `signIn`, which spends a one-time token that `review-desk serve`
-prints, as the URL's fragment, to its own terminal and nowhere else. The four sign-offs
-among the six also carry what the page was shown: `ShownDraft`, or the brief's `sha256`. A
-record that has moved since is a `409` `changed_since_shown` that writes nothing.
+The cookie comes from `signIn`, which spends a one-time token. `review-desk serve` prints it,
+as the URL's fragment, to its own terminal and nowhere else. Run by the Millryte app, nothing
+is printed: the app is given a new token each time the developer clicks Open. The four
+sign-offs also carry what the page was shown: `ShownDraft`, or the brief's `sha256`. A record
+that has moved since is a `409` `changed_since_shown` that writes nothing.
 
 **What this does not stop.** Code running as the developer can read the browser's cookies
-or the terminal's scrollback. The cookie stops an agent signing off with one `curl`; it
-does not stop one set on stealing a cookie. The bind still matters as much as it did:
+or the terminal's scrollback. The cookie stops an agent changing the record with one `curl`;
+it does not stop one set on stealing a cookie. The bind still matters as much as it did:
 binding `0.0.0.0`, tunnelling the port, or running on a shared machine makes the whole
-record readable by anyone who can reach it, and every write but the six writable.
+record readable by anyone who can reach it.
+
+**Two paths are at the root, outside this document**, because they are about the running
+program and not the record: `GET /health` and `POST /use`. The README's "Run by the Millryte
+app" describes both.
 
 ## Conventions
 

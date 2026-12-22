@@ -1233,6 +1233,8 @@ because they describe the command line rather than answering a question about a 
 | 0 | Done |
 | 1 | The request was understood and refused: an unknown review, an invalid value, a duplicate, input that could not be used |
 | 2 | Review Desk could not run: the database is unreadable, a migration failed |
+| 64 | `serve --from-app` only: the first line on standard input was wrong, or a listener was |
+| 78 | `serve --from-app` only: the store was refused |
 
 **A caller can tell "refused" from "broken" without parsing text.** Locus's review worker
 treats 2 as a loud warning that never blocks the review, so a mistyped flag must not land
@@ -1472,10 +1474,10 @@ post can be held to it. For ticket-and-approve it is the draft *after* the ticke
 have left it, which is the body that posts. A send-back, or the head moving under a
 sign-off, clears it with the rest of the sign-off.
 
-**Six acts need the developer's cookie**: confirm, approve, ticket-and-approve, send back,
-dismiss and restore. A request without it is a `401` `not_the_developer`, whatever else it
-gets right. Reads, the dashboard's other writes, and the agent's verbs (`brief put`,
-`finding add`, `layer set`, which never reach the server) stay open.
+**Every change made on the page needs the developer's cookie.** A request without it is a
+`401` `not_the_developer`, whatever else it gets right, and writes nothing. Reads are open,
+and so are the agent's verbs (`brief put`, `finding add`, `layer set`), which are commands and
+never reach the server.
 
 The browser gets the cookie like this:
 
@@ -1488,7 +1490,10 @@ The browser gets the cookie like this:
 3. The token is spent by that trade. The cookie is a different random value, and lasts
    until the server stops. A restart means opening the new link.
 
-**The bar, stated honestly: it stops an agent approving with one `curl`. It does not stop
+[Run by the Millryte app](#run-by-the-millryte-app), nothing is printed: a click on Open in the
+app's menu gets a new link each time.
+
+**The bar, stated honestly: it stops an agent changing the record with one `curl`. It does not stop
 an agent set on stealing a cookie.** Code running as the developer can read the browser's
 cookie store, or the terminal the link was printed to. What this closes is the documented
 interface: an agent can no longer sign off through the API by accident, by a prompt that
@@ -1499,9 +1504,10 @@ no Touch ID and no signing (DEV-1345, decision #17).
 binary built with the `e2e` feature reads that variable (`pnpm run e2e:build` builds one),
 and `crates/server/src/developer.rs` refuses to compile that feature in a release build.
 
-`crates/server/tests/developer.rs` keeps the lists true. It fails if the route table and the
-contract's `security` disagree about which operations are the developer's, if one of them
-answers without the cookie, or if a sign-off is accepted without what was shown.
+`crates/server/tests/developer.rs` keeps this true. It sends every change the contract has, one
+by one, without the cookie, and fails if one is answered or writes anything. It fails too if
+the contract's `security` disagrees with the route table, or if a sign-off is accepted without
+what was shown.
 
 ## Taking a review off the desk
 
@@ -1573,6 +1579,25 @@ REVIEW_DESK_DB=/tmp/scratch.db review-desk db path
 ```
 
 Tests always use a temporary file and never touch the default path.
+
+**A store a newer Review Desk has been in is refused, and not one byte of it changes.** The
+version is read first, through a connection that cannot write. The answer says which version it
+is, which this one reads up to, and to update.
+
+### Safe mode
+
+`MILLRYTE_SAFE_MODE=1` is for a copy: a trial of an update, or a second one to develop in. Any
+value but empty and `0` turns it on, for every command and everything they start.
+
+| In safe mode | |
+| -- | -- |
+| The default database | Refused, by its path, by a link to it, or because `REVIEW_DESK_DB` is not set. So is a value that starts with `file:`, and a path that cannot be followed, such as one with `..` after a folder that is not there |
+| Allele | Never asked, not even to read. `--allele-socket` is refused |
+| GitHub | Read when a command asks for it, never written to: `review-desk post` is refused before it records anything |
+| The rulebook | Not run, unless `RULEBOOK_DB` names a copy of its store |
+| `serve --hostname` | Only a name of the copy's own under `.localhost`, such as `dd-1643.localhost`: browsers do not keep cookies apart by port |
+
+What is refused says `safe mode: …` and exits 1.
 
 ## Layout
 
@@ -1896,6 +1921,9 @@ curl -s http://127.0.0.1:7777/api/v1/health
 # {"front_end_embedded":true,"schema_version":4,"status":"ok"}
 ```
 
+`GET /health` and `POST /use`, at the root, are for the [Millryte app](#run-by-the-millryte-app),
+and answer without it too.
+
 ### Building a binary with the dashboard in it
 
 Two commands, in this order. The second embeds whatever the first produced.
@@ -1925,11 +1953,11 @@ directory fixes a restored one.
 ### What it binds, and who may talk to it
 
 **It binds `127.0.0.1` and there is no flag to change that.** Being able to reach the port
-is enough to read and to make every write but six; those six need the developer's cookie
+is enough to read; a change needs the developer's cookie as well
 ([What was shown, and who is asking](#what-was-shown-and-who-is-asking)). That is sound only
-while the bind holds: on `0.0.0.0`, or through a tunnel, the whole record becomes readable,
-and nearly all of it writable, by anyone who can reach it. The cookie does not make a wider
-bind safe, so there is still no flag.
+while the bind holds: on `0.0.0.0`, or through a tunnel, the whole record becomes readable by
+anyone who can reach it. The cookie does not make a wider bind safe, so there is still no
+flag.
 
 Two tests hold the line: one asserts the address bound, and one asserts that every
 non-loopback address this machine has refuses a connection on the same port. The second
@@ -2120,6 +2148,54 @@ A `400` naming the hosts this server answers to means the proxy reached it and
 certificate, not the route. A name that dnsmasq answers and `dscacheutil` does not means
 the resolver file, the daemon restart, or an apex.
 
+### Run by the Millryte app
+
+[Millryte](https://github.com/devergehq/millryte) is a Mac menu-bar app that runs Review Desk
+and three other tools, and keeps them running. **Nothing here is needed to run Review Desk by
+hand.** The app and the tools follow one agreement, `docs/tool-agreement.md` in that
+repository. This is Review Desk's side of it.
+
+`review-desk serve --from-app` takes no other option. It reads one line of JSON from standard
+input, serves on the two listeners the app opened, and ends when standard input does.
+
+| The app writes | Review Desk |
+| -- | -- |
+| The start line: the listeners, the address, a hostname or `null`, whether changes are taken | Checks all of it and serves, or exits 64 |
+| `{"changes":false}`, and `true` again | Refuses every change with a `503` `updating`, and starts nothing that writes. What was typed on the page stays there |
+| `{"open":"<ticket>"}` | Makes a sign-in link that works once, for 60 seconds, and gives it to the app and to nothing else |
+| The end of standard input, or SIGTERM | Finishes the answer it is giving, for at most 3 seconds, and exits 0 |
+
+**It answers to one address**, `http://review-desk.localhost:<port>`, and to the hostname when
+there is one. A page opened on `127.0.0.1` or `localhost` is sent there with a `307`, and a
+change sent there is a `403` `wrong_address`. With the app, a change has to say which page it
+is from: one with no `Origin` is refused.
+
+**How the link stays between the two.** Review Desk connects to the app's named service and
+sends only the ticket. macOS checks who answers, against a requirement built into Review Desk,
+and the link is the reply to that checked message. It is never printed, logged or returned by
+anything.
+
+`GET /health` says how Review Desk is doing, with the store read again for each answer:
+
+| Field | |
+| -- | -- |
+| `status` | `ok`, or `failing` with a `503` and an `error` when the store cannot be read |
+| `store.path`, `store.version` | Which store, and the version it is at now |
+| `store.counts` | Rows of `reviews`, `findings`, `briefs`, `drafts`, `rules` and `review_messages`. A name keeps its meaning for good |
+| `last_use` | When somebody last typed or clicked on a page, or `null` |
+| `unsent` | Whether a page last said that it holds words nobody has sent |
+| `agreement`, `tool`, `version`, `pid`, `safe_mode`, `changes` | What is running, and how |
+
+`POST /use` with `{"unsent": true}` is how a page reports the last two: on typing or a click, at
+most once a minute, and once when the words are sent or cleared. A page left open sends
+nothing. It needs no sign-in, because it changes no record.
+
+**The link's own test needs a Mac with somebody logged in**, so it is not in the ordinary run:
+
+```sh
+cargo test -p review-desk-server --lib link -- --ignored
+```
+
 ### Which operations are answered
 
 **All thirty-six**, and the dashboard calls every one it has a screen for. One GET per
@@ -2195,10 +2271,14 @@ different from the command line's `--json`, because the two have different contr
 | -- | -- | -- |
 | `bad_request` | 400 | The body was not the shape the operation takes |
 | `invalid_value` | 400 | One value was not acceptable; `field` and `expected` say which and what |
+| `not_the_developer` | 401 | A change without the developer's cookie |
+| `wrong_address` | 403 | Run by the Millryte app, and a change was sent to a loopback address rather than to Review Desk's own |
 | `not_found` | 404 | No such review, finding, draft or rule |
 | `conflict` | 409 | The record is not in a state the request can be made against |
+| `changed_since_shown` | 409 | The draft or the brief is not the one the page showed |
 | `store_unavailable` | 500 | Review Desk is broken. The HTTP equivalent of exit 2 |
 | `github_unavailable` | 502 | A read Review Desk needed could not be made: `gh` missing or logged out |
+| `updating` | 503 | The Millryte app is updating Review Desk. Nothing was changed; try again in a moment |
 
 **Refused and broken are tellable apart without reading the message**, which is the
 command line's exit-code split carried onto the wire: `store_unavailable` is the only
