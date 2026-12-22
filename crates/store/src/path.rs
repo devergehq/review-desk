@@ -51,10 +51,10 @@ pub(crate) fn refuse_the_default_in_safe_mode(path: &Path) -> Result<()> {
             why: "name the store by its path, not by a file: address".to_string(),
         });
     }
-    // Without a home directory this cannot tell which store is the real one.
-    let Ok(default) = default_db_path() else {
+    // Without a home directory in full this cannot tell which store is the real one.
+    let Some(default) = default_db_path().ok().filter(|path| path.is_absolute()) else {
         return Err(StoreError::SafeMode {
-            why: "HOME is not set, so this may be the real store".to_string(),
+            why: "HOME is not a full path, so this may be the real store".to_string(),
         });
     };
     let why = match same_file(path, &default) {
@@ -91,10 +91,16 @@ fn same_file(one: &Path, other: &Path) -> Option<bool> {
     Some(landing(one)? == landing(other)?)
 }
 
+/// The path with nothing in it but names and `..`.
+#[cfg(unix)]
+fn plainly(path: &Path) -> PathBuf {
+    path.components().collect()
+}
+
 /// The deepest part of a path that exists, and the names still to be made in it.
 #[cfg(unix)]
 fn landing(path: &Path) -> Option<(FileId, Vec<String>)> {
-    let mut at = std::path::absolute(path).ok()?;
+    let mut at = plainly(&std::path::absolute(path).ok()?);
     let mut to_be_made = Vec::new();
     // As many links as the system itself follows before giving up.
     let mut links = 32;
@@ -108,7 +114,7 @@ fn landing(path: &Path) -> Option<(FileId, Vec<String>)> {
             if links == 0 {
                 return None;
             }
-            at = at.parent()?.join(target);
+            at = plainly(&at.parent()?.join(target));
             continue;
         }
         // There, but closed to this user: what it leads to cannot be told.
