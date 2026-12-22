@@ -51,16 +51,20 @@ pub(crate) fn refuse_the_default_in_safe_mode(path: &Path) -> Result<()> {
             why: "name the store by its path, not by a file: address".to_string(),
         });
     }
-    // Without a home directory this cannot tell which store is the real one.
-    let Ok(default) = default_db_path() else {
+    // Without a home directory in full this cannot tell which store is the real one.
+    let default = default_db_path()
+        .ok()
+        .filter(|path| path.is_absolute() && path.to_str().is_some());
+    let Some((default, folder)) = default.as_deref().and_then(|it| Some((it, it.parent()?))) else {
         return Err(StoreError::SafeMode {
-            why: "HOME is not set, so this may be the real store".to_string(),
+            why: "HOME is not a full path, so this may be the real store".to_string(),
         });
     };
-    let why = match same_file(path, &default) {
-        Some(false) => return Ok(()),
-        Some(true) => "is the real store, and a copy must not open it",
-        None => "may lead to the real store: name the copy by a plain path",
+    let why = match (same_file(path, default), is_in(path, folder)) {
+        (Some(false), Some(false)) => return Ok(()),
+        (Some(true), _) => "is the real store, and a copy must not open it",
+        (_, Some(true)) => "is in the real store's folder: keep the copy somewhere else",
+        _ => "may lead to the real store: name the copy by a plain path",
     };
     Err(StoreError::SafeMode {
         why: format!("{} {why}", path.display()),
@@ -88,19 +92,51 @@ pub(crate) fn file_id(_path: &Path) -> Option<FileId> {
 /// By device and inode, so that neither a link nor the second name a Mac has for one folder
 /// (`/Users` and `/System/Volumes/Data/Users`) gets past.
 fn same_file(one: &Path, other: &Path) -> Option<bool> {
-    Some(landing(one)? == landing(other)?)
+    let (one, other) = (landing(one)?, landing(other)?);
+    Some(one.id == other.id && one.to_be_made == other.to_be_made)
 }
 
-/// The deepest part of a path that exists, and the names still to be made in it.
+/// Whether a path is `folder` or anything inside it, or would be once made. `None` as above.
+fn is_in(path: &Path, folder: &Path) -> Option<bool> {
+    let (path, folder) = (landing(path)?, landing(folder)?);
+    if !folder.to_be_made.is_empty() {
+        return Some(path.id == folder.id && path.to_be_made.starts_with(&folder.to_be_made));
+    }
+    let there = std::fs::canonicalize(&path.there).ok()?;
+    let on_the_way: Option<Vec<_>> = there.ancestors().map(file_id).collect();
+    Some(on_the_way?.contains(&folder.id))
+}
+
+/// Where a path leads.
+struct Landing {
+    /// The deepest part of it that exists.
+    there: PathBuf,
+    id: FileId,
+    /// The names still to be made in that, the first one first.
+    to_be_made: Vec<String>,
+}
+
+/// The path with nothing in it but names and `..`.
 #[cfg(unix)]
-fn landing(path: &Path) -> Option<(FileId, Vec<String>)> {
-    let mut at = std::path::absolute(path).ok()?;
+fn plainly(path: &Path) -> PathBuf {
+    path.components().collect()
+}
+
+/// Follow a path to where it leads. `None` when it cannot be told.
+#[cfg(unix)]
+fn landing(path: &Path) -> Option<Landing> {
+    let mut at = plainly(&std::path::absolute(path).ok()?);
     let mut to_be_made = Vec::new();
     // As many links as the system itself follows before giving up.
     let mut links = 32;
     loop {
-        if let Some(found) = file_id(&at) {
-            return Some((found, to_be_made));
+        if let Some(id) = file_id(&at) {
+            to_be_made.reverse();
+            return Some(Landing {
+                there: at,
+                id,
+                to_be_made,
+            });
         }
         // A link to a file that is not there yet has to be followed by hand.
         if let Ok(target) = std::fs::read_link(&at) {
@@ -108,7 +144,7 @@ fn landing(path: &Path) -> Option<(FileId, Vec<String>)> {
             if links == 0 {
                 return None;
             }
-            at = at.parent()?.join(target);
+            at = plainly(&at.parent()?.join(target));
             continue;
         }
         // There, but closed to this user: what it leads to cannot be told.
@@ -123,7 +159,7 @@ fn landing(path: &Path) -> Option<(FileId, Vec<String>)> {
 }
 
 #[cfg(not(unix))]
-fn landing(_path: &Path) -> Option<(FileId, Vec<String>)> {
+fn landing(_path: &Path) -> Option<Landing> {
     None
 }
 
