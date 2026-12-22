@@ -297,9 +297,9 @@ fn a_screenshot_whose_item_fails_the_secret_check_is_not_attached_and_is_named()
 }
 
 /*
- * **The folder is the repository's style**, set once: tc-portal and tc-price-book file their
+ * **The folder is the repository's style**, set once: bakery and lighthouse file their
  * images under the ticket key, Fini under `pr-<n>`. DEV-1555 names
- * `pr-assets/FUE-1971/E-<id>-<slug>.png` for tc-price-book.
+ * `pr-assets/BAKE-1971/E-<id>-<slug>.png` for lighthouse.
  */
 #[test]
 fn a_ticket_repository_files_the_screenshot_under_the_ticket_key() {
@@ -313,7 +313,7 @@ fn a_ticket_repository_files_the_screenshot_under_the_ticket_key() {
         "--folder",
         "ticket",
     ]);
-    let (review, _) = cited(&desk, Some("FUE-1971"));
+    let (review, _) = cited(&desk, Some("BAKE-1971"));
     approve(&desk, &review).unwrap();
 
     let bin = fake_gh(desk.dir());
@@ -321,11 +321,11 @@ fn a_ticket_repository_files_the_screenshot_under_the_ticket_key() {
     let tree = git(&remote, &["ls-tree", "-r", "--name-only", "pr-assets"]);
     assert_eq!(
         tree.lines().collect::<Vec<_>>(),
-        ["FUE-1971/E-5-after-apply.png"]
+        ["BAKE-1971/E-5-after-apply.png"]
     );
     let body = sent(&bin)["body"].as_str().unwrap().to_string();
     assert!(
-        body.contains("/pr-assets/FUE-1971/E-5-after-apply.png)"),
+        body.contains("/pr-assets/BAKE-1971/E-5-after-apply.png)"),
         "{body}"
     );
 }

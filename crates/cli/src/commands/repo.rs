@@ -2,7 +2,7 @@
 //! screenshots go in — DEV-1554.
 //!
 //! Each repository already has its style, and a review uses it: `pr-<n>/` in
-//! `devergehq/fini`, the ticket key in `Trilogy-Care/tc-portal`. The address is composed into
+//! `devergehq/fini`, the ticket key in `bakery/storefront`. The address is composed into
 //! the body the developer signs off, so it is set here rather than guessed.
 
 use clap::Subcommand;
@@ -17,7 +17,7 @@ pub enum RepoCommand {
     /// Set or show the folder style a repository files its review screenshots under.
     ///
     /// **`pr`** (the default) files them under `pr-assets/pr-<n>/`. **`ticket`** files them
-    /// under the review's ticket key, `pr-assets/FUE-1971/`, and a review with no ticket that
+    /// under the review's ticket key, `pr-assets/BAKE-1971/`, and a review with no ticket that
     /// cites a screenshot is then refused rather than filed under `pr-<n>/`. Without
     /// `--folder` it prints the style in force.
     PrAssets {

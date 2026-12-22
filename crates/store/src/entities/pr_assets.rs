@@ -81,7 +81,7 @@ impl PostedShot {
 pub enum PrAssetsFolder {
     /// `pr-<n>/`, as `devergehq/fini` does. The default.
     Pr,
-    /// The review's ticket key, `FUE-1971/`, as `Trilogy-Care/tc-portal` does.
+    /// The review's ticket key, `BAKE-1971/`, as `bakery/storefront` does.
     Ticket,
 }
 

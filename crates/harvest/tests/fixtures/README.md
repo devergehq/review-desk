@@ -6,7 +6,9 @@ thread resolved, and three commits after the commit the review read.
 
 Nothing here was hand-written, and the one derived file is named below. Each file is what
 `gh` printed, narrowed with `jq` to the fields `crates/harvest/src/wire.rs` reads — the
-patches, bodies, logins, shas, titles, counts and times are verbatim.
+patches, bodies, logins, shas, titles, counts and times are verbatim, except that private
+names quoted in the text are stand-ins (`globex`, `ACME-`). A blob edited that way no longer
+hashes to its `oid`.
 
 **`pull_request.json` was re-captured on 9 October 2026**, when DEV-862 widened that read
 to the title and the changed-line count the local server records for a review started from
