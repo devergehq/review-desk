@@ -45,8 +45,8 @@ import { cli, scratch, serve, stop, type Serving, signedIn } from './harness'
 const LONG_REPO = 'devergehq/reviewdeskdashboardandcontractfixtures'
 
 /** The ticket, and the address the session was given for it. */
-const TICKET = 'ACME-2045'
-const TICKET_URL = 'https://linear.app/deverge/issue/ACME-2045'
+const TICKET = 'ACME-8317'
+const TICKET_URL = 'https://linear.app/deverge/issue/ACME-8317'
 
 /** The two widths the criterion names: the boards' own width, and a phone. */
 const WIDTHS = [
@@ -66,7 +66,7 @@ test.beforeAll(async () => {
     '--repo',
     LONG_REPO,
     '--pr',
-    '1284',
+    '2291',
     '--head',
     '9f3c1ab',
     '--title',
@@ -170,7 +170,7 @@ for (const { name, width, height } of WIDTHS) {
     await expect(ticket).toBeVisible()
     await expect(pull).toHaveAttribute(
       'href',
-      `https://github.com/${LONG_REPO}/pull/1284`,
+      `https://github.com/${LONG_REPO}/pull/2291`,
     )
     await expect(ticket).toHaveAttribute('href', TICKET_URL)
     await expect(ticket).toContainText(TICKET)
@@ -211,11 +211,11 @@ for (const { name, width, height } of WIDTHS) {
      */
     await page.goto(`${serving.url}reviews`)
 
-    const row = page.locator('#panel-every .queue-line').filter({ hasText: '#1284' })
+    const row = page.locator('#panel-every .queue-line').filter({ hasText: '#2291' })
     await expect(row).toBeVisible()
-    await expect(row.getByRole('link', { name: /pull request #1284/ })).toHaveAttribute(
+    await expect(row.getByRole('link', { name: /pull request #2291/ })).toHaveAttribute(
       'href',
-      `https://github.com/${LONG_REPO}/pull/1284`,
+      `https://github.com/${LONG_REPO}/pull/2291`,
     )
     await expect(row.getByRole('link', { name: /on the tracker/ })).toHaveAttribute(
       'href',
@@ -266,12 +266,12 @@ test('pressing a row’s link opens that link, and leaves the review alone', asy
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`${serving.url}reviews`)
 
-  const row = page.locator('#panel-every .queue-line').filter({ hasText: '#1284' })
+  const row = page.locator('#panel-every .queue-line').filter({ hasText: '#2291' })
   await expect(row).toBeVisible()
   const before = page.url()
 
   for (const [what, name, wanted] of [
-    ['the pull request', /pull request #1284/, `https://github.com/${LONG_REPO}/pull/1284`],
+    ['the pull request', /pull request #2291/, `https://github.com/${LONG_REPO}/pull/2291`],
     ['the ticket', /on the tracker/, TICKET_URL],
   ] as const) {
     const [opened] = await Promise.all([
