@@ -12,7 +12,7 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -669,11 +669,10 @@ function seedStructured(directory: string, database: string): number {
  * DEV-930 such a review was in no group on any screen and reachable only by typing its id.
  * That is the complaint the issue was opened about, and this is the record it is about.
  *
- * **It is the only posted review the command line can make.** Approving a draft is the
- * developer's act and happens in the dashboard, and `draft posted` refuses a draft that is
- * not approved — so a seed cannot carry a review posted the ordinary way at all. Nothing in
- * this suite runs `draft posted`: the acceptance path signs a draft off in the browser and
- * stops there, which is where the boundary it exists to test ends.
+ * **It is the only posted review the command line can make by itself.** Approving a draft
+ * is the developer's act and has no command, and both `post` and `draft posted` refuse a
+ * draft that is not approved. A round that was really signed off and posted needs a server
+ * to sign it off through: {@link signOffAndPost}, which `seedMerged` uses for its round 1.
  *
  * Nothing has harvested it, which is every review until `review-desk harvest` runs: its
  * pull-request state is unknown and its three figures are unmeasured, which is the half of
@@ -729,6 +728,73 @@ function seedPosted(directory: string, database: string): number {
 }
 
 /**
+ * Sign a ready draft off and post it, by the two paths a real one takes — DEV-1666.
+ *
+ * **The sign-off goes through the API**, on a server started for it and stopped again,
+ * because no command approves a draft. **The post is `review-desk post`**, so the draft
+ * becomes `posted` in the same transaction that records the GitHub review.
+ *
+ * **Nothing leaves the machine.** `post` runs `gh` from its `PATH`, and that `PATH` is one
+ * directory holding one stand-in. The stand-in answers the one call that creates this
+ * review and refuses any other, so a change to what `post` sends fails here, loudly.
+ */
+async function signOffAndPost(
+  directory: string,
+  database: string,
+  { reviewId, repo, pr, githubReviewId }: {
+    reviewId: number
+    repo: string
+    pr: string
+    githubReviewId: number
+  },
+): Promise<void> {
+  const serving = await serve(database)
+  try {
+    const draft = `${serving.url}api/v1/reviews/${reviewId}/draft`
+    const headers = { 'content-type': 'application/json', 'cookie': `rd_developer=${serving.cookie}` }
+    const { shown } = await (await fetch(draft, { headers })).json() as { shown: unknown }
+    const answer = await fetch(`${draft}/approve`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ event: 'comment', shown }),
+    })
+    if (!answer.ok) {
+      throw new Error(`signing off review ${reviewId} answered ${answer.status}: ${await answer.text()}`)
+    }
+  }
+  finally {
+    await stop(serving)
+  }
+
+  const bin = join(directory, `gh-for-review-${reviewId}`)
+  mkdirSync(bin)
+  const gh = join(bin, 'gh')
+  writeFileSync(gh, [
+    '#!/bin/sh',
+    `if [ "$*" != 'api --method POST repos/${repo}/pulls/${pr}/reviews --input -' ]; then`,
+    '  echo "the stand-in gh does not answer: $*" >&2',
+    '  exit 1',
+    'fi',
+    '/bin/cat > /dev/null',
+    `echo '{"id": ${githubReviewId}, "state": "COMMENTED"}'`,
+    '',
+  ].join('\n'))
+  chmodSync(gh, 0o755)
+
+  execFileSync(BINARY, [
+    'post',
+    String(reviewId),
+    '--session',
+    'seeded-session',
+    '--go-ahead-at',
+    String(Math.floor(Date.now() / 1000)),
+  ], {
+    env: { ...process.env, PATH: bin, REVIEW_DESK_DB: database, REVIEW_DESK_RULEBOOK: '' },
+    encoding: 'utf8',
+  })
+}
+
+/**
  * **Four rounds of one merged pull request, three posted and one not** — the record
  * DEV-957 was raised from, in the browser.
  *
@@ -764,13 +830,13 @@ function seedPosted(directory: string, database: string): number {
  * the round a review was posted on. A dashboard that read the round's own column would show
  * three of these four rounds as open on a pull request that merged a week ago.
  */
-function seedMerged(directory: string, database: string): number[] {
+async function seedMerged(directory: string, database: string): Promise<number[]> {
   const repo = 'globex/portal'
   const pr = '9568'
   const rounds: number[] = []
   const heads = ['e5f6a75', 'f6a7b86', 'a7b8c97', 'b8c9d08']
 
-  heads.forEach((head, index) => {
+  for (const [index, head] of heads.entries()) {
     const opened = cli(database, [
       'review',
       'open',
@@ -830,13 +896,20 @@ function seedMerged(directory: string, database: string): number[] {
      * **Every round but the last posts, and that is what makes four rounds reachable.**
      * Since DEV-962 a new commit on an *unposted* round moves that round's head instead of
      * opening the next one — so without this the four heads in this list would be one round
-     * that moved three times. `review link --github-review` is the one way the command line
-     * says a review was posted; Review Desk posts nothing itself.
+     * that moved three times.
+     *
+     * **Round 1 is signed off and posted for real**, because a test reads its draft page and
+     * that page says what the draft's own status says. `review link --github-review` records
+     * the GitHub review and leaves the draft `ready`, which is enough for rounds 2 and 3:
+     * all they do is let the next round open.
      *
      * The last round is left unposted on purpose: it is the draft on a merged pull request
      * that DEV-957's "says so and cannot be signed off" is measured against.
      */
-    if (index < heads.length - 1) {
+    if (index === 0) {
+      await signOffAndPost(directory, database, { reviewId, repo, pr, githubReviewId: 4_100_001 })
+    }
+    else if (index < heads.length - 1) {
       cli(database, [
         'review',
         'link',
@@ -848,7 +921,7 @@ function seedMerged(directory: string, database: string): number[] {
     }
 
     rounds.push(reviewId)
-  })
+  }
 
   const recording = join(directory, 'recorded-9568')
   mkdirSync(recording, { recursive: true })
@@ -997,9 +1070,9 @@ function seedMovedHead(directory: string, database: string): number {
   return reviewId
 }
 
-export function seed(
+export async function seed(
   directory: string,
-): {
+): Promise<{
   database: string
   reviewId: number
   waivedReviewId: number
@@ -1010,7 +1083,7 @@ export function seed(
   reviewRequestPr: number
   mergedReviewIds: number[]
   movedHeadReviewId: number
-} {
+}> {
   const database = join(directory, 'seeded.db')
 
   const opened = cli(database, [
@@ -1256,7 +1329,7 @@ Ran the job twice against a local endpoint that 500s once, and counted the deliv
     postedReviewId: seedPosted(directory, database),
     requestedReviewId: seedRequested(database),
     reviewRequestPr: seedReviewRequest(database),
-    mergedReviewIds: seedMerged(directory, database),
+    mergedReviewIds: await seedMerged(directory, database),
     movedHeadReviewId: seedMovedHead(directory, database),
   }
 }

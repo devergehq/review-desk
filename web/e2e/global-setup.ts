@@ -32,7 +32,7 @@ export default async function globalSetup() {
     reviewRequestPr,
     mergedReviewIds,
     movedHeadReviewId,
-  } = seed(directory)
+  } = await seed(directory)
   /* The two share nothing, so they boot together rather than one after the other. */
   const [seeded, empty] = await Promise.all([serve(database), serve(fresh(directory))])
 
