@@ -327,6 +327,33 @@ fn the_default_store_is_refused_however_it_is_named() {
     }
 }
 
+/// Without `HOME` nobody can say which store is the real one, so none is opened.
+#[test]
+fn no_store_is_opened_when_there_is_no_home_to_compare_it_with() {
+    let trapped = Trapped::new();
+    let store = trapped.home.path().join(".review-desk/review-desk.db");
+    review_desk_store::Store::open(&store).unwrap();
+    let before = std::fs::read(&store).unwrap();
+    let open = |safe_mode: &str, home: Option<&str>| {
+        let mut command = trapped.command(Some(&store), safe_mode);
+        command.env_remove("HOME").env_remove("USERPROFILE");
+        command.envs(home.map(|home| ("HOME", home)));
+        command
+            .args("review open --repo a/b --pr 1 --head c0ffee1".split_whitespace())
+            .output()
+            .unwrap()
+    };
+    for home in [None, Some("")] {
+        let output = open("1", home);
+        assert_eq!(output.status.code(), Some(1), "{home:?}");
+        assert!(said(&output).contains("safe mode: "), "{}", said(&output));
+        assert!(std::fs::read(&store).unwrap() == before, "{home:?}");
+    }
+    // By hand a named store needs no home.
+    let output = open("0", None);
+    assert!(output.status.success(), "{}", said(&output));
+}
+
 /// `serve` as a person runs it, but with nothing on its standard input.
 struct Served {
     child: Child,

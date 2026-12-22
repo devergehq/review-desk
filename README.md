@@ -1591,7 +1591,7 @@ value but empty and `0` turns it on, for every command and everything they start
 
 | In safe mode | |
 | -- | -- |
-| The default database | Refused, by its path, by a link to it, or because `REVIEW_DESK_DB` is not set. So is a value that starts with `file:`, and a path that cannot be followed, such as one with `..` after a folder that is not there |
+| The default database | Refused, by its path, by a link to it, or because `REVIEW_DESK_DB` is not set. With no `HOME` every store is refused, because nobody can tell which is the real one. So is a value that starts with `file:`, and a path that cannot be followed, such as one with `..` after a folder that is not there |
 | Allele | Never asked, not even to read. `--allele-socket` is refused |
 | GitHub | Read when a command asks for it, never written to: `review-desk post` is refused before it records anything |
 | The rulebook | Not run, unless `RULEBOOK_DB` names a copy of its store |

@@ -51,9 +51,11 @@ pub(crate) fn refuse_the_default_in_safe_mode(path: &Path) -> Result<()> {
             why: "name the store by its path, not by a file: address".to_string(),
         });
     }
-    // Without a home directory there is no default to protect.
+    // Without a home directory this cannot tell which store is the real one.
     let Ok(default) = default_db_path() else {
-        return Ok(());
+        return Err(StoreError::SafeMode {
+            why: "HOME is not set, so this may be the real store".to_string(),
+        });
     };
     let why = match same_file(path, &default) {
         Some(false) => return Ok(()),
