@@ -12,7 +12,7 @@
  *
  * ```
  * The author replied to F10
- * {"basis":"compare 633e04a...65eff63","commit":"65eff63","file":"app/Reporting/…
+ * {"basis":"compare 5d2b81c...7c3fa92","commit":"7c3fa92","file":"app/Reporting/…
  * ```
  *
  * — a row of JSON running off the page, over a review whose whole story the developer
@@ -137,7 +137,7 @@ interface HarvestFacts {
  *
  * Private, and the only parser. `JSON.parse` accepts a bare number, a bare string and
  * `null` as well as an object, so the result is tested for being an object — without
- * which `"65eff63"` would parse happily and a sentence would be composed from a detail
+ * which `"7c3fa92"` would parse happily and a sentence would be composed from a detail
  * that is a plain word.
  */
 function facts(detail: string | null | undefined): HarvestFacts | null {
@@ -150,7 +150,7 @@ function facts(detail: string | null | undefined): HarvestFacts | null {
  * A detail parsed, when it parses as an object or an array — and `null` for everything
  * else, **including a bare value that `JSON.parse` happens to accept.**
  *
- * `JSON.parse('"65eff63"')` and `JSON.parse('7')` both succeed, and neither result is a
+ * `JSON.parse('"7c3fa92"')` and `JSON.parse('7')` both succeed, and neither result is a
  * record of a read: a developer who typed a commit id into `outcome add --detail` typed
  * prose, and prose is what [`freeDetail`] hands back. What this answers non-null for is a
  * structure, which is the one thing that must never reach a screen.
@@ -538,7 +538,7 @@ export function rejectionReason(outcome: OutcomeLike): string | null {
 /**
  * One outcome as one line, for a cell that has room for one.
  *
- * `F10 · the code at line 93 changed in 65eff63`, which is the issue's own example. A
+ * `F10 · the code at line 93 changed in 7c3fa92`, which is the issue's own example. A
  * reply's words are quoted into the line, with their whitespace collapsed: the queue's
  * cell is one line and a reply written as three paragraphs would otherwise arrive with its
  * newlines in it. The row that draws this clips what does not fit, and the whole string is

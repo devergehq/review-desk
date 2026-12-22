@@ -38,7 +38,7 @@
  * thing that can be got wrong and a thing a keyboard gets round.
  *
  * **So the meta line is what left the anchor, and the links went into it.** DEV-957:
- * "On most rows it sits alone on a line under the pull request number, and on the #9568
+ * "On most rows it sits alone on a line under the pull request number, and on the #2350
  * row it floats top right above the action. It belongs inline with the repository and
  * ticket line under the title." A column of links at the end of the row was the only
  * place they could go while the whole row was one anchor; moving the *meta* out instead
@@ -623,7 +623,7 @@ const ticket = computed(() => ticketUrl(props.ticketHref))
    * own lines here — both bases are wider than a 358-pixel line, so both wrapped — and the
    * grid replaced the bases. Without this a row whose status cell holds one short word,
    * like `done`, shrinks to that word's width and the age cell rides up beside it: found in
-   * the phone shot of this change, on #9541.
+   * the phone shot of this change, on #2316.
    */
   .about,
   .what {

@@ -29,7 +29,7 @@ fn begin(desk: &Desk, review: &str) {
 #[test]
 fn a_new_commit_on_an_unposted_round_moves_it_and_says_so() {
     let desk = Desk::new();
-    let review = open_review(&desk, "acme/portal", "41", "4d9464f");
+    let review = open_review(&desk, "acme/portal", "41", "8e1b6d3");
     begin(&desk, &review);
 
     let moved = desk.json(&[
@@ -45,7 +45,7 @@ fn a_new_commit_on_an_unposted_round_moves_it_and_says_so() {
 
     assert_eq!(moved["action"], "head_moved");
     assert_eq!(moved["created"], false);
-    assert_eq!(moved["head_moved_from"], "4d9464f");
+    assert_eq!(moved["head_moved_from"], "8e1b6d3");
     assert_eq!(moved["review"]["id"].to_string(), review);
     assert_eq!(moved["review"]["round"], 1, "no round was spent");
     assert_eq!(moved["review"]["head_sha"], "a41c9e2");
@@ -61,7 +61,7 @@ fn a_new_commit_on_an_unposted_round_moves_it_and_says_so() {
 #[test]
 fn a_new_commit_after_a_post_opens_the_next_round() {
     let desk = Desk::new();
-    let review = open_review(&desk, "acme/portal", "42", "4d9464f");
+    let review = open_review(&desk, "acme/portal", "42", "8e1b6d3");
     begin(&desk, &review);
     post_round(&desk, &review);
 
@@ -85,7 +85,7 @@ fn a_new_commit_after_a_post_opens_the_next_round() {
 #[test]
 fn the_same_commit_again_is_unchanged() {
     let desk = Desk::new();
-    open_review(&desk, "acme/portal", "43", "4d9464f");
+    open_review(&desk, "acme/portal", "43", "8e1b6d3");
 
     let again = desk.json(&[
         "review",
@@ -95,7 +95,7 @@ fn the_same_commit_again_is_unchanged() {
         "--pr",
         "43",
         "--head",
-        "4d9464f",
+        "8e1b6d3",
     ]);
 
     assert_eq!(again["action"], "unchanged");
@@ -114,7 +114,7 @@ fn commits_that_only_brought_the_base_branch_in_change_nothing() {
         "--pr",
         "44",
         "--head",
-        "4d9464f",
+        "8e1b6d3",
         "--changed-lines",
         "214",
     ]);
@@ -136,7 +136,7 @@ fn commits_that_only_brought_the_base_branch_in_change_nothing() {
     assert_eq!(base["created"], false);
     assert_eq!(base["head_moved_from"], serde_json::Value::Null);
     assert_eq!(
-        base["review"]["head_sha"], "4d9464f",
+        base["review"]["head_sha"], "8e1b6d3",
         "the head did not move"
     );
     assert_eq!(
@@ -154,7 +154,7 @@ fn review_open_still_prints_the_id_and_nothing_else() {
     // The whole of what a shell caller has to do is `ID=$(review-desk review open …)`, and
     // the four actions must not change that.
     let desk = Desk::new();
-    let id = open_review(&desk, "acme/portal", "45", "4d9464f");
+    let id = open_review(&desk, "acme/portal", "45", "8e1b6d3");
     assert!(id.parse::<i64>().is_ok(), "{id}");
 
     let moved = desk.run(&[
@@ -189,7 +189,7 @@ fn review_open_says_whether_anybody_has_begun_on_the_round_it_hands_back() {
     // already at work or dispatches one, and a second call to find that out is a second
     // thing that can fail between them.
     let desk = Desk::new();
-    let review = open_review(&desk, "acme/portal", "52", "4d9464f");
+    let review = open_review(&desk, "acme/portal", "52", "8e1b6d3");
     begin(&desk, &review);
 
     let moved = desk.json(&[
@@ -216,7 +216,7 @@ fn review_open_says_whether_anybody_has_begun_on_the_round_it_hands_back() {
         "--pr",
         "53",
         "--head",
-        "4d9464f",
+        "8e1b6d3",
     ]);
     assert_eq!(fresh["action"], "created");
     assert_eq!(fresh["started"], false);
@@ -228,7 +228,7 @@ fn a_round_of_a_pull_request_out_of_play_is_out_of_play_too() {
     // request is still a draft on GitHub. The round it opens must not put the request back
     // in front of a session.
     let desk = Desk::new();
-    let first = open_review(&desk, "acme/portal", "54", "4d9464f");
+    let first = open_review(&desk, "acme/portal", "54", "8e1b6d3");
     post_round(&desk, &first);
     desk.run(&[
         "review",
@@ -278,7 +278,7 @@ fn a_round_of_a_pull_request_out_of_play_is_out_of_play_too() {
 #[test]
 fn review_find_says_whether_anybody_has_begun() {
     let desk = Desk::new();
-    let review = open_review(&desk, "acme/portal", "46", "4d9464f");
+    let review = open_review(&desk, "acme/portal", "46", "8e1b6d3");
 
     let before = desk.json(&["review", "find", "--repo", "acme/portal", "--pr", "46"]);
     assert_eq!(
@@ -295,7 +295,7 @@ fn review_find_says_whether_anybody_has_begun() {
         review,
         "and the row is still the review's own fields, with one key more"
     );
-    assert_eq!(after["reviews"][0]["head_sha"], "4d9464f");
+    assert_eq!(after["reviews"][0]["head_sha"], "8e1b6d3");
 }
 
 #[test]
@@ -312,7 +312,7 @@ fn a_session_that_opens_with_its_id_has_started_on_the_first_call() {
         "--pr",
         "47",
         "--head",
-        "4d9464f",
+        "8e1b6d3",
         "--session",
         "allele-ae03f8ce",
     ]);
@@ -328,7 +328,7 @@ fn a_session_that_opens_with_its_id_has_started_on_the_first_call() {
 #[test]
 fn a_pull_request_out_of_play_leaves_the_work_list_and_comes_back() {
     let desk = Desk::new();
-    let review = open_review(&desk, "acme/portal", "48", "4d9464f");
+    let review = open_review(&desk, "acme/portal", "48", "8e1b6d3");
 
     let work = desk.json(&["work", "list"]);
     assert_eq!(work["work"][0]["review_id"].to_string(), review);
@@ -366,7 +366,7 @@ fn a_pull_request_out_of_play_leaves_the_work_list_and_comes_back() {
 #[test]
 fn a_withdrawn_request_says_which_of_the_two_reasons_it_is() {
     let desk = Desk::new();
-    open_review(&desk, "acme/portal", "49", "4d9464f");
+    open_review(&desk, "acme/portal", "49", "8e1b6d3");
 
     let out = desk.run(&[
         "review",
@@ -387,7 +387,7 @@ fn a_withdrawn_request_says_which_of_the_two_reasons_it_is() {
 #[test]
 fn a_reason_that_is_not_one_of_the_two_is_refused_by_name() {
     let desk = Desk::new();
-    open_review(&desk, "acme/portal", "50", "4d9464f");
+    open_review(&desk, "acme/portal", "50", "8e1b6d3");
 
     let failure = desk
         .command()

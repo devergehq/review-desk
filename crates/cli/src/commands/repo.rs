@@ -17,7 +17,7 @@ pub enum RepoCommand {
     /// Set or show the folder style a repository files its review screenshots under.
     ///
     /// **`pr`** (the default) files them under `pr-assets/pr-<n>/`. **`ticket`** files them
-    /// under the review's ticket key, `pr-assets/BAKE-1971/`, and a review with no ticket that
+    /// under the review's ticket key, `pr-assets/BAKE-41/`, and a review with no ticket that
     /// cites a screenshot is then refused rather than filed under `pr-<n>/`. Without
     /// `--folder` it prints the style in force.
     PrAssets {

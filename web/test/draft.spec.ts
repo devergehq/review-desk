@@ -614,7 +614,7 @@ describe('the open index, which the preview folds rather than drops', () => {
       '',
       '| | Where | Finding | Fixed in |',
       '| -- | -- | -- | -- |',
-      '| 🟠 Should · F28 | `Policy.php:155` | the gate threw | 2f1a5f1 |',
+      '| 🟠 Should · F28 | `Policy.php:155` | the gate threw | 3c7d0e4 |',
     ].join('\n')
 
     const { body, indexRows } = foldOpenIndex(both)
@@ -660,7 +660,7 @@ describe('the body as blocks', () => {
   const BODY = [
     '**5 Should · 4 Nit — 9 open, no blockers.** The shape is right.',
     '',
-    '**Method** · read the diff at `3ab019bf`.',
+    '**Method** · read the diff at `6fb28d1c`.',
     '',
     '### Problem fit',
     '',

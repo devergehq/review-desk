@@ -795,14 +795,14 @@ fn review_find_answers_for_the_repository_however_it_was_typed() {
         "--repo",
         "Globex/Portal",
         "--pr",
-        "9585",
+        "2372",
         "--head",
         "abc1234",
         "--title",
         "A review",
     ]);
 
-    let found = desk.json(&["review", "find", "--repo", "Globex/portal", "--pr", "9585"]);
+    let found = desk.json(&["review", "find", "--repo", "Globex/portal", "--pr", "2372"]);
     assert_eq!(
         found["reviews"].as_array().expect("reviews").len(),
         1,
@@ -813,13 +813,13 @@ fn review_find_answers_for_the_repository_however_it_was_typed() {
         "and the answer carries the spelling the record holds"
     );
 
-    let plain = desk.run(&["review", "find", "--repo", "GLOBEX/PORTAL", "--pr", "9585"]);
+    let plain = desk.run(&["review", "find", "--repo", "GLOBEX/PORTAL", "--pr", "2372"]);
     assert!(plain.starts_with("1 round 1 head abc1234"), "{plain}");
 
     // And an empty answer names what was searched rather than what was typed, which is
     // the half that hid the fault.
-    let none = desk.run(&["review", "find", "--repo", "Globex/Nothing", "--pr", "9585"]);
-    assert_eq!(none, "no reviews of globex/nothing#9585");
+    let none = desk.run(&["review", "find", "--repo", "Globex/Nothing", "--pr", "2372"]);
+    assert_eq!(none, "no reviews of globex/nothing#2372");
 }
 
 #[test]

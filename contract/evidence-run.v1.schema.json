@@ -141,7 +141,7 @@
         },
         "dependencies": {
           "type": "array",
-          "description": "Services the change runs against (another app, a local Portal) and the version used. `brought_forward` when the run had to update one before the change would run: that is a fact about the environment, not a workaround in the change.",
+          "description": "Services the change runs against (another app, a local Bakery) and the version used. `brought_forward` when the run had to update one before the change would run: that is a fact about the environment, not a workaround in the change.",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -371,7 +371,7 @@
         "evidence": { "$ref": "#/$defs/evidenceIds" },
         "status": { "$ref": "#/$defs/status" },
         "note": { "type": "string" },
-        "blocked_by": { "type": "string", "description": "For a row that is not_met, partial or not_run only because work outside this change has not landed (an API a later ticket builds): what it waits for, e.g. \"FUE-1970 (R5)\". The row still counts as not met; the verdict may be ready_with_fixes rather than request_changes on its account." },
+        "blocked_by": { "type": "string", "description": "For a row that is not_met, partial or not_run only because work outside this change has not landed (an API a later ticket builds): what it waits for, e.g. \"BAK-15 (R2)\". The row still counts as not met; the verdict may be ready_with_fixes rather than request_changes on its account." },
         "flows": { "type": "array", "items": { "type": "string" } },
         "history": {
           "type": "array",

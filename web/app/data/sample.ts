@@ -196,7 +196,7 @@ function reviewById(id: number): ReviewDetail | undefined {
  * **The state is the pull request's and the fixture keeps a copy of it per round**, which
  * is the record's own shape: only the round a harvest read gets its copy written. So
  * reading `detail.review.pr_state` answers a question about one round's last reading, and
- * that was the whole of DEV-957 — Patrick's #9568 has four rounds and one harvest between
+ * that was the whole of DEV-957 — Patrick's #2350 has four rounds and one harvest between
  * them, and the queue held three drafts on a merged pull request for ever.
  *
  * The highest-numbered round that holds a state decides it, which is the server's
@@ -335,7 +335,7 @@ function outstandingRequests(): SampleReviewRequest[] {
  * Whether this is the newest round of its pull request.
  *
  * **An unposted round a newer round supersedes can never be the review that posts**, so it
- * is not work waiting on anybody — DEV-957's comment, where #9541 drew two rows, round 1
+ * is not work waiting on anybody — DEV-957's comment, where #2316 drew two rows, round 1
  * and round 2 both "Draft ready". It counts every round, dismissed or finished, which is
  * the server's `NEWEST_ROUND` and its argument: filtering the arithmetic too would make
  * round 1 the live round again the moment round 2 was dismissed.
@@ -349,7 +349,7 @@ function isNewestRound(detail: ReviewDetail): boolean {
  * Every round of this review's pull request, as `GET /reviews/{id}` carries them.
  *
  * **Derived at the moment it is read, for the reason `notForSigning` gives**: the fixtures
- * already hold every round as a review of its own — `globex/portal#9568` is four of them —
+ * already hold every round as a review of its own — `globex/portal#2350` is four of them —
  * so a `rounds` array written into `reviews.json` would be a second copy of what the
  * reviews beside it say, and the two could come to disagree about which round posted.
  *
@@ -390,7 +390,7 @@ function roundsOf(detail: ReviewDetail): RoundSummary[] {
         /*
          * **Whether that round wrote a brief, which is the question itself.** Nothing
          * carries a brief between rounds, so a round holds one or holds none — and the
-         * fixtures say so directly: `#9568` round 1 has none and round 2 has one, which is
+         * fixtures say so directly: `#2350` round 1 has none and round 2 has one, which is
          * the case that makes guessing the first round wrong.
          */
         brief_written: one.brief != null,
@@ -812,7 +812,7 @@ function inbox(): Inbox {
      */
     .filter(pair => pair.owner != null && !isOffTheDesk(pair.owner))
     /*
-     * **And only the newest round.** DEV-957's comment measured it: #9541 drew two rows,
+     * **And only the newest round.** DEV-957's comment measured it: #2316 drew two rows,
      * round 1 and round 2 both "Draft ready", and signing round 1 off would have asked a
      * session to post a review of a commit the author has pushed past. A superseded
      * *posted* draft is not in this group anyway — its status is `posted`, not `ready` —

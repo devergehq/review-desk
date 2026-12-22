@@ -462,7 +462,7 @@ paths:
         `review open` would have done had DEV-962's rule existed when the commit arrived:
         the folded round's head is recorded against the newest round as a `folded` head
         update, and the empty row goes. So the history survives the row — "the request was
-        at `4d9464f` before it was at `a41c9e2`" stays answerable — which is the difference
+        at `8e1b6d3` before it was at `a41c9e2`" stays answerable — which is the difference
         between folding and deleting.
 
         **Offered only for a round that holds nothing**: no brief, no finding, no draft and
@@ -3806,8 +3806,8 @@ components:
         flow_before_caption:
           type: [string, 'null']
           description: |
-            The sub-caption above the before flow — "The staff page handles OAuth
-            sign-in".
+            The sub-caption above the before flow — "The shop counter takes
+            wholesale orders".
         flow_after_caption:
           type: [string, 'null']
           description: The sub-caption above the after flow.
@@ -4423,7 +4423,7 @@ components:
             - $ref: '#/components/schemas/HeadUpdates'
           description: |
             **What has happened to this round's head commit since it was opened**, with the
-            counts the review page's "Updated for 3 commits since `4d9464f`" is written
+            counts the review page's "Updated for 3 commits since `8e1b6d3`" is written
             from.
 
             Always served, and empty — `moved: 0`, `since_sha: null`, no rows — on a round
@@ -5738,7 +5738,7 @@ components:
 
             **Here because the queue draws one row per pull request.** A reply is always on
             the round that was *posted*, which can be an earlier round than the one the row
-            is numbered for — `globex/portal#9585` had its round 1 posted and replied to while
+            is numbered for — `globex/portal#2372` had its round 1 posted and replied to while
             round 2 was still a draft, which is DEV-957's own record. A row saying "the
             author has replied too" under the number of a different round leaves a reader
             to work out which review the reply was on; with this it says "replied to
@@ -6572,7 +6572,7 @@ components:
       description: |
         What has happened to this round's head commit, with the counts the page reads.
 
-        **This is the sentence "Updated for 3 commits since `4d9464f`" and the evidence
+        **This is the sentence "Updated for 3 commits since `8e1b6d3`" and the evidence
         under it.** Since DEV-962 a new commit on an unposted round moves that round rather
         than opening the next one, so the page has to be able to say the round is no longer
         of the commit the developer was shown — and the code review has to be able to show

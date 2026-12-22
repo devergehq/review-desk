@@ -119,7 +119,7 @@ pub fn run(command: &EvidenceCommand) -> Result<Report> {
     }
 }
 
-/// `evidence run 3 of review 7 at 0077f5d: ready_with_fixes`, its counts, and its page.
+/// `evidence run 3 of review 7 at 1c94be7: ready_with_fixes`, its counts, and its page.
 fn line(run: &EvidenceRun) -> String {
     let mut lines = vec![
         format!(

@@ -79,15 +79,15 @@ describe('the round timeline', () => {
   it('says it was updated for the commits since the round was opened', async () => {
     const page = await timeline([round({ round: 1 })], {
       ...nothingMoved(),
-      since_sha: '4d9464f',
+      since_sha: '8e1b6d3',
       moved: 1,
       commits: 3,
       last_at: '2026-10-11T07:12:00Z',
       updates: [
-        { kind: 'moved', from_sha: '4d9464f', to_sha: 'a41c9e2', at: '2026-10-11T07:12:00Z' },
+        { kind: 'moved', from_sha: '8e1b6d3', to_sha: 'a41c9e2', at: '2026-10-11T07:12:00Z' },
       ],
     })
-    expect(page.text()).toContain('Updated for 3 commits since 4d9464f')
+    expect(page.text()).toContain('Updated for 3 commits since 8e1b6d3')
   })
 
   it('says a base-branch merge changed nothing', async () => {
@@ -95,8 +95,8 @@ describe('the round timeline', () => {
       ...nothingMoved(),
       base_only: 2,
       updates: [
-        { kind: 'base_only', from_sha: '4d9464f', to_sha: '7e2a9d3', at: '2026-10-11T07:12:00Z' },
-        { kind: 'base_only', from_sha: '4d9464f', to_sha: '8f3b1c4', at: '2026-10-11T09:00:00Z' },
+        { kind: 'base_only', from_sha: '8e1b6d3', to_sha: '7e2a9d3', at: '2026-10-11T07:12:00Z' },
+        { kind: 'base_only', from_sha: '8e1b6d3', to_sha: '8f3b1c4', at: '2026-10-11T09:00:00Z' },
       ],
     })
     expect(page.text()).toContain('brought the base branch in and changed nothing')

@@ -334,8 +334,8 @@ describe('the queue', () => {
     /*
      * **The heading counts the rows it draws, and the assertion is that identity rather
      * than a number.** DEV-957's comment: "The queue heading counts pull requests, not
-     * rounds" — Patrick's screen read "12 reviews need you" over a list naming #9541
-     * twice, #9585 twice and #9568 at least twice. Taken from the rows, the claim survives
+     * rounds" — Patrick's screen read "12 reviews need you" over a list naming #2316
+     * twice, #2372 twice and #2350 at least twice. Taken from the rows, the claim survives
      * a fixture being added, which is what a literal here does not: this number moved
      * three times in two issues.
      */
@@ -359,28 +359,28 @@ describe('the queue', () => {
 
   it('draws one row for a pull request with two unposted rounds', async () => {
     /*
-     * **`globex/portal#9541`, which is Patrick's own record from DEV-957's comment**: rounds 1
+     * **`globex/portal#2316`, which is Patrick's own record from DEV-957's comment**: rounds 1
      * and 2, both "Draft ready", two rows. Round 1's draft can never be the review that
      * posts, so the store no longer offers it and one row is left — round 2's, which is
      * where its link goes.
      */
     const page = await shown(Inbox)
-    const rows = needsYouRows(page).filter(row => row.text().includes('#9541'))
-    expect(rows, 'one row for #9541').toHaveLength(1)
+    const rows = needsYouRows(page).filter(row => row.text().includes('#2316'))
+    expect(rows, 'one row for #2316').toHaveLength(1)
     expect(rows[0]!.text()).toContain('round 2')
     expect(rows[0]!.find('.row').attributes('href')).toBe('/reviews/61')
   })
 
   it('draws one row for a pull request whose posted round was replied to', async () => {
     /*
-     * **`globex/portal#9585`**, which drew two rows: its posted round 1, where the author had
+     * **`globex/portal#2372`**, which drew two rows: its posted round 1, where the author had
      * replied, and its round 2 draft. One row now, numbered for round 2 — and the reply is
      * still on it, with the round it was left on, because the author answering is a real
      * thing the developer has to read and the row it is drawn on is numbered differently.
      */
     const page = await shown(Inbox)
-    const rows = needsYouRows(page).filter(row => row.text().includes('#9585'))
-    expect(rows, 'one row for #9585').toHaveLength(1)
+    const rows = needsYouRows(page).filter(row => row.text().includes('#2372'))
+    expect(rows, 'one row for #2372').toHaveLength(1)
     expect(rows[0]!.text()).toContain('round 2')
     expect(rows[0]!.text()).toContain('the author has replied to round 1')
   })
@@ -397,7 +397,7 @@ describe('the queue', () => {
     const source = loadSource()
     await resetDesk({
       reviews: source.reviews.map((detail) => {
-        /* An outcome on round 2 of #9585, beside the one its round 1 already carries. */
+        /* An outcome on round 2 of #2372, beside the one its round 1 already carries. */
         if (detail.review.id !== 63) return detail
         return {
           ...detail,
@@ -416,8 +416,8 @@ describe('the queue', () => {
     })
 
     const page = await shown(Inbox)
-    const row = needsYouRows(page).find(one => one.text().includes('#9585'))
-    expect(row, 'one row for #9585').toBeDefined()
+    const row = needsYouRows(page).find(one => one.text().includes('#2372'))
+    expect(row, 'one row for #2372').toBeDefined()
     /*
      * Round 2 is the row's own round, so its reply is the row's reply — and the row says
      * nothing about an earlier round, because the reply it holds is this round's.
@@ -460,8 +460,8 @@ describe('the queue', () => {
     })
 
     const page = await shown(Inbox)
-    const row = needsYouRows(page).find(one => one.text().includes('#9541'))
-    expect(row, 'one row for #9541').toBeDefined()
+    const row = needsYouRows(page).find(one => one.text().includes('#2316'))
+    expect(row, 'one row for #2316').toBeDefined()
     expect(row!.text(), 'the round the row is about').toContain('round 2')
     expect(row!.text(), 'and that round’s session').toContain('step 5 of 7')
     expect(row!.text(), 'not the older round’s').not.toContain('step 4 of 7')
@@ -488,8 +488,8 @@ describe('the queue', () => {
     })
 
     const page = await shown(Inbox)
-    const row = needsYouRows(page).find(one => one.text().includes('#9541'))
-    expect(row, 'one row for #9541').toBeDefined()
+    const row = needsYouRows(page).find(one => one.text().includes('#2316'))
+    expect(row, 'one row for #2316').toBeDefined()
     expect(row!.text()).toContain('round 2')
     expect(row!.text(), 'round 1’s session is not this row’s').not.toContain('step 4 of 7')
   })
@@ -514,7 +514,7 @@ describe('the queue', () => {
     const twoRounds = [60, 61]
     await resetDesk({
       reviews: source.reviews.map((detail) => {
-        /* Rounds 1 and 2 of #9541, each with a layer running. */
+        /* Rounds 1 and 2 of #2316, each with a layer running. */
         if (!twoRounds.includes(detail.review.id)) return detail
         return {
           ...detail,
@@ -536,7 +536,7 @@ describe('the queue', () => {
     const group = page.findAll('section').find(one => one.text().startsWith('With the agent'))
     expect(group, 'the With the agent group is on the page').toBeDefined()
     expect(
-      group!.findAll('.queue-line').filter(one => one.text().includes('#9541')),
+      group!.findAll('.queue-line').filter(one => one.text().includes('#2316')),
       'one row for two rounds',
     ).toHaveLength(1)
   })
@@ -549,7 +549,7 @@ describe('the queue', () => {
      * older round's reply decided the ticket. The question is which round the ticket came
      * from.
      *
-     * The shape: #9585's round 2 has an unconfirmed brief (so it is in `briefs_to_confirm`,
+     * The shape: #2372's round 2 has an unconfirmed brief (so it is in `briefs_to_confirm`,
      * which carries no round) and round 1 is posted with the author's reply on it. The two
      * rounds are given different tickets here, which is what makes the fault visible — on
      * the real record they are usually the same, which is why it was invisible.
@@ -572,7 +572,7 @@ describe('the queue', () => {
             review: { ...detail.review, ticket_id: 'DEV-NEW' },
             brief: {
               review_id: 63,
-              problem: 'A guest session survives the redirect to the staff page.',
+              problem: 'A shop discount survives the move to the wholesale counter.',
               diagram: null,
               options: [],
               approach_verdict: null,
@@ -592,8 +592,8 @@ describe('the queue', () => {
     })
 
     const page = await shown(Inbox)
-    const row = needsYouRows(page).find(one => one.text().includes('#9585'))
-    expect(row, 'one row for #9585').toBeDefined()
+    const row = needsYouRows(page).find(one => one.text().includes('#2372'))
+    expect(row, 'one row for #2372').toBeDefined()
     expect(row!.text(), 'the newer round’s ticket').toContain('DEV-NEW')
     expect(row!.text(), 'and not the posted round’s').not.toContain('DEV-OLD')
   })
@@ -631,11 +631,11 @@ describe('the queue', () => {
             })),
           }
         }
-        /* Round 2 of #9585: posted, nothing back, and nothing waiting on the developer. */
+        /* Round 2 of #2372: posted, nothing back, and nothing waiting on the developer. */
         if (detail.review.id !== 63) return detail
         return {
           ...detail,
-          review: { ...detail.review, github_review_id: 'PRR_globex9585r2' },
+          review: { ...detail.review, github_review_id: 'PRR_globex2372r2' },
           brief: null,
         }
       }) as typeof source.reviews,
@@ -644,8 +644,8 @@ describe('the queue', () => {
     })
 
     const page = await shown(Inbox)
-    const row = needsYouRows(page).find(one => one.text().includes('#9585'))
-    expect(row, 'one row for #9585').toBeDefined()
+    const row = needsYouRows(page).find(one => one.text().includes('#2372'))
+    expect(row, 'one row for #2372').toBeDefined()
     /*
      * **"replied to round 1", not "round 1".** The looser assertion passed from either the
      * row's own number or the reply's annotation, so it could not tell the two apart — and
@@ -662,12 +662,12 @@ describe('the queue', () => {
 
   it('draws no row for any round of a merged pull request', async () => {
     /*
-     * **The four rounds of `globex/portal#9568`**, one posted and three not, on a pull request
+     * **The four rounds of `globex/portal#2350`**, one posted and three not, on a pull request
      * that merged on 11 October. Five of the ten drafts in Patrick's "drafts to approve"
      * were rounds like these, and none of them could ever be posted.
      */
     const page = await shown(Inbox)
-    expect(page.text(), 'no group draws a merged pull request').not.toContain('#9568')
+    expect(page.text(), 'no group draws a merged pull request').not.toContain('#2350')
   })
 
   it('draws the sidebar’s groups as tabs, and says when one holds nothing', async () => {
@@ -1397,7 +1397,7 @@ describe('the queue', () => {
 /*
  * **The queue's single row for a pull request whose later round has posted. DEV-983.**
  *
- * Patrick's queue on 14 October 2026 drew `globex/portal#9585`'s two rounds as one row
+ * Patrick's queue on 14 October 2026 drew `globex/portal#2372`'s two rounds as one row
  * saying "round 1" and opening round 1, though round 2 had been posted the day before. Two
  * faults met on that row: an earlier round's code change that a posted round had already
  * read was still counted as waiting, and the two arrays that know a pull request's newest
@@ -1417,7 +1417,7 @@ describe('a pull request whose later round has posted', () => {
 
   /** The detail the harvester writes for a code change, at this commit and comparison. */
   const changeDetail = (commit: string, from: string, to: string) => JSON.stringify({
-    file: 'app/Providers/FortifyServiceProvider.php',
+    file: 'app/Providers/CounterServiceProvider.php',
     line: 72,
     lines_changed: false,
     file_status: 'modified',
@@ -1477,7 +1477,7 @@ describe('a pull request whose later round has posted', () => {
         if (detail.review.id === ROUND_TWO) {
           return {
             ...detail,
-            review: { ...detail.review, github_review_id: 'PRR_globex9585r2' },
+            review: { ...detail.review, github_review_id: 'PRR_globex2372r2' },
             outcomes: options.onRoundTwo ?? [],
           }
         }
@@ -1523,11 +1523,11 @@ describe('a pull request whose later round has posted', () => {
     })
     const page = await shown(Inbox)
 
-    const needing = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#9585'))
-    expect(needing, 'nothing about #9585 is waiting on the developer').toHaveLength(0)
+    const needing = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#2372'))
+    expect(needing, 'nothing about #2372 is waiting on the developer').toHaveLength(0)
 
     const posted = rowsUnder(page, 'Waiting on the author')
-      .filter(row => row.text().includes('#9585'))
+      .filter(row => row.text().includes('#2372'))
     expect(posted, 'one row, under the group that says who has it').toHaveLength(1)
     expect(posted[0]!.text()).toContain('Round 2 of 2 posted')
     expect(posted[0]!.text()).not.toContain('changed')
@@ -1549,7 +1549,7 @@ describe('a pull request whose later round has posted', () => {
     })
     const page = await shown(Inbox)
 
-    const rows = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#9585'))
+    const rows = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#2372'))
     expect(rows, 'one row for one pull request').toHaveLength(1)
     expect(rows[0]!.text()).toContain('round 2')
     expect(rows[0]!.text()).toContain('The code under F1 changed')
@@ -1569,7 +1569,7 @@ describe('a pull request whose later round has posted', () => {
     })
     const page = await shown(Inbox)
 
-    const rows = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#9585'))
+    const rows = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#2372'))
     expect(rows, 'one row for one pull request').toHaveLength(1)
     const row = rows[0]!
     /*
@@ -1621,7 +1621,7 @@ describe('a pull request whose later round has posted', () => {
     }
 
     const page = await shown(Inbox)
-    const rows = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#9585'))
+    const rows = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#2372'))
     expect(rows, 'one row for one pull request').toHaveLength(1)
     expect(rows[0]!.text()).toContain('round 2')
     expect(rows[0]!.text()).toContain('replied to round 1')
@@ -1674,7 +1674,7 @@ describe('a pull request whose later round has posted', () => {
       }
 
       const page = await shown(Inbox)
-      const rows = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#9585'))
+      const rows = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#2372'))
       expect(rows, 'one row for one pull request').toHaveLength(1)
       expect(rows[0]!.text()).toContain('The name it has now')
       expect(rows[0]!.text(), 'and not the name the round that made the row carries')
@@ -1702,7 +1702,7 @@ describe('a pull request whose later round has posted', () => {
     })
     const page = await shown(Inbox)
 
-    const rows = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#9585'))
+    const rows = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#2372'))
     expect(rows, 'one row for one pull request').toHaveLength(1)
     expect(rows[0]!.text()).toContain('The author replied to F1')
     expect(rows[0]!.text()).toContain('replied to round 1')
@@ -1732,7 +1732,7 @@ describe('a pull request whose later round has posted', () => {
     }
 
     const page = await shown(Inbox)
-    const rows = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#9585'))
+    const rows = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#2372'))
     expect(rows, 'one row for one pull request').toHaveLength(1)
     expect(rows[0]!.text()).toContain('no title recorded')
     expect(rows[0]!.text()).not.toContain('The old name')
@@ -1785,11 +1785,11 @@ describe('a pull request whose later round has posted', () => {
 
     const page = await shown(Inbox)
     expect(
-      rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#9585')),
-      'nothing about #9585 is waiting on the developer',
+      rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#2372')),
+      'nothing about #2372 is waiting on the developer',
     ).toHaveLength(0)
 
-    const rows = rowsUnder(page, 'With the agent').filter(row => row.text().includes('#9585'))
+    const rows = rowsUnder(page, 'With the agent').filter(row => row.text().includes('#2372'))
     expect(rows, 'one row, under the group that says who has it').toHaveLength(1)
     const row = rows[0]!
     expect(row.text()).toContain('round 2')
@@ -2407,7 +2407,7 @@ describe('the draft preview', () => {
   })
 
   /*
-   * **Round 2's state, S16** (DEV-1329). `globex/portal#9541` round 2 carries F1 from round 1,
+   * **Round 2's state, S16** (DEV-1329). `globex/portal#2316` round 2 carries F1 from round 1,
    * still open: the header names the round, the side column says what became of round 1's
    * findings, and the third view is the commits since round 1. (F1 has no hunk, so no
    * thread: the carried row is `test/draft-threads.nuxt.spec.ts`'s.)
@@ -3312,8 +3312,8 @@ describe('a pull request nobody has picked up', () => {
    *
    * **Written out rather than derived from the answer**, so that this holds the page against
    * the record and not against the rule it is testing. The four rounds of
-   * `globex/portal#9568` are absent because that pull request merged, and `#9541` and
-   * `#9585` appear once each although the fixtures hold two rounds of each — a row is one
+   * `globex/portal#2350` are absent because that pull request merged, and `#2316` and
+   * `#2372` appear once each although the fixtures hold two rounds of each — a row is one
    * pull request, which is DEV-957. `#421` is the one DEV-994 added, and before that change
    * it was the one with no row anywhere.
    *
@@ -3332,8 +3332,8 @@ describe('a pull request nobody has picked up', () => {
     '#93',
     '#514',
     '#403',
-    '#9541',
-    '#9585',
+    '#2316',
+    '#2372',
     '#421',
     '#104',
   ]
@@ -3644,7 +3644,7 @@ describe('a pull request nobody has picked up', () => {
      * answered, round 2 is not the newest round, and round 3 is in no array of its own — so
      * the pull request was in no group on the queue and recovered only if a session started.
      *
-     * Built from `globex/portal#9585`, whose rounds 1 and 2 the fixtures already hold: the
+     * Built from `globex/portal#2372`, whose rounds 1 and 2 the fixtures already hold: the
      * second is posted and a third is opened after it.
      */
     const source = loadSource()
@@ -3661,7 +3661,7 @@ describe('a pull request nobody has picked up', () => {
         ...untouched.review,
         id: 71,
         repo: 'globex/portal',
-        pr: 9585,
+        pr: 2372,
         round: 3,
         head_sha: 'e5f6a75',
         title: roundTwo.review.title,
@@ -3677,7 +3677,7 @@ describe('a pull request nobody has picked up', () => {
           detail.review.id === 63
             ? {
                 ...detail,
-                review: { ...detail.review, github_review_id: 'PRR_globex9585r2' },
+                review: { ...detail.review, github_review_id: 'PRR_globex2372r2' },
               }
             : detail),
         roundThree,
@@ -3697,15 +3697,15 @@ describe('a pull request nobody has picked up', () => {
     })
     const page = await shown(Inbox)
 
-    const needing = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#9585'))
+    const needing = rowsUnder(page, 'Waiting on you').filter(row => row.text().includes('#2372'))
     expect(needing, 'round 1’s reply is answered by round 2, which is DEV-990')
       .toHaveLength(0)
     const author = rowsUnder(page, 'Waiting on the author')
-      .filter(row => row.text().includes('#9585'))
+      .filter(row => row.text().includes('#2372'))
     expect(author, 'and round 2 is not the newest round').toHaveLength(0)
 
     const drawn = rowsUnder(page, 'Requested, not started')
-      .filter(row => row.text().includes('#9585'))
+      .filter(row => row.text().includes('#2372'))
     expect(drawn, 'so the pull request is here, in the group it used to fall out of')
       .toHaveLength(1)
     expect(drawn[0]!.text()).toContain('round 3')
@@ -3720,7 +3720,7 @@ describe('a pull request nobody has picked up', () => {
  */
 describe('the Pull requests list', () => {
   /*
-   * **The clock, pinned two days after `globex/portal#9568` merged** (11 October 2026), so
+   * **The clock, pinned two days after `globex/portal#2350` merged** (11 October 2026), so
    * *Done this week* holds a row. Against the real clock it is empty, and the *Done* half of
    * the membership test compared two empty lists — the self-review's round-1 F3. Only `Date`
    * is faked: `settle` runs on real timers.
@@ -3764,13 +3764,13 @@ describe('the Pull requests list', () => {
         .toEqual(sidebarNumbers(layout, group).sort())
     }
     expect(panelNumbers(page, 'waiting').length).toBeGreaterThan(0)
-    expect(panelNumbers(page, 'done'), 'a Done row, so this half compares something').toContain('9568')
+    expect(panelNumbers(page, 'done'), 'a Done row, so this half compares something').toContain('2350')
   })
 
   it('draws S17, not the empty-database card, on a desk whose only review finished this week', async () => {
     const source = loadSource()
     await resetDesk({
-      reviews: source.reviews.filter(detail => detail.review.pr === 9568),
+      reviews: source.reviews.filter(detail => detail.review.pr === 2350),
       drafts: [],
       rules: [],
       own_prs: [],

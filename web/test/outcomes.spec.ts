@@ -94,8 +94,8 @@ const CODE_CHANGED = JSON.stringify({
   line: 93,
   lines_changed: true,
   file_status: 'modified',
-  commit: '65eff6321a04f7b9c0d8e5a1b2c3d4e5f6071829',
-  basis: 'compare 633e04a3f...65eff6321',
+  commit: '7c3fa9221a04f7b9c0d8e5a1b2c3d4e5f6071829',
+  basis: 'compare 5d2b81c3f...7c3fa9221',
   method: 'blob_sha+content_window',
   checks_run: 7,
   checks_passed: 7,
@@ -107,7 +107,7 @@ const UNKNOWN = JSON.stringify({
   file: 'app/Reporting/ColumnPolicy.php',
   line: 93,
   reason: 'history_rewritten',
-  basis: 'compare 633e04a3f...65eff6321',
+  basis: 'compare 5d2b81c3f...7c3fa9221',
   method: 'blob_sha',
   checks_run: 6,
   checks_passed: 5,
@@ -148,11 +148,11 @@ describe('a stored detail that is a record is never printed', () => {
 
   it('hands back a bare value, which JSON.parse also accepts', () => {
     /*
-     * `JSON.parse('"65eff63"')` succeeds and `JSON.parse('7')` succeeds. Neither is a
+     * `JSON.parse('"7c3fa92"')` succeeds and `JSON.parse('7')` succeeds. Neither is a
      * record of a read, so neither is held back — and testing the parse for being an
      * object is what tells them apart.
      */
-    expect(freeDetail('65eff63')).toBe('65eff63')
+    expect(freeDetail('7c3fa92')).toBe('7c3fa92')
     expect(freeDetail('7')).toBe('7')
   })
 
@@ -255,7 +255,7 @@ describe('a code change that could not be known reads as a dash and its reason',
 
   it('leaves the method fields out of the code change it rides on', () => {
     const said = outcomeSaid({ kind: 'code_changed_after', detail: CODE_CHANGED, actor: 'harvester' })
-    expect(said.sentence).toBe('the code at line 93 changed in 65eff63')
+    expect(said.sentence).toBe('the code at line 93 changed in 7c3fa92')
   })
 })
 
@@ -343,10 +343,10 @@ describe('a resolved thread says who, and that the time is when it was seen', ()
 describe('code that changed after the review reads as what changed, and where', () => {
   it('is the issue’s own sentence', () => {
     const said = outcomeSaid({ kind: 'code_changed_after', detail: CODE_CHANGED })
-    expect(said.sentence).toBe('the code at line 93 changed in 65eff63')
-    expect(said.commit).toBe('65eff63')
+    expect(said.sentence).toBe('the code at line 93 changed in 7c3fa92')
+    expect(said.commit).toBe('7c3fa92')
     expect(outcomeLine({ kind: 'code_changed_after', detail: CODE_CHANGED, finding_key: 'F10' }))
-      .toBe('F10 · the code at line 93 changed in 65eff63')
+      .toBe('F10 · the code at line 93 changed in 7c3fa92')
   })
 
   /*
@@ -357,7 +357,7 @@ describe('code that changed after the review reads as what changed, and where', 
   it('says the file changed and the lines did not, where that is what happened', () => {
     const detail = JSON.stringify({ ...JSON.parse(CODE_CHANGED), lines_changed: false })
     const said = outcomeSaid({ kind: 'code_changed_after', detail })
-    expect(said.sentence).toBe('the file changed in 65eff63, but not line 93')
+    expect(said.sentence).toBe('the file changed in 7c3fa92, but not line 93')
     /* The path is beside the sentence, because a path cannot open one. See `OutcomeSaid`. */
     expect(said.file).toBe('app/Reporting/ColumnPolicy.php')
   })
@@ -373,10 +373,10 @@ describe('code that changed after the review reads as what changed, and where', 
       line: null,
       lines_changed: false,
       file_status: 'modified',
-      commit: '65eff6321a04',
+      commit: '7c3fa9221a04',
     })
     expect(outcomeSaid({ kind: 'code_changed_after', detail }).sentence).toBe(
-      'the file it points at changed in 65eff63',
+      'the file it points at changed in 7c3fa92',
     )
   })
 
@@ -386,10 +386,10 @@ describe('code that changed after the review reads as what changed, and where', 
       line: 12,
       lines_changed: true,
       file_status: 'removed',
-      commit: '65eff6321a04',
+      commit: '7c3fa9221a04',
     })
     expect(outcomeSaid({ kind: 'code_changed_after', detail }).sentence).toBe(
-      'the file it points at was removed in 65eff63',
+      'the file it points at was removed in 7c3fa92',
     )
   })
 
@@ -584,8 +584,8 @@ describe('a developer’s own decision', () => {
 
 describe('a commit is quoted at seven characters', () => {
   it('shortens a full sha and leaves a short one alone', () => {
-    expect(shortCommit('65eff6321a04f7b9c0d8e5a1b2c3d4e5f6071829')).toBe('65eff63')
-    expect(shortCommit('65eff63')).toBe('65eff63')
+    expect(shortCommit('7c3fa9221a04f7b9c0d8e5a1b2c3d4e5f6071829')).toBe('7c3fa92')
+    expect(shortCommit('7c3fa92')).toBe('7c3fa92')
   })
 
   it('answers null for nothing at all', () => {
@@ -680,7 +680,7 @@ describe('capitalising a sentence changes no value the record holds', () => {
    * rather than the comment: for every kind, over every detail the harvester writes, the
    * capitalised sentence still holds every value the detail carried.
    */
-  const VALUES = ['dana-okoye', 'patrick-d', '65eff63', 'app/Reporting/ColumnPolicy.php']
+  const VALUES = ['dana-okoye', 'patrick-d', '7c3fa92', 'app/Reporting/ColumnPolicy.php']
 
   it.each(KINDS)('%s', (kind) => {
     for (const detail of [REPLIED, RESOLVED, CODE_CHANGED]) {
@@ -898,10 +898,10 @@ describe('a code change that does not say whether the lines moved', () => {
       file: 'app/Reporting/ColumnPolicy.php',
       line: 93,
       file_status: 'modified',
-      commit: '65eff6321a04',
+      commit: '7c3fa9221a04',
     })
     const said = outcomeSaid({ kind: 'code_changed_after', detail }).sentence
-    expect(said).toBe('the file it points at changed in 65eff63')
+    expect(said).toBe('the file it points at changed in 7c3fa92')
     expect(said).not.toContain('but not line')
   })
 

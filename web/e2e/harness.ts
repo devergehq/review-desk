@@ -40,23 +40,24 @@ const REAL_LENGTH_DRAFT = resolve('../contract/examples/getDraft.response.real-l
 /**
  * A diagram field holding something that is not a diagram.
  *
- * **This is not invented.** It is what a review session wrote into a brief on 10 October
- * 2026 — a flow drawn by hand in text, in the field the dashboard hands to mermaid. mermaid
- * rejected it and left its own error graphic at the bottom of every page the developer
- * opened afterwards, which is DEV-880. A session will write one of these again, so the
- * seed carries one and `review-desk.spec.ts` asserts what the page does with it.
+ * **The shape is real and the words are invented.** A review session wrote a sketch of this
+ * shape into a brief on 10 October 2026 — a flow drawn by hand in text, in the field the
+ * dashboard hands to mermaid. mermaid rejected it and left its own error graphic at the
+ * bottom of every page the developer opened afterwards, which is DEV-880. A session will
+ * write one of these again, so the seed carries one and `review-desk.spec.ts` asserts what
+ * the page does with it.
  *
  * It is on the *waived* review rather than the main one, so that the main review's valid
  * `flowchart` keeps proving that a diagram still draws.
  */
-export const TEXT_SKETCH = `BEFORE (shared surface, implicit flow record)
+export const TEXT_SKETCH = `BEFORE (shared counter, implicit tray record)
 
-consumer app --> GET /oauth/authorize --(guest)--> redirect()->guest() writes url.intended
+bakery van --> GET /orders/wholesale --(empty)--> redirect()->shelf() writes tray.pending
     |
     v
-GET /login  (SHARED staff page)
+GET /counter  (SHARED shop page)
     |
-    FortifyServiceProvider reads url.intended`
+    CounterServiceProvider reads tray.pending`
 
 /*
  * **Step 2's note is the long one, and deliberately.** It is the same note
@@ -206,7 +207,7 @@ export interface Addresses {
   reviewRequestPr: number
   /**
    * **Four rounds of one merged pull request**, in the order they were opened:
-   * `globex/portal #9568`, rounds 1 to 3 posted and round 4 holding a draft nobody signed
+   * `globex/portal #2350`, rounds 1 to 3 posted and round 4 holding a draft nobody signed
    * off.
    *
    * It is the record DEV-957 was raised from. **Three of them post, which is what makes
@@ -223,7 +224,7 @@ export interface Addresses {
    */
   mergedReviewIds: number[]
   /**
-   * **One round of one open pull request whose head has moved**: `globex/portal#9541`.
+   * **One round of one open pull request whose head has moved**: `globex/portal#2316`.
    *
    * DEV-962's shape A. It holds a finding and a draft the session finished, two pushes that
    * only brought the base branch in, and one that moved the head — so the review page says
@@ -799,7 +800,7 @@ async function signOffAndPost(
  * DEV-957 was raised from, in the browser.
  *
  * On 13 October Patrick's queue held ten drafts to approve, five of them rounds of pull
- * requests that had already merged. `globex/portal#9568` was four of those five: round 1
+ * requests that had already merged. `globex/portal#2350` was four of those five: round 1
  * had been posted and the author's three later pushes each opened a round whose draft was
  * never signed off. None of those three could ever be posted, and all three sat in "drafts
  * to approve".
@@ -832,7 +833,7 @@ async function signOffAndPost(
  */
 async function seedMerged(directory: string, database: string): Promise<number[]> {
   const repo = 'globex/portal'
-  const pr = '9568'
+  const pr = '2350'
   const rounds: number[] = []
   const heads = ['e5f6a75', 'f6a7b86', 'a7b8c97', 'b8c9d08']
 
@@ -916,14 +917,14 @@ async function seedMerged(directory: string, database: string): Promise<number[]
         '--review',
         String(reviewId),
         '--github-review',
-        `PRR_globex9568r${index + 1}`,
+        `PRR_globex2350r${index + 1}`,
       ])
     }
 
     rounds.push(reviewId)
   }
 
-  const recording = join(directory, 'recorded-9568')
+  const recording = join(directory, 'recorded-2350')
   mkdirSync(recording, { recursive: true })
   writeFileSync(
     join(recording, 'pull_request.json'),
@@ -961,11 +962,11 @@ async function seedMerged(directory: string, database: string): Promise<number[]
 /**
  * **Shape A: one round nobody has posted, and commits that arrived after it.** DEV-962's
  * first fixture, in the shape Patrick's own record held on 13 October 2026 — `globex/portal
- * #9541` showed twice, round 1 and round 2 both offering "changes since your last review",
+ * #2316` showed twice, round 1 and round 2 both offering "changes since your last review",
  * over a round 1 he had never posted, and the only new commits were the author merging the
  * base branch in.
  *
- * `globex/portal#9541` drew two rows on Patrick's screen, round 1 and round 2, both "Draft
+ * `globex/portal#2316` drew two rows on Patrick's screen, round 1 and round 2, both "Draft
  * ready", and the queue counted them as two. So this pull request has **one** round here,
  * and that is the fixture: the old rule would have made four reviews of it.
  *
@@ -984,7 +985,7 @@ async function seedMerged(directory: string, database: string): Promise<number[]
  * **Nothing in the acceptance path touches it**, which is deliberate. That path confirms a
  * brief and signs a draft off on `acme/portal#412`, so a measurement named against #412 is
  * a measurement whose subject depends on the order the tests ran in. This pull request is
- * in play from the first test to the last, and it is the one queue row #9541 gets.
+ * in play from the first test to the last, and it is the one queue row #2316 gets.
  */
 function seedMovedHead(directory: string, database: string): number {
   const opened = cli(database, [
@@ -993,7 +994,7 @@ function seedMovedHead(directory: string, database: string): number {
     '--repo',
     'globex/portal',
     '--pr',
-    '9541',
+    '2316',
     '--head',
     'a1b2c31',
     '--title',
@@ -1048,7 +1049,7 @@ function seedMovedHead(directory: string, database: string): number {
       '--repo',
       'globex/portal',
       '--pr',
-      '9541',
+      '2316',
       '--head',
       head,
       '--diff-unchanged',
@@ -1062,7 +1063,7 @@ function seedMovedHead(directory: string, database: string): number {
     '--repo',
     'globex/portal',
     '--pr',
-    '9541',
+    '2316',
     '--head',
     'c3d4e53',
   ])

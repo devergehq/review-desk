@@ -14,7 +14,7 @@ import type { EvidenceDocument, Finding } from '../app/types/desk'
 
 const document = sample as unknown as EvidenceDocument
 
-/** A run shaped as the real BAKE-1971 one is, cut to what these rules read. */
+/** A run shaped as the real BAKE-41 one is, cut to what these rules read. */
 interface Loose {
   evidence: Record<string, unknown>[]
   matrix: Record<string, unknown>[]

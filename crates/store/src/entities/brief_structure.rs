@@ -302,8 +302,8 @@ pub struct BriefDisagreement {
 /// with each, and how the system works today.
 /// Nothing from the change half is here, and the absences are deliberate:
 ///
-/// * **no headline** — the headline states the answer ("OAuth sign-in gets its own login
-///   page"), which is the one sentence that would anchor a fresh pair of eyes hardest;
+/// * **no headline** — the headline states the answer ("wholesale orders get their own
+///   counter"), which is the one sentence that would anchor a fresh pair of eyes hardest;
 /// * **no after flow, and no `now_fixed`** — those are the change, which is row 5's other
 ///   half;
 /// * **no detail** — row 5's detail is split before and after, and the before side travels

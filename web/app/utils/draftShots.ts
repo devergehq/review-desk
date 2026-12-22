@@ -58,7 +58,7 @@ export function shotsCheck(all: readonly DraftScreenshot[]): ShotsCheck | null {
   }
 }
 
-/** The folders of `pr-assets` the attached screenshots go in: `pr-62/`, `BAKE-1971/`. */
+/** The folders of `pr-assets` the attached screenshots go in: `pr-62/`, `BAKE-41/`. */
 export function shotFolders(shots: readonly DraftScreenshot[]): string[] {
   return [...new Set(shots
     .filter(shot => shot.refused == null)

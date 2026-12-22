@@ -12,7 +12,7 @@
 //! | Claim | Why it is not obvious |
 //! | -- | -- |
 //! | A merged pull request's review is in no queue group and no work item | The state is written per round, and only the round a harvest read gets it |
-//! | Every round of it is finished together, posted or not | Patrick's #9568 has four rounds and one harvest between them |
+//! | Every round of it is finished together, posted or not | Patrick's #2350 has four rounds and one harvest between them |
 //! | A reopened pull request comes back | Nothing can see a reopen it never reads |
 //! | A dismissed review that then merges stays dismissed | Two facts about one review, and one of them is somebody's act |
 //! | An unposted round under a newer round leaves the queue | It can never be the review that posts |
@@ -163,7 +163,7 @@ fn listed(store: &Store, shown: ReviewsShown) -> Vec<i64> {
 #[test]
 fn a_merged_pull_request_leaves_every_queue_group_and_the_work_list() {
     let (_dir, store) = temp_store();
-    let review = waiting_round(&store, 9585, "aaa1111", 1);
+    let review = waiting_round(&store, 2372, "aaa1111", 1);
 
     assert_eq!(
         in_any_queue_group(&store, review.id),
@@ -186,7 +186,7 @@ fn a_merged_pull_request_gives_an_agent_no_work() {
     // dispatcher polls, so an item here is a session started on a review that can never
     // be posted.
     let (_dir, store) = temp_store();
-    let review = requested_round(&store, 9581, "aaa1111", 1);
+    let review = requested_round(&store, 2368, "aaa1111", 1);
 
     assert_eq!(
         work_ids(&store),
@@ -208,7 +208,7 @@ fn a_closed_pull_request_leaves_them_too() {
     // Closed unmerged is the other settled state and the same answer: the review cannot
     // be posted on a pull request nobody is going to merge.
     let (_dir, store) = temp_store();
-    let review = waiting_round(&store, 9586, "aaa1111", 1);
+    let review = waiting_round(&store, 2373, "aaa1111", 1);
 
     harvest_found(&store, review.id, PrState::Closed, Some(1_791_000_000));
 
@@ -222,8 +222,8 @@ fn an_open_pull_request_is_still_the_developers_turn() {
     // request nobody has harvested would empty the queue of a fresh database, and
     // `COALESCE(…, 'open')` in the derived state is what stops it.
     let (_dir, store) = temp_store();
-    let unlooked = waiting_round(&store, 9587, "aaa1111", 1);
-    let open = waiting_round(&store, 9588, "bbb2222", 1);
+    let unlooked = waiting_round(&store, 2374, "aaa1111", 1);
+    let open = waiting_round(&store, 2375, "bbb2222", 1);
     harvest_found(&store, open.id, PrState::Open, None);
 
     for review in [&unlooked, &open] {
@@ -244,7 +244,7 @@ fn an_open_pull_request_is_still_the_developers_turn() {
 
 #[test]
 fn every_round_of_a_merged_pull_request_is_finished_whatever_was_harvested() {
-    // **Patrick's #9568, which is the record this is built from**: four rounds of one
+    // **Patrick's #2350, which is the record this is built from**: four rounds of one
     // merged pull request, one posted and three not. Only the posted round was ever
     // harvested, so only that round's own `pr_state` column says `merged` — and the
     // queue consequently held the other three drafts for ever.
@@ -253,7 +253,7 @@ fn every_round_of_a_merged_pull_request_is_finished_whatever_was_harvested() {
     // **In the order it happened**, which matters: round 1 was signed off and posted
     // while it was the only round, and the author's three later pushes each opened a
     // round whose draft was never signed off.
-    let mut rounds: Vec<Review> = vec![waiting_round(&store, 9568, "c100000", 1)];
+    let mut rounds: Vec<Review> = vec![waiting_round(&store, 2350, "c100000", 1)];
     store
         .approve_draft(
             rounds[0].id,
@@ -268,7 +268,7 @@ fn every_round_of_a_merged_pull_request_is_finished_whatever_was_harvested() {
     for round in 2..=4 {
         rounds.push(waiting_round(
             &store,
-            9568,
+            2350,
             &format!("c{round}00000"),
             round,
         ));
@@ -306,7 +306,7 @@ fn every_round_of_a_merged_pull_request_is_finished_whatever_was_harvested() {
 #[test]
 fn step_seven_of_a_finished_posted_review_is_done_and_says_how_it_ended() {
     let (_dir, store) = temp_store();
-    let review = waiting_round(&store, 9569, "aaa1111", 1);
+    let review = waiting_round(&store, 2351, "aaa1111", 1);
     store
         .approve_draft(
             review.id,
@@ -339,7 +339,7 @@ fn a_reopened_pull_request_returns_its_latest_round_to_play() {
     // the sweep would never look, and "the next harvest" would be a harvest that never
     // came.
     let (_dir, store) = temp_store();
-    let review = waiting_round(&store, 9590, "aaa1111", 1);
+    let review = waiting_round(&store, 2377, "aaa1111", 1);
 
     harvest_found(&store, review.id, PrState::Closed, Some(1_791_000_000));
     assert_eq!(in_any_queue_group(&store, review.id), Vec::<&str>::new());
@@ -379,7 +379,7 @@ fn a_reopen_read_on_the_newest_round_outranks_a_stale_close_on_an_older_one() {
     // rule that took any settled round as the answer would finish a live pull request.
     let (_dir, store) = temp_store();
 
-    let one = store.open_review(REPO, 9591, "aaa1111").expect("round 1");
+    let one = store.open_review(REPO, 2378, "aaa1111").expect("round 1");
     store
         .add_finding(one.review.id, a_finding("round one was reviewed"))
         .expect("a finding");
@@ -388,7 +388,7 @@ fn a_reopen_read_on_the_newest_round_outranks_a_stale_close_on_an_older_one() {
     posted(&store, one.review.id);
     harvest_found(&store, one.review.id, PrState::Closed, Some(1_791_000_000));
 
-    let two = store.open_review(REPO, 9591, "bbb2222").expect("round 2");
+    let two = store.open_review(REPO, 2378, "bbb2222").expect("round 2");
     assert_eq!(two.review.round, 2);
     store
         .put_brief(two.review.id, a_brief("reopened, and reviewed again"))
@@ -419,13 +419,13 @@ fn a_round_opened_on_a_closed_pull_request_comes_back_at_the_next_sweep() {
     // state as open instead would answer sooner and would put every unharvested round of a
     // merged pull request back in the queue — which is the whole of what this issue fixes.
     let (_dir, store) = temp_store();
-    let one = store.open_review(REPO, 9602, "aaa1111").expect("round 1");
+    let one = store.open_review(REPO, 2389, "aaa1111").expect("round 1");
     store
         .add_finding(one.review.id, a_finding("raised on round 1"))
         .expect("a finding");
     harvest_found(&store, one.review.id, PrState::Closed, Some(1_791_000_000));
 
-    let two = waiting_round(&store, 9602, "bbb2222", 2);
+    let two = waiting_round(&store, 2389, "bbb2222", 2);
     assert_eq!(
         in_any_queue_group(&store, two.id),
         Vec::<&str>::new(),
@@ -456,7 +456,7 @@ fn a_dismissed_review_whose_pull_request_merges_stays_dismissed() {
     // Two facts about one review, and one of them is somebody's act. The issue settles
     // it: a dismissed review that then merges stays dismissed.
     let (_dir, store) = temp_store();
-    let review = waiting_round(&store, 9592, "aaa1111", 1);
+    let review = waiting_round(&store, 2379, "aaa1111", 1);
     store
         .dismiss_review(review.id, "merged before I got to it")
         .expect("dismiss it");
@@ -493,13 +493,13 @@ fn a_dismissed_review_whose_pull_request_merges_stays_dismissed() {
 #[test]
 fn the_reviews_list_tells_the_two_ways_off_the_desk_apart() {
     let (_dir, store) = temp_store();
-    let in_play = waiting_round(&store, 9593, "aaa1111", 1);
-    let finished = waiting_round(&store, 9594, "bbb2222", 1);
-    let dismissed = waiting_round(&store, 9595, "ccc3333", 1);
+    let in_play = waiting_round(&store, 2380, "aaa1111", 1);
+    let finished = waiting_round(&store, 2381, "bbb2222", 1);
+    let dismissed = waiting_round(&store, 2382, "ccc3333", 1);
 
     harvest_found(&store, finished.id, PrState::Merged, Some(1_791_000_000));
     store
-        .dismiss_review(dismissed.id, "a duplicate of #9593")
+        .dismiss_review(dismissed.id, "a duplicate of #2380")
         .expect("dismiss it");
 
     assert_eq!(
@@ -547,12 +547,12 @@ fn the_reviews_list_tells_the_two_ways_off_the_desk_apart() {
 
 #[test]
 fn an_unposted_round_a_newer_round_supersedes_leaves_the_queue_and_the_work_list() {
-    // **Patrick's #9541, which drew two rows: round 1 and round 2, both "Draft ready".**
+    // **Patrick's #2316, which drew two rows: round 1 and round 2, both "Draft ready".**
     // Signing round 1 off would have asked a session to post a review of a commit the
     // author has pushed past.
     let (_dir, store) = temp_store();
-    let one = waiting_round(&store, 9541, "aaa1111", 1);
-    let two = waiting_round(&store, 9541, "bbb2222", 2);
+    let one = waiting_round(&store, 2316, "aaa1111", 1);
+    let two = waiting_round(&store, 2316, "bbb2222", 2);
 
     assert_eq!(
         in_any_queue_group(&store, one.id),
@@ -580,8 +580,8 @@ fn a_superseded_round_is_offered_to_no_agent() {
     // superseded unposted round leaves the queue and the work list", and because a
     // superseded round at the head of an oldest-first list is work in front of live work.
     let (_dir, store) = temp_store();
-    let one = requested_round(&store, 9543, "aaa1111", 1);
-    let two = requested_round(&store, 9543, "bbb2222", 2);
+    let one = requested_round(&store, 2318, "aaa1111", 1);
+    let two = requested_round(&store, 2318, "bbb2222", 2);
 
     assert_eq!(
         work_ids(&store),
@@ -600,7 +600,7 @@ fn a_posted_round_is_not_superseded_by_a_newer_one() {
     // condition on supersession rather than a consequence of it: what a newer round
     // supersedes is a draft still waiting, which can no longer be the review that posts.
     let (_dir, store) = temp_store();
-    let one = waiting_round(&store, 9596, "aaa1111", 1);
+    let one = waiting_round(&store, 2383, "aaa1111", 1);
     store
         .approve_draft(
             one.id,
@@ -611,7 +611,7 @@ fn a_posted_round_is_not_superseded_by_a_newer_one() {
         .expect("approve it");
     store.post_draft(one.id, "PRR_one").expect("post it");
 
-    let two = waiting_round(&store, 9596, "bbb2222", 2);
+    let two = waiting_round(&store, 2383, "bbb2222", 2);
 
     assert_eq!(
         store.not_for_signing(one.id).expect("the standing"),
@@ -631,7 +631,7 @@ fn a_round_posted_by_review_link_with_no_draft_is_not_superseded_either() {
     // review, and `posted_reviews_awaiting_author` admits it by name — so this is the shape
     // that pins the first half of that `OR`.
     let (_dir, store) = temp_store();
-    let one = store.open_review(REPO, 9601, "aaa1111").expect("round 1");
+    let one = store.open_review(REPO, 2388, "aaa1111").expect("round 1");
     store
         .add_finding(one.review.id, a_finding("raised on round 1"))
         .expect("a finding");
@@ -645,7 +645,7 @@ fn a_round_posted_by_review_link_with_no_draft_is_not_superseded_either() {
         )
         .expect("posted through review link");
 
-    let two = store.open_review(REPO, 9601, "bbb2222").expect("round 2");
+    let two = store.open_review(REPO, 2388, "bbb2222").expect("round 2");
     assert_eq!(two.review.round, 2);
 
     assert_eq!(
@@ -658,12 +658,12 @@ fn a_round_posted_by_review_link_with_no_draft_is_not_superseded_either() {
 
 #[test]
 fn a_posted_round_whose_author_replied_still_reaches_the_developer() {
-    // **The fact a newer round must not take away.** #9585 had a posted round 1 with the
+    // **The fact a newer round must not take away.** #2372 had a posted round 1 with the
     // author's reply on it and an unposted round 2 draft. Round 2 is the row the pull
     // request gets, and the reply is still served — the store keeps the fact and the queue
     // decides it draws one row, which is `app/pages/index.vue`'s merge rather than this.
     let (_dir, store) = temp_store();
-    let one = waiting_round(&store, 9585, "aaa1111", 1);
+    let one = waiting_round(&store, 2372, "aaa1111", 1);
     store
         .approve_draft(
             one.id,
@@ -688,7 +688,7 @@ fn a_posted_round_whose_author_replied_still_reaches_the_developer() {
         )
         .expect("the author's reply");
 
-    let two = waiting_round(&store, 9585, "bbb2222", 2);
+    let two = waiting_round(&store, 2372, "bbb2222", 2);
 
     assert_eq!(
         in_any_queue_group(&store, one.id),
@@ -709,7 +709,7 @@ fn the_four_acts_that_need_an_agent_are_refused_on_a_finished_review() {
     // item in `work list`, and a finished review is in no work list — so performing one
     // would be the developer signing something off that nothing will ever act on.
     let (_dir, store) = temp_store();
-    let review = waiting_round(&store, 9597, "aaa1111", 1);
+    let review = waiting_round(&store, 2384, "aaa1111", 1);
     store
         .set_finding_disposition(review.id, 1, Disposition::HeldBack, None)
         .expect("hold the finding back");
@@ -774,8 +774,8 @@ fn the_four_acts_that_need_an_agent_are_refused_on_a_finished_review() {
 #[test]
 fn approving_a_superseded_rounds_draft_is_refused_naming_the_round_that_can_post() {
     let (_dir, store) = temp_store();
-    let one = waiting_round(&store, 9542, "aaa1111", 1);
-    waiting_round(&store, 9542, "bbb2222", 2);
+    let one = waiting_round(&store, 2317, "aaa1111", 1);
+    waiting_round(&store, 2317, "bbb2222", 2);
 
     let error = store
         .approve_draft(
@@ -803,10 +803,10 @@ fn approving_a_superseded_rounds_draft_is_refused_naming_the_round_that_can_post
 fn a_merged_pull_request_outranks_a_supersession_in_what_the_page_says() {
     // Once the pull request is over, which round is newest no longer matters — and the
     // sentence a reader needs is the one about the pull request. Round 1 of Patrick's
-    // #9568 is both, and it says merged.
+    // #2350 is both, and it says merged.
     let (_dir, store) = temp_store();
-    let one = waiting_round(&store, 9598, "aaa1111", 1);
-    let two = waiting_round(&store, 9598, "bbb2222", 2);
+    let one = waiting_round(&store, 2385, "aaa1111", 1);
+    let two = waiting_round(&store, 2385, "bbb2222", 2);
     harvest_found(&store, two.id, PrState::Merged, Some(1_791_000_000));
 
     assert_eq!(
@@ -826,7 +826,7 @@ fn a_finished_review_with_a_session_running_is_in_no_group_either() {
     // this group gets it without its own clause — which is the whole argument for putting
     // it there.
     let (_dir, store) = temp_store();
-    let review = waiting_round(&store, 9599, "aaa1111", 1);
+    let review = waiting_round(&store, 2386, "aaa1111", 1);
     store
         .set_review_links(
             review.id,
@@ -861,7 +861,7 @@ fn a_repository_whose_only_review_is_finished_stays_in_the_picker() {
     // which `IN_PLAY`'s own comment states. Without the second half, the Finished view
     // could not be reached for such a repository at all.
     let (_dir, store) = temp_store();
-    let review = waiting_round(&store, 9600, "aaa1111", 1);
+    let review = waiting_round(&store, 2387, "aaa1111", 1);
     harvest_found(&store, review.id, PrState::Merged, Some(1_791_000_000));
 
     let repos = store.list_repos().expect("the repositories");

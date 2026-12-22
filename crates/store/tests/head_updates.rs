@@ -56,7 +56,7 @@ fn signed_off(store: &Store, head: &str) -> i64 {
 fn a_new_commit_before_a_post_moves_the_round_and_records_the_move() {
     let (_dir, store) = temp_store();
 
-    let opened = store.open_review(REPO, PR, "4d9464f").expect("round 1");
+    let opened = store.open_review(REPO, PR, "8e1b6d3").expect("round 1");
     let moved = store
         .open_review(REPO, PR, "a41c9e2")
         .expect("the author pushed");
@@ -65,17 +65,17 @@ fn a_new_commit_before_a_post_moves_the_round_and_records_the_move() {
     assert_eq!(moved.review.round, 1, "no round was spent");
     assert_eq!(moved.review.head_sha, "a41c9e2");
     assert_eq!(moved.action, OpenedAction::HeadMoved);
-    assert_eq!(moved.head_moved_from.as_deref(), Some("4d9464f"));
+    assert_eq!(moved.head_moved_from.as_deref(), Some("8e1b6d3"));
 
     let updates = store.head_updates(opened.review.id).expect("the updates");
     assert_eq!(updates.moved, 1);
     assert_eq!(updates.base_only, 0);
-    assert_eq!(updates.since_sha.as_deref(), Some("4d9464f"));
+    assert_eq!(updates.since_sha.as_deref(), Some("8e1b6d3"));
     assert_eq!(updates.updates.len(), 1);
 
     let update = &updates.updates[0];
     assert_eq!(update.kind, HeadUpdateKind::Moved);
-    assert_eq!(update.from_sha, "4d9464f");
+    assert_eq!(update.from_sha, "8e1b6d3");
     assert_eq!(update.to_sha, "a41c9e2");
     assert!(update.at > 0, "and when it happened");
     assert_eq!(
@@ -87,18 +87,18 @@ fn a_new_commit_before_a_post_moves_the_round_and_records_the_move() {
 
 #[test]
 fn a_second_move_still_measures_from_the_commit_the_round_was_opened_on() {
-    // "Updated for 3 commits since `4d9464f`" is a sentence about the commit the developer
+    // "Updated for 3 commits since `8e1b6d3`" is a sentence about the commit the developer
     // was last shown, not about the one before this push — so the first move's `from_sha` is
     // the answer however many moves follow it.
     let (_dir, store) = temp_store();
 
-    let opened = store.open_review(REPO, PR, "4d9464f").expect("round 1");
+    let opened = store.open_review(REPO, PR, "8e1b6d3").expect("round 1");
     store.open_review(REPO, PR, "a41c9e2").expect("one push");
     store.open_review(REPO, PR, "c7730bd").expect("another");
 
     let updates = store.head_updates(opened.review.id).expect("the updates");
     assert_eq!(updates.moved, 2);
-    assert_eq!(updates.since_sha.as_deref(), Some("4d9464f"));
+    assert_eq!(updates.since_sha.as_deref(), Some("8e1b6d3"));
     assert_eq!(
         store.latest_round(REPO, PR).expect("the rounds"),
         Some(1),
@@ -110,7 +110,7 @@ fn a_second_move_still_measures_from_the_commit_the_round_was_opened_on() {
 fn a_new_commit_after_a_post_opens_the_next_round() {
     let (_dir, store) = temp_store();
 
-    let one = store.open_review(REPO, PR, "4d9464f").expect("round 1");
+    let one = store.open_review(REPO, PR, "8e1b6d3").expect("round 1");
     posted(&store, one.review.id);
 
     let two = store
@@ -134,7 +134,7 @@ fn a_draft_reported_posted_is_a_post_as_well_as_a_linked_review() {
     // draft the session reported posted, and a review linked with no draft at all.
     let (_dir, store) = temp_store();
 
-    let one = store.open_review(REPO, 42, "4d9464f").expect("round 1");
+    let one = store.open_review(REPO, 42, "8e1b6d3").expect("round 1");
     store
         .put_draft(one.review.id, NewDraft::ready("One finding.\n"))
         .expect("a draft");
@@ -171,7 +171,7 @@ fn commits_that_only_bring_the_base_branch_in_change_nothing() {
         .open_review_with(
             REPO,
             43,
-            "4d9464f",
+            "8e1b6d3",
             &ReviewFacts {
                 changed_lines: Some(214),
                 ..Default::default()
@@ -197,7 +197,7 @@ fn commits_that_only_bring_the_base_branch_in_change_nothing() {
     assert_eq!(base.review.id, before.id);
 
     let after = store.get_review(opened.review.id).expect("the row again");
-    assert_eq!(after.head_sha, "4d9464f", "the head did not move");
+    assert_eq!(after.head_sha, "8e1b6d3", "the head did not move");
     assert_eq!(
         after.changed_lines,
         Some(214),
@@ -222,7 +222,7 @@ fn commits_that_only_bring_the_base_branch_in_change_nothing() {
         "there is no commit to say it was updated since"
     );
     assert_eq!(updates.updates[0].kind, HeadUpdateKind::BaseOnly);
-    assert_eq!(updates.updates[0].from_sha, "4d9464f");
+    assert_eq!(updates.updates[0].from_sha, "8e1b6d3");
     assert_eq!(updates.updates[0].to_sha, "9d02e71");
 }
 
@@ -235,7 +235,7 @@ fn saying_the_same_base_branch_merge_again_is_one_row() {
     let (_dir, store) = temp_store();
 
     let review = store
-        .open_review(REPO, 56, "4d9464f")
+        .open_review(REPO, 56, "8e1b6d3")
         .expect("the request")
         .review
         .id;
@@ -277,7 +277,7 @@ fn a_base_branch_merge_after_a_post_opens_no_round_either() {
     // merge after a post would spend a round on a change nobody made.
     let (_dir, store) = temp_store();
 
-    let one = store.open_review(REPO, 44, "4d9464f").expect("round 1");
+    let one = store.open_review(REPO, 44, "8e1b6d3").expect("round 1");
     posted(&store, one.review.id);
 
     let base = store
@@ -315,7 +315,7 @@ fn the_first_review_of_a_pull_request_is_opened_even_when_the_diff_is_unchanged(
         .open_review_with(
             REPO,
             45,
-            "4d9464f",
+            "8e1b6d3",
             &ReviewFacts::default(),
             DiffAtHead::Unchanged,
         )
@@ -330,9 +330,9 @@ fn the_first_review_of_a_pull_request_is_opened_even_when_the_diff_is_unchanged(
 fn opening_the_commit_the_round_is_already_of_changes_nothing_and_says_unchanged() {
     let (_dir, store) = temp_store();
 
-    let opened = store.open_review(REPO, 46, "4d9464f").expect("the request");
+    let opened = store.open_review(REPO, 46, "8e1b6d3").expect("the request");
     let again = store
-        .open_review(REPO, 46, "4d9464f")
+        .open_review(REPO, 46, "8e1b6d3")
         .expect("the same commit again");
 
     assert_eq!(again.action, OpenedAction::Unchanged);
@@ -353,7 +353,7 @@ fn a_signed_off_draft_whose_head_moves_is_no_longer_signed_off() {
     // read.
     let (_dir, store) = temp_store();
 
-    let review = signed_off(&store, "4d9464f");
+    let review = signed_off(&store, "8e1b6d3");
     let signed = store.get_draft(review).expect("the draft");
     assert_eq!(signed.status, DraftStatus::Approved);
 
@@ -371,7 +371,7 @@ fn a_signed_off_draft_whose_head_moves_is_no_longer_signed_off() {
     assert_eq!(draft.approved_by, None);
     assert_eq!(
         draft.signoff_withdrawn_head.as_deref(),
-        Some("4d9464f"),
+        Some("8e1b6d3"),
         "and the page can say why: the developer approved different code"
     );
     assert!(draft.signoff_withdrawn_at.is_some());
@@ -390,7 +390,7 @@ fn a_signed_off_draft_whose_head_moves_is_no_longer_signed_off() {
 fn approving_a_draft_again_clears_the_withdrawal() {
     let (_dir, store) = temp_store();
 
-    let review = signed_off(&store, "4d9464f");
+    let review = signed_off(&store, "8e1b6d3");
     store.open_review(REPO, PR, "a41c9e2").expect("a push");
     store
         .put_draft(
@@ -426,7 +426,7 @@ fn a_draft_nobody_signed_off_is_left_where_it_is_when_the_head_moves() {
     let (_dir, store) = temp_store();
 
     let review = store
-        .open_review(REPO, 47, "4d9464f")
+        .open_review(REPO, 47, "8e1b6d3")
         .expect("the request")
         .review
         .id;
@@ -445,7 +445,7 @@ fn a_draft_nobody_signed_off_is_left_where_it_is_when_the_head_moves() {
 fn a_base_branch_merge_leaves_a_sign_off_alone() {
     let (_dir, store) = temp_store();
 
-    let review = signed_off(&store, "4d9464f");
+    let review = signed_off(&store, "8e1b6d3");
     store
         .open_review_with(
             REPO,
@@ -467,13 +467,13 @@ fn a_base_branch_merge_leaves_a_sign_off_alone() {
 
 #[test]
 fn the_commits_since_the_round_was_opened_are_counted_from_what_a_session_recorded() {
-    // "Updated for 2 commits since `4d9464f`". The count is the round's own commits after
+    // "Updated for 2 commits since `8e1b6d3`". The count is the round's own commits after
     // the commit it was opened on, because the only record of a pull request's commits is
     // what a session wrote when it last read it — Review Desk reads no GitHub itself.
     let (_dir, store) = temp_store();
 
     let review = store
-        .open_review(REPO, 48, "4d9464f")
+        .open_review(REPO, 48, "8e1b6d3")
         .expect("the request")
         .review
         .id;
@@ -490,7 +490,7 @@ fn the_commits_since_the_round_was_opened_are_counted_from_what_a_session_record
             review,
             &[
                 NewRoundCommit {
-                    sha: "4d9464f".to_string(),
+                    sha: "8e1b6d3".to_string(),
                     summary: "Send an idempotency key with each delivery".to_string(),
                     committed_at: None,
                     files: vec![],
@@ -517,14 +517,14 @@ fn the_commits_since_the_round_was_opened_are_counted_from_what_a_session_record
         Some(2),
         "the two commits after the one the round was opened on"
     );
-    assert_eq!(updates.since_sha.as_deref(), Some("4d9464f"));
+    assert_eq!(updates.since_sha.as_deref(), Some("8e1b6d3"));
 }
 
 #[test]
 fn a_rounds_updates_are_its_own() {
     let (_dir, store) = temp_store();
 
-    let one = store.open_review(REPO, 49, "4d9464f").expect("round 1");
+    let one = store.open_review(REPO, 49, "8e1b6d3").expect("round 1");
     store.open_review(REPO, 49, "a41c9e2").expect("a push");
     posted(&store, one.review.id);
     let two = store.open_review(REPO, 49, "c7730bd").expect("round 2");
@@ -553,7 +553,7 @@ fn a_dismissed_round_still_moves_and_stays_dismissed() {
     let (_dir, store) = temp_store();
 
     let review = store
-        .open_review(REPO, 50, "4d9464f")
+        .open_review(REPO, 50, "8e1b6d3")
         .expect("the request")
         .review
         .id;
@@ -573,7 +573,7 @@ fn the_round_timeline_says_which_rounds_are_dismissed() {
     // counts look exactly like a live one's — so the timeline drew it as live.
     let (_dir, store) = temp_store();
 
-    let one = store.open_review(REPO, 51, "4d9464f").expect("round 1");
+    let one = store.open_review(REPO, 51, "8e1b6d3").expect("round 1");
     posted(&store, one.review.id);
     let two = store.open_review(REPO, 51, "a41c9e2").expect("round 2");
     store
@@ -592,7 +592,7 @@ fn a_moved_head_is_a_write_and_a_base_merge_is_not() {
     // happening to a review.
     let (_dir, store) = temp_store();
 
-    let opened = store.open_review(REPO, 52, "4d9464f").expect("the request");
+    let opened = store.open_review(REPO, 52, "8e1b6d3").expect("the request");
     let before = opened.review.last_activity_at;
 
     let moved = store.open_review(REPO, 52, "a41c9e2").expect("a push");
@@ -627,13 +627,13 @@ fn the_same_commit_spelled_differently_is_not_a_move() {
     let (_dir, store) = temp_store();
 
     let review = store
-        .open_review(REPO, 53, "4d9464f")
+        .open_review(REPO, 53, "8e1b6d3")
         .expect("the request")
         .review
         .id;
 
     let again = store
-        .open_review(REPO, 53, " 4D9464F ")
+        .open_review(REPO, 53, " 8E1B6D3 ")
         .expect("the same commit, spelled differently");
 
     assert_eq!(again.action, OpenedAction::Unchanged);
@@ -649,7 +649,7 @@ fn the_record_of_the_moves_goes_when_the_round_does() {
     let (_dir, store) = temp_store();
 
     let review = store
-        .open_review(REPO, 54, "4d9464f")
+        .open_review(REPO, 54, "8e1b6d3")
         .expect("the request")
         .review
         .id;
@@ -670,7 +670,7 @@ fn whether_anybody_has_begun_is_a_fact_a_caller_can_read() {
     let (_dir, store) = temp_store();
 
     let review = store
-        .open_review(REPO, 55, "4d9464f")
+        .open_review(REPO, 55, "8e1b6d3")
         .expect("a request nobody has picked up")
         .review
         .id;
@@ -700,7 +700,7 @@ fn the_withdrawal_is_stamped_with_the_move_that_caused_it() {
     let clock = Clock::ticking(1_760_000_000);
     let store = Store::open_with_clock(db_path(&dir), clock).expect("open store");
 
-    let review = signed_off(&store, "4d9464f");
+    let review = signed_off(&store, "8e1b6d3");
     store
         .open_review(REPO, PR, "a41c9e2")
         .expect("the author pushed");

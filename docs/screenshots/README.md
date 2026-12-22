@@ -68,7 +68,7 @@ the "Sample data" marker means.
 | `understanding-3-old-brief.png` | A brief written before the structured one existed: the recorded text as it was written, then the two bands that are the review's rather than the brief's. |
 
 **What this replaced.** Understand, Alternatives and Solution were a page each — on review
-#9639, 3,653 + 3,132 + 2,768 pixels and three navigations for one review — and became one
+#2407, 3,653 + 3,132 + 2,768 pixels and three navigations for one review — and became one
 page on 16 October 2026, then one tab. **Their `dev-885` pictures are removed with the
 pages**: the three addresses redirect here, so a picture taken at one of them was a picture
 of this tab under another name. The `case-` pictures are these, renamed for the tab.
@@ -100,7 +100,7 @@ folded under each group's row rather than removed.
 > harvest" fills three lines to say *nothing new*. Titles switch between serif (Needs you)
 > and sans (everything else) on the same list.
 >
-> **07 · One pull request, many rows.** #9541 appears five times on Reviews, once per round,
+> **07 · One pull request, many rows.** #2316 appears five times on Reviews, once per round,
 > with near-identical titles and status. The Queue already folds rounds together; Reviews
 > doesn't.
 
@@ -118,12 +118,10 @@ the row's own subject and repeated the basis the clause beside it had just given
 | `dev-880-before.png` | A brief whose `diagram` field holds a hand-drawn text sketch, **before** the fix. mermaid rejected it and left its own error graphic — a bomb, "Syntax error in text", "mermaid version 12.1.0" — at the bottom of the document, outside the card that asked for the diagram and outside the app's root element. It then stayed there on every page the developer opened. |
 | `dev-880-after.png` | The same page after. The sketch is where the diagram would be, shown as written, and nothing is below the last card. |
 
-**The sketch in both is verbatim**, down to the line breaks: it is what a review session
-actually wrote into a brief's `diagram` field on 10 October 2026, not something drawn to
-illustrate the bug. That is why it describes an OAuth authorize-and-redirect flow while the
-sample review it sits on is about caching a permissions lookup — the two do not match, and
-the real one did not either. A sketch written to fit the brief would have made a tidier
-picture of a failure nobody had seen. `e2e/harness.ts` seeds the same text.
+**The sketch in both keeps the shape of a real one**, down to the line breaks: a review
+session wrote it into a brief's `diagram` field on 10 October 2026. Its words are invented.
+It describes a bakery's orders while the sample review it sits on is about caching a
+permissions lookup — the two do not match, and the real one did not either. `e2e/harness.ts` seeds the same text.
 
 Both are sample mode, because sample mode is the only place with a brief that carries one
 of these. Made the same way as the `uplift/` shots below:
@@ -168,6 +166,15 @@ in the picture of the page rather than in a picture of its own. What changed in 
 
 The step's duration moved onto the card, which is why the trail in these pictures has no
 figure under each step. The review's own totals are still under the trail.
+
+## Pictures edited rather than taken again (DEV-1668)
+
+DEV-1668 gave the sample data invented numbers and an invented change. The pictures the
+spec makes were made again. These were not, because the spec does not make them and some
+show code that is gone: `full-window/` (twelve), `dev-1333/1-empty-overview.png`,
+`dev-1333/4-answered-findings.png`, `dev-880-before.png` and `dev-880-after.png`, and the
+mockup `S10-rules.webp`. **Only the pull request number, or the sketch's words, was redrawn
+in each.** Everything else in them is as it was taken.
 
 ## `uplift/` — the approved boards beside the pages built from them
 

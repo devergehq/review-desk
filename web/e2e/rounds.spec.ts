@@ -37,7 +37,7 @@ import { cli, scratch, serve, stop, type Serving, signedIn } from './harness'
  * `Store::open_review` copies none of it; `GET /reviews/{id}` serves this round's brief with
  * no fallback. So rounds 2 and 3 holding none is the ordinary shape of a pull request whose
  * later rounds were reviewed by a session that wrote no brief of its own, not a contrivance.
- * It is the shape of all four rounds of `#9568` on Patrick's own record.
+ * It is the shape of all four rounds of `#2350` on Patrick's own record.
  *
  * Each round carries a finding, which is load-bearing: `review open` moves an **unstarted**
  * round's head rather than opening a round beside it — DEV-945 — so without something on the

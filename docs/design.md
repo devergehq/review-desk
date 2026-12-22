@@ -418,11 +418,11 @@ gates its fold on all three figures being non-null. A null is never a nought: a 
 measured noughts beside one unknown draws the two.
 
 **One row per pull request, with earlier rounds folded.** Reviews drew 13 rows for 8 pull
-requests, #9541 five times, while the Queue already folded rounds. It draws 8.
+requests, #2316 five times, while the Queue already folded rounds. It draws 8.
 
 > **A folded row's title is the newest round that *records* one** — deliberately the
 > opposite of the Queue's rule. A Queue row is one round and says so when that round records
-> no title; a Reviews row is the pull request. `#9541` holds five rounds of which only the
+> no title; a Reviews row is the pull request. `#2316` holds five rounds of which only the
 > newest records none, so reading the face round alone drew "no title recorded" over four
 > rounds all carrying the same real title.
 
@@ -443,7 +443,7 @@ its own: Patrick decided on 16 December 2026 that a review has no *Evidence* tab
 is the band under *The bottom line*, `EvidenceBand.vue`, from `getReview.evidence`:
 
 - **The heading names the run and the commit it read**: *From the evidence run · run 3 · read at
-  0077f5d*. Then the verdict's headline, four figures (ticket criteria met, drifts from the
+  1c94be7*. Then the verdict's headline, four figures (ticket criteria met, drifts from the
   spec, evidence items, not run), the ids this review's findings cite, and *Open the evidence
   page*. Each id links to `<artifact_url>#E-12`; the page opens it with what cites it.
 - **The figures are the run's counted row and draw at once; their second lines come from the
@@ -490,7 +490,7 @@ Rules are in `web/app/utils/evidence.ts` (Overview), `evidenceCase.ts` (Understa
 
 ## The case for a change is five bands on one tab and a derived answer line
 
-Understand, Alternatives and Solution map were a page each — on review #9639, 3,653 + 3,132
+Understand, Alternatives and Solution map were a page each — on review #2407, 3,653 + 3,132
 + 2,768 pixels and three navigations for one review. They are one page: a band per question,
 **each band the shape of its own answer rather than a summary of it.**
 

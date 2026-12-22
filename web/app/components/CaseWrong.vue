@@ -34,7 +34,7 @@ import type { Brief, ReviewDetail } from '~/types/desk'
  *
  * They are the picture Patrick called "perfect", and folding something he praised needs its
  * reason written down. The rows above *are* the before and after, in the session's own two
- * lines per problem; the flows are the same answer drawn, and on review #9639 they are
+ * lines per problem; the flows are the same answer drawn, and on review #2407 they are
  * roughly two thirds of the band's height. The fold's summary names them, it is one click,
  * and the band opens with the answer rather than with the illustration of it. If that turns
  * out to be the wrong way round in use, the fold is one attribute away from being open by

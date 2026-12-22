@@ -4,7 +4,7 @@
 //! The record is written through the store, which is what `review open` writes through —
 //! the API has no operation that moves a head, because the caller that sees a new commit is
 //! the one watching GitHub. What is under test here is the wire: a page cannot say "updated
-//! for 2 commits since 4d9464f" from a field nothing serves.
+//! for 2 commits since 8e1b6d3" from a field nothing serves.
 
 mod common;
 
@@ -31,7 +31,7 @@ fn a_review_whose_head_moved_says_so_and_for_how_many_commits() {
     let store = &harness.store;
 
     let review = store
-        .open_review(REPO, 41, "4d9464f")
+        .open_review(REPO, 41, "8e1b6d3")
         .expect("the request")
         .review
         .id;
@@ -46,7 +46,7 @@ fn a_review_whose_head_moved_says_so_and_for_how_many_commits() {
             review,
             &[
                 NewRoundCommit {
-                    sha: "4d9464f".to_string(),
+                    sha: "8e1b6d3".to_string(),
                     summary: "Send an idempotency key with each delivery".to_string(),
                     committed_at: None,
                     files: vec![],
@@ -72,7 +72,7 @@ fn a_review_whose_head_moved_says_so_and_for_how_many_commits() {
     let body = answer.json();
     let updates = &body["head_updates"];
 
-    assert_eq!(updates["since_sha"], "4d9464f");
+    assert_eq!(updates["since_sha"], "8e1b6d3");
     assert_eq!(updates["moved"], 1);
     assert_eq!(updates["base_only"], 0);
     assert_eq!(updates["folded"], 0);
@@ -81,7 +81,7 @@ fn a_review_whose_head_moved_says_so_and_for_how_many_commits() {
         "the two commits after the one this round was opened on: {updates}"
     );
     assert_eq!(updates["updates"][0]["kind"], "moved");
-    assert_eq!(updates["updates"][0]["from_sha"], "4d9464f");
+    assert_eq!(updates["updates"][0]["from_sha"], "8e1b6d3");
     assert_eq!(updates["updates"][0]["to_sha"], "1b7c4e0");
     assert!(
         updates["updates"][0]["at"]
@@ -103,7 +103,7 @@ fn a_round_whose_head_never_moved_serves_the_empty_answer() {
     let harness = common::start_with_no_github();
     let review = harness
         .store
-        .open_review(REPO, 42, "4d9464f")
+        .open_review(REPO, 42, "8e1b6d3")
         .expect("the request")
         .review
         .id;
@@ -126,7 +126,7 @@ fn commits_that_only_brought_the_base_branch_in_are_served_as_such() {
     let harness = common::start_with_no_github();
     let review = harness
         .store
-        .open_review(REPO, 43, "4d9464f")
+        .open_review(REPO, 43, "8e1b6d3")
         .expect("the request")
         .review
         .id;
@@ -153,7 +153,7 @@ fn commits_that_only_brought_the_base_branch_in_are_served_as_such() {
     );
     assert_eq!(updates["updates"][0]["kind"], "base_only");
     assert_eq!(
-        body["review"]["head_sha"], "4d9464f",
+        body["review"]["head_sha"], "8e1b6d3",
         "and the head did not move"
     );
 }
@@ -163,7 +163,7 @@ fn a_draft_whose_sign_off_was_withdrawn_says_which_commit_was_approved() {
     let harness = common::start_with_no_github();
     let store = &harness.store;
     let review = store
-        .open_review(REPO, 44, "4d9464f")
+        .open_review(REPO, 44, "8e1b6d3")
         .expect("the request")
         .review
         .id;
@@ -195,7 +195,7 @@ fn a_draft_whose_sign_off_was_withdrawn_says_which_commit_was_approved() {
     );
     assert_eq!(body["draft"]["approved_at"], serde_json::Value::Null);
     assert_eq!(
-        body["draft"]["signoff_withdrawn_head"], "4d9464f",
+        body["draft"]["signoff_withdrawn_head"], "8e1b6d3",
         "the commit they did approve, which is what the page names: {body}"
     );
     assert!(body["draft"]["signoff_withdrawn_at"].is_string());
@@ -212,7 +212,7 @@ fn the_round_timeline_says_which_rounds_are_dismissed() {
     let harness = common::start_with_no_github();
     let store = &harness.store;
 
-    let one = store.open_review(REPO, 45, "4d9464f").expect("round 1");
+    let one = store.open_review(REPO, 45, "8e1b6d3").expect("round 1");
     store
         .set_review_links(
             one.review.id,
@@ -244,7 +244,7 @@ fn a_review_whose_pull_request_is_out_of_play_says_so_on_the_wire() {
     let harness = common::start_with_no_github();
     let review = harness
         .store
-        .open_review(REPO, 46, "4d9464f")
+        .open_review(REPO, 46, "8e1b6d3")
         .expect("the request")
         .review
         .id;
@@ -288,7 +288,7 @@ fn the_tidy_shows_each_extra_unposted_round_and_what_it_would_do() {
     // round any more — that is the whole of DEV-962 — and this tidy is for the record the
     // rule before it left.
     let mut rounds = Vec::new();
-    for (round, head) in [(1, "4d9464f"), (2, "a41c9e2"), (3, "1b7c4e0")] {
+    for (round, head) in [(1, "8e1b6d3"), (2, "a41c9e2"), (3, "1b7c4e0")] {
         rounds.push(
             store
                 .create_review(review_desk_store::NewReview {
@@ -335,7 +335,7 @@ fn folding_a_round_answers_with_both_rounds_and_records_the_head() {
         .create_review(review_desk_store::NewReview {
             repo: REPO.to_string(),
             pr: 62,
-            head_sha: "4d9464f".to_string(),
+            head_sha: "8e1b6d3".to_string(),
             round: 1,
             ..Default::default()
         })
@@ -367,7 +367,7 @@ fn folding_a_round_answers_with_both_rounds_and_records_the_head() {
     assert_eq!(newest["head_updates"]["folded"], 1);
     assert_eq!(newest["head_updates"]["updates"][0]["kind"], "folded");
     assert_eq!(
-        newest["head_updates"]["updates"][0]["from_sha"], "4d9464f",
+        newest["head_updates"]["updates"][0]["from_sha"], "8e1b6d3",
         "so the history survives the row: {newest}"
     );
 }
@@ -380,7 +380,7 @@ fn folding_a_round_that_holds_work_is_refused_and_names_what_it_holds() {
         .create_review(review_desk_store::NewReview {
             repo: REPO.to_string(),
             pr: 63,
-            head_sha: "4d9464f".to_string(),
+            head_sha: "8e1b6d3".to_string(),
             round: 1,
             ..Default::default()
         })
@@ -433,7 +433,7 @@ fn the_tidy_can_be_asked_about_one_repository_and_refuses_a_filter_that_is_not_o
     let harness = common::start_with_no_github();
     let store = &harness.store;
     for (repo, pr) in [(REPO, 71), ("devergehq/locus", 72)] {
-        for (round, head) in [(1, "4d9464f"), (2, "a41c9e2")] {
+        for (round, head) in [(1, "8e1b6d3"), (2, "a41c9e2")] {
             store
                 .create_review(review_desk_store::NewReview {
                     repo: repo.to_string(),
@@ -481,7 +481,7 @@ fn pasting_the_link_of_a_pull_request_that_moved_does_not_invent_a_line_count() 
         .open_review_with(
             "devergehq/locus",
             64,
-            "4d9464f",
+            "8e1b6d3",
             &ReviewFacts {
                 changed_lines: Some(180),
                 ..Default::default()
@@ -554,7 +554,7 @@ fn a_later_round_is_never_given_the_whole_pull_requests_line_count() {
         .open_review_with(
             "devergehq/locus",
             64,
-            "4d9464f",
+            "8e1b6d3",
             &ReviewFacts {
                 changed_lines: Some(180),
                 ..Default::default()
@@ -607,7 +607,7 @@ fn a_first_round_still_gets_the_count_the_read_resolved_even_after_a_move() {
     let store = &harness.store;
 
     let one = store
-        .open_review("devergehq/locus", 64, "4d9464f")
+        .open_review("devergehq/locus", 64, "8e1b6d3")
         .expect("a request, with no count stated")
         .review
         .id;

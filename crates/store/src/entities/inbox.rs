@@ -47,7 +47,7 @@ pub(super) const REVIEW_COLUMNS: &str = "v.id, v.repo, v.pr, v.head_sha, v.round
 /// **So it is the highest-numbered round that holds a state.** Not "any round that holds
 /// a settled one": a pull request closed, reopened and reviewed again would be outvoted
 /// for ever by the stale `closed` on an early round. And not the newest round's own
-/// column: Patrick's #9568 has four rounds, one posted and read, three never read, so the
+/// column: Patrick's #2350 has four rounds, one posted and read, three never read, so the
 /// newest round's column is null on a pull request that merged a week ago.
 ///
 /// Within one sweep the rounds are read oldest id first, so the highest round's reading is
@@ -78,7 +78,7 @@ pub(super) const REVIEW_COLUMNS: &str = "v.id, v.repo, v.pr, v.head_sha, v.round
 /// criterion is that a reopened pull request returns at the next harvest.
 ///
 /// Taking the newest round's *absence* as open instead would answer this case sooner and
-/// break the case the whole rule is for: Patrick's #9568 has four rounds, one harvested and
+/// break the case the whole rule is for: Patrick's #2350 has four rounds, one harvested and
 /// three not, and the three unharvested ones are exactly where "no state means open" would
 /// put a merged pull request back in the queue.
 macro_rules! pr_state {
@@ -148,7 +148,7 @@ pub(super) const IN_PLAY: &str = concat!(
 ///
 /// **An unposted round superseded by a newer one can never be the review that posts**, so
 /// it is not work waiting on anybody. DEV-957's comment is the measurement: the queue
-/// listed #9541 twice, round 1 and round 2 both "Draft ready", and only round 2 could ever
+/// listed #2316 twice, round 1 and round 2 both "Draft ready", and only round 2 could ever
 /// be posted — the author had pushed past round 1's commit, and a draft written against a
 /// commit nobody is looking at any more is a draft with nowhere to go.
 ///
@@ -459,7 +459,7 @@ impl Store {
     /// open, answered by polling until something better exists.
     ///
     /// **Only the newest round of a pull request**, which is [`NEWEST_ROUND`] and is the
-    /// defect DEV-957's comment measured: #9541 drew two rows, round 1 and round 2 both
+    /// defect DEV-957's comment measured: #2316 drew two rows, round 1 and round 2 both
     /// "Draft ready", and signing round 1 off would have asked a session to post a review
     /// of a commit the author has pushed past. A superseded *posted* draft is not in this
     /// group anyway — its status is `posted`, not `ready` — so the restriction takes out

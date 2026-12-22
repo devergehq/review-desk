@@ -61,7 +61,7 @@ pub enum ReviewCommand {
     /// whatever they have written: DEV-962, Patrick — "it shouldn't create a whole new
     /// record because that doesn't make any sense… If changes happen after our post, that's
     /// a new review. That's another round." The move is recorded, so the review page can
-    /// say "Updated for 3 commits since `4d9464f`" and the code review can show what
+    /// say "Updated for 3 commits since `8e1b6d3`" and the code review can show what
     /// changed since the draft was written. A sign-off given before the move is withdrawn,
     /// because the developer approved different code.
     ///

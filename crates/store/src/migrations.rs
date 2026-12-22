@@ -72,7 +72,7 @@
 //! pull request comes back.
 //!
 //! Version 16 is the one thing a review could not say about its ticket: where the ticket
-//! is. The record has held `ticket_id` since version 1, and nothing can turn `ACME-2045`
+//! is. The record has held `ticket_id` since version 1, and nothing can turn `ACME-8317`
 //! into an address — the tracker and its workspace are the session's knowledge, not the
 //! record's — so a header could print the id and not link it.
 //!
@@ -878,8 +878,8 @@ UPDATE drafts SET body = '' WHERE TRIM(body, char(10)) = '';
 ALTER TABLE briefs ADD COLUMN headline           TEXT;
 ALTER TABLE briefs ADD COLUMN how_it_works_today TEXT;
 
--- The two sub-captions above the flows -- "The staff page handles OAuth sign-in", "OAuth
--- sign-in has a page of its own". They are the one part of rows 2 and 3 that is not a box.
+-- The two sub-captions above the flows -- "The shop counter takes wholesale orders",
+-- "wholesale orders have a counter of their own". They are the one part of rows 2 and 3 that is not a box.
 ALTER TABLE briefs ADD COLUMN flow_before_caption TEXT;
 ALTER TABLE briefs ADD COLUMN flow_after_caption  TEXT;
 
@@ -1384,7 +1384,7 @@ ALTER TABLE brief_parts ADD COLUMN one_line TEXT;
 -- already records.
 --
 -- **Review Desk cannot work this out from the id.** `ticket_id` is a `ForeignId` -- opaque,
--- never parsed -- and turning `ACME-2045` into an address needs the tracker and the
+-- never parsed -- and turning `ACME-8317` into an address needs the tracker and the
 -- workspace, which the session knows from its dispatch and the record does not. So the
 -- address is given or there is none; nothing here derives it and nothing fetches it.
 --

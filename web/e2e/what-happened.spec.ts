@@ -113,7 +113,7 @@ function changedDetail(seq: number, linesChanged: boolean): string {
     lines_changed: linesChanged,
     file_status: 'modified',
     commit: `65eff6${seq}a04f7b9c0d8e5a1b2c3d4e5f6071829`,
-    basis: 'compare 633e04a3f9b...65eff6321a0',
+    basis: 'compare 5d2b81c3f9b...7c3fa9221a0',
   })
 }
 
@@ -129,7 +129,7 @@ test.beforeAll(async () => {
     'review', 'open',
     '--repo', 'acme/portal',
     '--pr', '601',
-    '--head', '65eff63',
+    '--head', '7c3fa92',
     '--title', 'Give a scheduled export its own context rather than reading the web request’s',
     '--ticket', 'ABC-402',
   ])

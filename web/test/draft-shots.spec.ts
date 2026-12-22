@@ -5,7 +5,7 @@ import type { DraftScreenshot } from '../app/types/desk'
 const RAW = 'https://raw.githubusercontent.com/acme/portal/pr-assets'
 function shot(id: string, finding_seq: number, folder = 'pr-62', refused: string | null = null): DraftScreenshot {
   return {
-    finding_seq, id, run: 3, head_sha: '0077f5d', caption: 'Withdraw', file: `shots/${id}.png`,
+    finding_seq, id, run: 3, head_sha: '1c94be7', caption: 'Withdraw', file: `shots/${id}.png`,
     asset_path: `${folder}/${id}-withdraw.png`, raw_url: `${RAW}/${folder}/${id}-withdraw.png`, refused,
   }
 }
@@ -45,9 +45,9 @@ describe('the screenshots a draft carries (DEV-1554, S25)', () => {
   })
 
   it('says what signing off commits, to the folder the repository uses', () => {
-    expect(shotFolders([shot('E-1', 1, 'BAKE-1971')])).toEqual(['BAKE-1971/'])
-    expect(shotsNotice([shot('E-1', 1, 'BAKE-1971'), shot('E-2', 2, 'BAKE-1971'), shot('E-1', 3, 'BAKE-1971')], 'acme/portal', false))
-      .toBe('Signing off commits E-1 and E-2 to pr-assets/BAKE-1971/ in acme/portal, and the review links them there. Anyone who can see the PR sees them. Nothing is pushed before you sign.')
+    expect(shotFolders([shot('E-1', 1, 'BAKE-41')])).toEqual(['BAKE-41/'])
+    expect(shotsNotice([shot('E-1', 1, 'BAKE-41'), shot('E-2', 2, 'BAKE-41'), shot('E-1', 3, 'BAKE-41')], 'acme/portal', false))
+      .toBe('Signing off commits E-1 and E-2 to pr-assets/BAKE-41/ in acme/portal, and the review links them there. Anyone who can see the PR sees them. Nothing is pushed before you sign.')
   })
 
   it('says it was committed once posted', () => {
