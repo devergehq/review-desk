@@ -39,7 +39,7 @@ import type { ListRow } from '~/utils/pullRequests'
  * **The title is the newest round that records one**, which is a different rule from the
  * queue's and deliberately so. A queue row is a *round*, so a round with no title says it
  * has none; this row is a *pull request*, and #9541's round 5 records no title while its
- * rounds 1 to 4 all record "DUC-1998: team hierarchy schema, closure engine and self-row
+ * rounds 1 to 4 all record "BAKE-1998: oven schedule table, proving timer and batch-row
  * backfill". Folding on the newest round alone would have put four real titles behind the
  * words "no title recorded".
  *
@@ -252,7 +252,7 @@ interface PullRequestRow {
    *
    * **A fact about the pull request rather than about a round**, which is what makes this
    * rule different from the queue's. A queue row is one round and says so when that round
-   * records no title; this row is the pull request, and `trilogy-care/tc-portal#9541` holds
+   * records no title; this row is the pull request, and `globex/portal#9541` holds
    * five rounds of which only the newest records none. Reading the face round alone drew
    * "no title recorded" over four rounds that all carry the same real title.
    */

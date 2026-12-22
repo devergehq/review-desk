@@ -2189,7 +2189,7 @@ CREATE TABLE finding_evidence_ids (
 -- **What Review Desk is told about a repository**, one row per repository -- DEV-1554.
 --
 -- One setting so far: which folder of the `pr-assets` branch a review's screenshots go in.
--- Each repository already has its style -- `pr-<n>/` in Fini, the ticket key in tc-portal --
+-- Each repository already has its style -- `pr-<n>/` in Fini, the ticket key in bakery --
 -- and the address is composed into the body the developer signs off, so it is decided from
 -- this row and never guessed. No row is the default, `pr`.
 CREATE TABLE repository_settings (

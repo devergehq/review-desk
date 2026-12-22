@@ -141,7 +141,7 @@ export function evidenceBand(
   }
 }
 
-/** "signed in as care coordinator and partnerships manager · nothing stubbed". */
+/** "signed in as baker and shop manager · nothing stubbed". */
 function footnoteOf(document: EvidenceDocument): string | null {
   const env = ((document as { run?: { env?: Record<string, unknown> } }).run?.env ?? {}) as {
     users?: { role?: string }[]

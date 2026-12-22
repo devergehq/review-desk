@@ -45,9 +45,9 @@ describe('the screenshots a draft carries (DEV-1554, S25)', () => {
   })
 
   it('says what signing off commits, to the folder the repository uses', () => {
-    expect(shotFolders([shot('E-1', 1, 'FUE-1971')])).toEqual(['FUE-1971/'])
-    expect(shotsNotice([shot('E-1', 1, 'FUE-1971'), shot('E-2', 2, 'FUE-1971'), shot('E-1', 3, 'FUE-1971')], 'acme/portal', false))
-      .toBe('Signing off commits E-1 and E-2 to pr-assets/FUE-1971/ in acme/portal, and the review links them there. Anyone who can see the PR sees them. Nothing is pushed before you sign.')
+    expect(shotFolders([shot('E-1', 1, 'BAKE-1971')])).toEqual(['BAKE-1971/'])
+    expect(shotsNotice([shot('E-1', 1, 'BAKE-1971'), shot('E-2', 2, 'BAKE-1971'), shot('E-1', 3, 'BAKE-1971')], 'acme/portal', false))
+      .toBe('Signing off commits E-1 and E-2 to pr-assets/BAKE-1971/ in acme/portal, and the review links them there. Anyone who can see the PR sees them. Nothing is pushed before you sign.')
   })
 
   it('says it was committed once posted', () => {

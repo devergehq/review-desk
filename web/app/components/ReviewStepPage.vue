@@ -23,7 +23,7 @@ import type { ActOnTab, ReviewTab } from '~/utils/reviewTabs'
  * **The two ways out — the pull request and the ticket — are in the header**, for the
  * reason DEV-936 put them at the top: Patrick, 12 October 2026, "at a minimum, the link at
  * the very top or somewhere prominent that's always going to be shown on every page… And
- * then if there is a ticket, like MOB-999, a link to Linear." `app/utils/links.ts` holds the
+ * then if there is a ticket, like ABC-999, a link to Linear." `app/utils/links.ts` holds the
  * difference between them: the pull request's address is built, the ticket's is stored.
  */
 const props = defineProps<{

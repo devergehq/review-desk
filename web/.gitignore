@@ -1,7 +1,8 @@
 node_modules/
 .nuxt/
 .output/
-dist/
+# No slash: `nuxt generate` writes `dist` as a link, which `dist/` does not match.
+dist
 .data/
 *.tsbuildinfo
 

@@ -598,7 +598,7 @@ sign-off and before sending the review. If that commit or push fails, nothing is
 (`pr_assets_failed`). The folder is the repository's style, set once:
 
 ```sh
-review-desk repo pr-assets --repo Trilogy-Care/tc-portal --folder ticket   # pr-assets/<ticket>/
+review-desk repo pr-assets --repo bakery/storefront --folder ticket   # pr-assets/<ticket>/
 review-desk repo pr-assets --repo devergehq/fini                           # pr-assets/pr-<n>/, the default
 ```
 

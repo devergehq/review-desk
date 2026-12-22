@@ -1808,7 +1808,7 @@ function coverage(data: ReviewDetail): string | null {
 /*
  * **A reference breaks rather than taking the page sideways.** Found by the design loop's
  * own shooter, not by a test: review #9614's "What I'd do" names
- * `domain/Funding/Actions/UpdateFundingTotalInternalUsedAmount.php`, and at 390px that one
+ * `domain/Bakery/Actions/UpdateProvingTotalOvernightBatchCount.php`, and at 390px that one
  * path made the whole page 511px wide. It predates the bench — the same row measured 523px
  * before it — and it is the one rule this page is held to that no test covers for this
  * review, because the end-to-end measurement is taken on a seeded review whose paths are
