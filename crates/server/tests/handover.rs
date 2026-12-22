@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::{seed, start_handing_over, Harness};
+use common::{seed, start_configured, start_handing_over, Harness};
 use review_desk_server::handover::notice;
-use review_desk_server::Say;
+use review_desk_server::{Allele, Say};
 use review_desk_store::{ReviewLinks, ReviewTab};
 use serde_json::Value;
 
@@ -295,6 +295,40 @@ fn a_session_allele_cannot_deliver_to_is_not_tried_again_while_its_state_holds()
         assert_eq!(count(&harness, review_id, seq), 0, "{code}");
         assert!(said.lock().unwrap().is_empty(), "{code}: nothing said");
     }
+}
+
+/// While the Millryte app updates, nothing is written by itself either — DEV-1643. The
+/// question waits, and is handed over once changes are taken again.
+#[test]
+fn nothing_is_handed_over_while_changes_are_not_taken() {
+    let allele = FakeAllele::new(PROMPTED);
+    let shared = std::cell::OnceCell::new();
+    let harness = start_configured(|server| {
+        shared.set(server.shared().clone()).unwrap();
+        server
+            .reading_sessions_from(Allele::at(&allele.path))
+            .sweeping_every(OFTEN)
+    });
+    let shared = shared.get().unwrap();
+    let review_id = seed(&harness.store).review_id;
+    let links = ReviewLinks {
+        session_id: Some(SESSION.to_string()),
+        ..Default::default()
+    };
+    harness.store.set_review_links(review_id, links).unwrap();
+
+    shared.take_changes(false);
+    let asked = harness
+        .store
+        .ask_session(review_id, review_desk_store::ReviewLayerName::Draft, "Why?")
+        .unwrap();
+    thread::sleep(OFTEN * 6);
+    assert!(allele.prompts().is_empty(), "{:?}", allele.prompts());
+
+    shared.take_changes(true);
+    eventually("the handover", || {
+        count(&harness, review_id, asked.seq) == 1
+    });
 }
 
 #[test]

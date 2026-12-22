@@ -34,8 +34,8 @@ thiserror.workspace = true
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 
 # `rt` for the runtime and its blocking pool, `net` for the listener, `sync` for the one
-# notification that stops a spawned server. No `rt-multi-thread`: see `src/lib.rs`.
-tokio = { version = "1.53.2", default-features = false, features = ["rt", "net", "sync"] }
+# notification that stops a server, `time` for how long it may take to finish. No `rt-multi-thread`: see `src/lib.rs`.
+tokio = { version = "1.53.2", default-features = false, features = ["rt", "net", "sync", "time"] }
 
 # The developer's home directory from the passwd entry, for the one Allele socket a
 # go-ahead may be checked against (DEV-1347). `HOME` is the caller's to set; the passwd

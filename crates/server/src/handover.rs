@@ -39,6 +39,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::io::Write;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
 use std::thread;
@@ -47,6 +48,7 @@ use std::time::{Duration, Instant};
 use review_desk_store::{Handover as Candidate, ReviewTab};
 
 use crate::allele::{Allele, Handed};
+use crate::shared::Shared;
 use crate::store::Records;
 
 /// How often the sweep looks for a question to hand over again.
@@ -82,7 +84,11 @@ pub struct Say(Arc<dyn Fn(&str) + Send + Sync>);
 impl Say {
     /// Standard error, which is where `review-desk serve` says everything after its URL.
     pub fn standard_error() -> Self {
-        Say(Arc::new(|line| eprintln!("{line}")))
+        // Not `eprintln!`, which ends the thread when nobody is reading any more: the
+        // Millryte app may have gone.
+        Say(Arc::new(|line| {
+            let _ = writeln!(std::io::stderr(), "{line}");
+        }))
     }
 
     /// Anything else, for a test to read back.
@@ -129,6 +135,23 @@ impl Nudger {
     }
 }
 
+impl Running {
+    /// Tell the thread to stop, and do not wait: it starts nothing more.
+    pub fn tell_to_stop(&self) {
+        let _ = self.sender.send(Nudge::Stop);
+    }
+
+    /// Wait for the thread until `deadline`, and leave it behind if it is still asking
+    /// Allele then. The process is about to end.
+    pub fn wait_until(mut self, deadline: Instant) {
+        if let Some(worker) = self.worker.take() {
+            while !worker.is_finished() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+}
+
 /// A running handover thread. Dropping it stops the thread and waits for it.
 #[derive(Debug)]
 pub struct Running {
@@ -151,6 +174,7 @@ pub struct Handover {
     records: Records,
     allele: Allele,
     say: Say,
+    shared: Shared,
     /// Sessions Allele refused for a reason a retry will not change, each with the state
     /// Allele reported for it at the time. Nothing is recorded about them; a session leaves
     /// this once Allele reports any other state for it.
@@ -165,9 +189,16 @@ impl Handover {
             records,
             allele,
             say,
+            shared: Shared::default(),
             held: HashMap::new(),
             said_older: false,
         }
+    }
+
+    /// Hand nothing over while this says that nothing may start.
+    pub fn heeding(mut self, shared: Shared) -> Self {
+        self.shared = shared;
+        self
     }
 
     /// Start the thread, sweeping every `every`, and hand back the way to nudge it.
@@ -246,6 +277,11 @@ impl Handover {
 
     /// Hand over one question, if the record says it may be handed over now.
     pub fn offer(&mut self, review_id: i64, seq: i64) {
+        // An update is running, or the server is stopping. The question stays unread, and
+        // the next sweep finds it.
+        if !self.shared.may_start_work() {
+            return;
+        }
         // No Allele here: nothing is attempted, and nothing is said.
         if !self.allele.socket().is_some_and(|socket| socket.exists()) {
             return;

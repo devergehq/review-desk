@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: Review Desk local API
-  version: 0.1.0
+  version: 0.2.0
   summary: The JSON the local Rust server serves to the Review Desk dashboard.
   description: |
     Review Desk serves this API from a local binary, for one developer, on the loopback
@@ -18,11 +18,12 @@ info:
     - **Errors share one shape**, `Error`, with a machine-readable `code` and a `message`.
     - **Nothing here posts to GitHub.** Approving a draft moves a status. The review
       session reads the approved draft and posts it.
-    - **Reading is open; signing off is the developer's** (DEV-1346). Six operations
-      need the `developerCookie`, which only the developer's browser holds, and the four
-      sign-offs among them are bound to what the page was shown: they send back the
-      `shown` hashes they were served, and a record that has moved since is a `409`
-      `changed_since_shown` that wrote nothing. See `contract/README.md`, "Who may sign off".
+    - **Reading is open; changing is the developer's** (DEV-1346, DEV-1643). Every
+      operation that is not a `GET`, except `signIn`, needs the `developerCookie`, which
+      only the developer's browser holds, and the four sign-offs among them are bound to
+      what the page was shown: they send back the `shown` hashes they were served, and a
+      record that has moved since is a `409` `changed_since_shown` that wrote nothing. See
+      `contract/README.md`, "Who may change the record".
 
     Review ids, finding sequence numbers and rule ids are Review Desk's own and are
     integers, matching the store in `crates/store/src/model.rs`.
@@ -36,7 +37,7 @@ info:
 servers:
   - url: http://127.0.0.1:7777/api/v1
     description: |
-      The local server binds 127.0.0.1 only. Reaching it is enough to read; signing off
+      The local server binds 127.0.0.1 only. Reaching it is enough to read; a change
       needs the developer's cookie as well. See contract/README.md.
 
 tags:
@@ -49,10 +50,10 @@ tags:
   - name: rules
     description: Rules and their stages.
   - name: developer
-    description: Who may sign off.
+    description: Who may change the record.
 
-# **Anyone who can reach the server may read, by default** — the empty requirement. The six
-# developer acts override it with `developerCookie`. Stated rather than left out, so that an
+# **Anyone who can reach the server may read, by default** — the empty requirement. Every
+# change overrides it with `developerCookie`. Stated rather than left out, so that an
 # operation with no `security` cannot be read as one nobody decided about.
 security:
   - {}
@@ -212,6 +213,8 @@ paths:
         `gh` missing, not logged in, or the pull request unreachable — the request fails
         with `github_unavailable` and no review is created, rather than a review being
         created in a state nothing can complete.
+      security:
+        - developerCookie: []
       requestBody:
         required: true
         content:
@@ -225,6 +228,12 @@ paths:
               schema: { $ref: '#/components/schemas/Review' }
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
+        '500':
+          $ref: '#/components/responses/StoreUnavailable'
         '502':
           description: |
             The head commit was not supplied and could not be read from GitHub. No review
@@ -232,8 +241,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-        '500':
-          $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}:
     parameters:
@@ -287,6 +296,8 @@ paths:
         **There is no command line path to this**, as there is none to confirming a brief
         or approving a draft. It is the developer's act, and a session that could reach it
         could delete the record of its own review.
+      security:
+        - developerCookie: []
       responses:
         '200':
           description: |
@@ -295,6 +306,10 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Review' }
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -307,6 +322,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}/dismiss:
     parameters:
@@ -356,6 +373,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -365,6 +384,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /duplicate-rounds:
     get:
@@ -453,6 +474,8 @@ paths:
         The newest round itself is refused, and so is a round that posted: a posted round is
         a review that happened, and folding it would delete the record that a review was
         posted on that pull request at all.
+      security:
+        - developerCookie: []
       responses:
         '200':
           description: |
@@ -474,6 +497,10 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -485,6 +512,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}/restore:
     parameters:
@@ -511,6 +540,8 @@ paths:
               schema: { $ref: '#/components/schemas/Review' }
         '401':
           $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -520,6 +551,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}/brief/confirm:
     parameters:
@@ -551,6 +584,8 @@ paths:
               schema: { $ref: '#/components/schemas/Brief' }
         '401':
           $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -564,6 +599,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}/brief/problem-statement:
     parameters:
@@ -681,6 +718,8 @@ paths:
         `handed_over_at` and `handed_over_count` say when it did. Without Allele, the Locus
         watcher delivers it. Sending the draft back is still `sendBackDraft`, which keeps its
         note in this conversation too, and is never handed over.
+      security:
+        - developerCookie: []
       requestBody:
         required: true
         content:
@@ -694,10 +733,16 @@ paths:
               schema: { $ref: '#/components/schemas/ReviewMessage' }
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}/messages/{seq}/suggestions/{suggestion}/dismiss:
     parameters:
@@ -721,6 +766,8 @@ paths:
         dismissed, it keeps the dismissal and replaces the reason. Refused with `409` on a
         suggestion already accepted, since the decision it prompted is in the record.
         Writes nothing but the dismissal.
+      security:
+        - developerCookie: []
       requestBody:
         required: true
         content:
@@ -734,6 +781,10 @@ paths:
               schema: { $ref: '#/components/schemas/SuggestionAnswer' }
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -743,6 +794,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}/fresh-session:
     parameters:
@@ -762,12 +815,18 @@ paths:
         session that reads the record and carries on — linking it answers the request — or
         declines with a reason, which `fresh_session` then carries. Nothing here approves or
         posts.
+      security:
+        - developerCookie: []
       responses:
         '200':
           description: The session read, with the request on it.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReviewSession' }
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -779,6 +838,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}/findings:
     parameters:
@@ -796,6 +857,8 @@ paths:
         A session raises findings with `review-desk finding add`, which never reaches this
         server. Refused when the draft is approved or posted, and with `409` when the
         prompt has been answered already, so a second click adds nothing.
+      security:
+        - developerCookie: []
       requestBody:
         required: true
         content:
@@ -809,6 +872,10 @@ paths:
               schema: { $ref: '#/components/schemas/Finding' }
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -818,6 +885,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}/findings/{seq}:
     parameters:
@@ -844,6 +913,8 @@ paths:
         it is not refused: a held-back finding moved to suppressed after the sign-off alters
         no character of the body, and the developer is entitled to tidy the list they are
         not posting.
+      security:
+        - developerCookie: []
       requestBody:
         required: true
         content:
@@ -857,6 +928,10 @@ paths:
               schema: { $ref: '#/components/schemas/Finding' }
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -867,6 +942,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}/findings/{seq}/decide:
     parameters:
@@ -898,6 +975,8 @@ paths:
         review session posts under the developer's name — and refused with
         `no_draft_section` when the decision needs a block the draft has none of, which is
         every draft written as one block of markdown.
+      security:
+        - developerCookie: []
       requestBody:
         required: true
         content:
@@ -911,6 +990,10 @@ paths:
               schema: { $ref: '#/components/schemas/FindingDecisionMade' }
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -921,6 +1004,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}/draft:
     parameters:
@@ -963,6 +1048,8 @@ paths:
 
         Refused once the draft is `approved` or `posted`: an approved draft is what the
         review session reads, and editing it underneath would change what gets posted.
+      security:
+        - developerCookie: []
       requestBody:
         required: true
         content:
@@ -976,6 +1063,10 @@ paths:
               schema: { $ref: '#/components/schemas/DraftDetail' }
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -985,6 +1076,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}/draft/approve:
     parameters:
@@ -1025,6 +1118,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -1038,6 +1133,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}/draft/ticket-and-approve:
     parameters:
@@ -1094,6 +1191,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '401':
           $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -1107,6 +1206,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}/draft/send-back:
     parameters:
@@ -1152,6 +1253,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -1164,6 +1267,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /reviews/{reviewId}/evidence:
     parameters:
@@ -1271,6 +1376,9 @@ paths:
         different random value, `HttpOnly` and `SameSite=Strict`, and lasts until the
         server stops.
 
+        **Run by the Millryte app, the server prints nothing.** The app asks for a link each
+        time the developer clicks Open, and each token works once and for a minute.
+
         The token appears in no response, no log and no other command's output. That
         stops an agent signing off with one `curl`; it does not stop code running as the
         developer that sets out to steal a cookie, and `contract/README.md` says so.
@@ -1292,10 +1400,14 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          description: The token is wrong, or already spent. Restart `review-desk serve` for a new one.
+          description: |
+            The token is wrong, too old or already spent. Restart `review-desk serve` for a new
+            one, or click Open in the Millryte menu.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
 
@@ -1312,6 +1424,8 @@ paths:
         the outward action. Sent with no `ticket_id` it moves the request to `requested`
         for an agent to pick up; sent with one it records the ticket that was filed and
         moves to `filed`.
+      security:
+        - developerCookie: []
       requestBody:
         required: true
         content:
@@ -1325,6 +1439,10 @@ paths:
               schema: { $ref: '#/components/schemas/NitTicket' }
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -1341,6 +1459,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /timings:
     get:
@@ -1436,6 +1556,8 @@ paths:
         developer promotes; **the app never promotes a rule itself.** `to_stage` is
         stated by the caller rather than inferred, so an accidental double click cannot
         skip a stage silently.
+      security:
+        - developerCookie: []
       requestBody:
         required: true
         content:
@@ -1449,6 +1571,10 @@ paths:
               schema: { $ref: '#/components/schemas/Rule' }
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -1458,6 +1584,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /rules/{ruleId}/dismiss:
     parameters:
@@ -1470,6 +1598,8 @@ paths:
         Rejects a proposal. The rule moves to `retired` with the reason recorded, rather
         than being deleted, so the harvester does not propose it again next week with no
         memory of having been told no.
+      security:
+        - developerCookie: []
       requestBody:
         required: true
         content:
@@ -1483,10 +1613,16 @@ paths:
               schema: { $ref: '#/components/schemas/Rule' }
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /rules/{ruleId}/retire:
     parameters:
@@ -1495,6 +1631,8 @@ paths:
       operationId: retireRule
       tags: [rules]
       summary: Retire a rule that has gone stale
+      security:
+        - developerCookie: []
       requestBody:
         required: true
         content:
@@ -1508,10 +1646,16 @@ paths:
               schema: { $ref: '#/components/schemas/Rule' }
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
   /rules/{ruleId}/defer:
     parameters:
@@ -1523,6 +1667,8 @@ paths:
       description: |
         Behind "Keep 60 more days". Sets `review_again_at`, which is what takes the rule
         out of the stale group without pretending a finding cited it.
+      security:
+        - developerCookie: []
       requestBody:
         required: true
         content:
@@ -1536,10 +1682,16 @@ paths:
               schema: { $ref: '#/components/schemas/Rule' }
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
 
 components:
   securitySchemes:
@@ -1548,10 +1700,9 @@ components:
       in: cookie
       name: rd_developer
       description: |
-        The developer's cookie, from `POST /developer/sign-in`. Required on the six acts
-        that sign something off or change what the developer can see; every read, and
-        every write that is not one of those, is open. A request without it is a `401`
-        `not_the_developer` before anything else about it is looked at.
+        The developer's cookie, from `POST /developer/sign-in`. Required on every
+        operation that is not a `GET`, except `signIn` itself; every read is open. A request
+        without it is a `401` `not_the_developer` before anything else about it is looked at.
 
   parameters:
     EvidenceRunN:
@@ -1578,7 +1729,26 @@ components:
       description: |
         `not_the_developer`: this is the developer's act and the request did not carry the
         developer's cookie. Open the dashboard from the sign-in link `review-desk serve`
-        printed in its own terminal.
+        printed in its own terminal, or with Open in the Millryte menu.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    WrongAddress:
+      description: |
+        `wrong_address`: the Millryte app runs the server, and the change was sent to
+        a loopback address rather than to `review-desk.localhost`, where the
+        page is. A `GET` there is a `307` to the page's own address.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Updating:
+      description: |
+        `updating`: the Millryte app is updating and asked for changes to wait. Nothing was
+        recorded. Send it again in a moment.
+      headers:
+        Retry-After:
+          description: Seconds to wait, always `5`.
+          schema: { type: integer }
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -1731,6 +1901,9 @@ components:
         `changed_since_shown` is a `409` like `conflict` and is told apart because the page
         answers it differently: what the developer was shown has moved, so it reads the
         record again and shows the change. `not_the_developer` is a `401`.
+
+        `wrong_address` (`403`) and `updating` (`503`) happen only when the Millryte app runs
+        the server. After `updating` the same request can be sent again.
       enum:
         - bad_request
         - invalid_value
@@ -1738,6 +1911,8 @@ components:
         - conflict
         - changed_since_shown
         - not_the_developer
+        - wrong_address
+        - updating
         - github_unavailable
         - store_unavailable
 

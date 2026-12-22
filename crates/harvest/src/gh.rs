@@ -99,7 +99,13 @@ impl Gh {
     /// **The one write.** The payload is built by the caller from the record — the body
     /// with its tag already at the end, the threads, the event and `commit_id` — and is sent
     /// as it is, on standard input, so nothing in it passes through an argument list.
+    ///
+    /// Refused in safe mode, here as well as in the command, so that a caller added later
+    /// cannot get past it.
     pub fn post_review(&self, repo: &str, pr: i64, payload: &str) -> Result<String> {
+        if review_desk_store::safe_mode() {
+            return Err(HarvestError::SafeMode);
+        }
         let answer = self.run_with_input(
             [
                 "api",

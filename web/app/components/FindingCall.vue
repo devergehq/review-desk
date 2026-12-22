@@ -77,6 +77,8 @@ const props = defineProps<{
   draftStatus: DraftStatus | null
   /** A write is in flight; nothing here may be pressed twice. */
   working: boolean
+  /** How many decisions have been recorded. The fields close when it moves. */
+  recorded?: number
 }>()
 
 const emit = defineEmits<{ decide: [request: DecideFindingRequest] }>()
@@ -238,6 +240,15 @@ watch(
   },
 )
 
+/*
+ * **The fields close when the decision is recorded, not when it is sent.** A refused one
+ * leaves the developer's words where they typed them, to send again once they are signed in
+ * or the update is over.
+ */
+watch(() => props.recorded, () => {
+  asking.value = null
+})
+
 const SEVERITIES: Severity[] = ['blocker', 'should', 'nit', 'question']
 
 function pick(decision: string) {
@@ -261,7 +272,6 @@ function regrade() {
     return
   }
   emit('decide', { decision: 'regrade', severity: severity.value })
-  asking.value = null
 }
 
 function rewrite() {
@@ -296,7 +306,6 @@ function rewrite() {
     title: heading,
     text: paragraph === was ? null : paragraph,
   })
-  asking.value = null
 }
 
 function acceptReason() {
@@ -305,7 +314,6 @@ function acceptReason() {
     return
   }
   emit('decide', { decision: 'accept_reason', note: note.value.trim() })
-  asking.value = null
 }
 
 /**

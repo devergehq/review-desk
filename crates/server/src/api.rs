@@ -30,11 +30,15 @@ use crate::github::Github;
 use crate::handover::Nudger;
 use crate::route::{match_route, Operation, Target};
 use crate::rulebook::Rulebook;
+use crate::shared::Shared;
 use crate::store::{now, Records};
 use crate::{assets, wire};
 
 /// The path every operation in the contract sits under, from the contract's `servers`.
 pub const API_PREFIX: &str = "/api/v1";
+
+/// The version of the agreement with the Millryte app that this follows.
+pub const AGREEMENT: u64 = 1;
 
 /// The window the Inbox's and the Rules screen's figures cover.
 ///
@@ -56,6 +60,9 @@ pub struct Api {
     /// none is running.
     handover: Nudger,
     rulebook: Rulebook,
+    shared: Shared,
+    /// Whether the Millryte app runs this, which decides where a sign-in link comes from.
+    from_app: bool,
 }
 
 /// One answer: a status, a document, and the cookie to set when the answer is a sign-in.
@@ -85,7 +92,20 @@ impl Api {
             developer,
             handover: Nudger::default(),
             rulebook: Rulebook::none(),
+            shared: Shared::default(),
+            from_app: false,
         }
+    }
+
+    /// Say that the Millryte app runs this.
+    pub fn run_by_the_app(mut self) -> Self {
+        self.from_app = true;
+        self
+    }
+
+    /// Whether changes are taken, and when a page was last used.
+    pub fn shared(&self) -> &Shared {
+        &self.shared
     }
 
     /// Read what each review's session is doing from this Allele.
@@ -142,15 +162,23 @@ impl Api {
                     (status, doc)
                 })
             }
+            Target::Operation(operation)
+                if operation.is_developer_act() && !self.shared.changes() =>
+            {
+                Err(ApiError::updating())
+            }
             // **The developer extractor**, before the body is read and before any handler
-            // runs: an act without the cookie is refused whatever it says.
+            // runs: a change without the cookie is refused whatever it says.
             Target::Operation(operation)
                 if operation.is_developer_act() && !self.developer.recognises(cookie) =>
             {
-                Err(ApiError::not_the_developer(
+                Err(ApiError::not_the_developer(if self.from_app {
+                    "only the developer can do this, signed in: open Review Desk from the \
+                     Millryte menu, then try again"
+                } else {
                     "only the developer can do this, from the dashboard: open the sign-in link \
-                     `review-desk serve` printed in its own terminal",
-                ))
+                     `review-desk serve` printed in its own terminal"
+                }))
             }
             Target::Operation(operation) => self.operation(operation, query, body),
             Target::WrongMethod => Err(ApiError::bad_request(format!(
@@ -197,10 +225,13 @@ impl Api {
                 field: None,
                 expected: None,
             }),
-            None => Err(ApiError::not_the_developer(
+            None => Err(ApiError::not_the_developer(if self.from_app {
+                "that sign-in link has been used, or is too old: open Review Desk from the \
+                 Millryte menu for a new one"
+            } else {
                 "that sign-in link has been used, or is not from this run of the server: \
-                 restart `review-desk serve` in your own terminal for a new one",
-            )),
+                 restart `review-desk serve` in your own terminal for a new one"
+            })),
         }
     }
 
@@ -257,6 +288,45 @@ impl Api {
                 "front_end_embedded": assets::embedded(),
             }),
         ))
+    }
+
+    /// `GET /health` at the root, which the Millryte app asks — DEV-1643.
+    ///
+    /// Everything in it is read for this answer. It holds no link, no token, and nothing a
+    /// person or an agent wrote.
+    pub fn running_health(&self) -> (u16, Value) {
+        let (status, store, error) = match self.records.health() {
+            Ok(store) => (200, store, None),
+            Err(error) => (
+                503,
+                json!({ "path": self.records.path(), "version": null, "counts": {} }),
+                Some(format!("the store cannot be read: {}", error.message)),
+            ),
+        };
+        let mut document = json!({
+            "agreement": AGREEMENT,
+            "tool": "review-desk",
+            "version": env!("CARGO_PKG_VERSION"),
+            "status": if error.is_none() { "ok" } else { "failing" },
+            "pid": std::process::id(),
+            "store": store,
+            "safe_mode": review_desk_store::safe_mode(),
+            "changes": self.shared.changes(),
+            "last_use": wire::rfc3339_or_null(self.shared.last_use()),
+            "unsent": self.shared.unsent(),
+        });
+        if let Some(error) = error {
+            document["error"] = json!(error);
+        }
+        (status, document)
+    }
+
+    /// `POST /use` at the root: a person typed or clicked on a page. It changes no record, so
+    /// it needs no sign-in, and is taken during an update too.
+    pub fn used(&self, body: &[u8]) -> Result<(), ApiError> {
+        let request: UseRequest = read_body(body)?;
+        self.shared.used(now(), request.unsent);
+        Ok(())
     }
 
     fn operation(
@@ -2409,6 +2479,13 @@ impl ShownDraftRequest {
             draft_rev: self.draft_rev,
         }
     }
+}
+
+/// What a page says when a person uses it.
+#[derive(Debug, Deserialize)]
+struct UseRequest {
+    /// Whether the page holds text that has not been sent.
+    unsent: bool,
 }
 
 /// `SignInRequest` from the contract.

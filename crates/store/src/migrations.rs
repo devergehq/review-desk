@@ -2217,12 +2217,7 @@ pub fn applied_version(conn: &Connection) -> Result<i64> {
 /// beyond the newest migration this build knows is refused rather than guessed at.
 pub fn migrate_to(conn: &Connection, target: i64) -> Result<i64> {
     let from = applied_version(conn)?;
-    if from > newest_version() {
-        return Err(StoreError::FromTheFuture {
-            found: from,
-            known: newest_version(),
-        });
-    }
+    refuse_newer(from)?;
 
     for migration in MIGRATIONS {
         if migration.version <= from || migration.version > target {
@@ -2231,7 +2226,19 @@ pub fn migrate_to(conn: &Connection, target: i64) -> Result<i64> {
         apply(conn, migration)?;
     }
 
-    applied_version(conn)
+    // Read again: another program may have taken it further while this one waited.
+    let reached = applied_version(conn)?;
+    refuse_newer(reached)?;
+    Ok(reached)
+}
+
+/// Refuse a version this build does not know.
+pub(crate) fn refuse_newer(found: i64) -> Result<()> {
+    let known = newest_version();
+    if found > known {
+        return Err(StoreError::FromTheFuture { found, known });
+    }
+    Ok(())
 }
 
 /// Apply one migration and record its version, atomically.

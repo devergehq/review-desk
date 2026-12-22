@@ -20,6 +20,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use review_desk_harvest::HarvestError;
 use review_desk_store::{PostedShot, PR_ASSETS_BRANCH};
 
 use crate::error::{CliError, Result};
@@ -39,6 +40,10 @@ pub struct Committed {
 pub fn commit(repo: &str, pr: i64, shots: &[PostedShot]) -> Result<Committed> {
     if shots.is_empty() {
         return Ok(Committed::default());
+    }
+    // Here as well as in `post`, so that a caller added later cannot get past it.
+    if review_desk_store::safe_mode() {
+        return Err(HarvestError::SafeMode.into());
     }
     let remote =
         std::env::var(REMOTE_ENV).unwrap_or_else(|_| format!("https://github.com/{repo}.git"));

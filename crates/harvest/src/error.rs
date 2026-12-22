@@ -70,6 +70,10 @@ pub enum HarvestError {
         listed: usize,
     },
 
+    /// A write to GitHub was asked for in safe mode. Nothing was sent.
+    #[error("safe mode: nothing is posted to GitHub")]
+    SafeMode,
+
     /// The store refused, or broke.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -95,7 +99,9 @@ impl HarvestError {
     /// is not this.
     pub fn certainly_not_sent(&self) -> bool {
         match self {
-            HarvestError::GhMissing | HarvestError::GhNotAuthenticated => true,
+            HarvestError::GhMissing | HarvestError::GhNotAuthenticated | HarvestError::SafeMode => {
+                true
+            }
             // 408 is the server giving up on a request it may have started on.
             HarvestError::GhFailed { .. } => {
                 matches!(self.http_status(), Some(status) if (400..500).contains(&status) && status != 408)
@@ -109,6 +115,7 @@ impl HarvestError {
     pub fn is_refusal(&self) -> bool {
         match self {
             HarvestError::Store(error) => error.is_refusal(),
+            HarvestError::SafeMode => true,
             _ => false,
         }
     }
@@ -151,6 +158,7 @@ impl HarvestError {
             HarvestError::GhMissing
             | HarvestError::GhNotAuthenticated
             | HarvestError::RangeTooLong { .. }
+            | HarvestError::SafeMode
             | HarvestError::Store(_) => None,
         }
     }
@@ -165,6 +173,7 @@ impl HarvestError {
             HarvestError::NotRecorded { .. } => "not_recorded",
             HarvestError::Recording { .. } => "recording_unreadable",
             HarvestError::RangeTooLong { .. } => "commit_range_too_long",
+            HarvestError::SafeMode => "safe_mode",
             // The store names its own refusals, and the command line's JSON contract
             // documents those names. A second vocabulary for the same failure would
             // make `harvest --review 99` report a different code from

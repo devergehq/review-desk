@@ -144,7 +144,13 @@ impl Allele {
     }
 
     /// Ask the socket at `path`. Its absence at the time of asking is not an error.
+    ///
+    /// **Nobody is asked in safe mode, not even to read.** A copy of the record holds the
+    /// same questions as the real one, and would hand them to the real sessions again.
     pub fn at(path: impl Into<PathBuf>) -> Self {
+        if review_desk_store::safe_mode() {
+            return Allele::none();
+        }
         Allele {
             socket: Some(path.into()),
         }

@@ -222,27 +222,18 @@ impl Operation {
         }
     }
 
-    /// Whether this operation is one only the developer may make — DEV-1346.
+    /// Whether this operation is one only the developer may make — DEV-1346, DEV-1643.
     ///
-    /// **The six acts that change what the developer has signed off or can see**, and the
-    /// six the contract marks with `security: developerCookie`. `tests/developer.rs` reads
-    /// the contract and fails when the two lists differ, and sends each of these with no
+    /// **Every change, and a rule rather than a list**: whatever is not a read, except
+    /// signing in, which is how the developer becomes one. An operation added later needs the
+    /// cookie without anybody adding it here. `tests/developer.rs` checks that the contract
+    /// marks the same ones with `security: developerCookie`, and sends each of them with no
     /// cookie and expects a `401`.
     ///
-    /// Not every write. Saving a draft, deciding a finding and the rules' verbs stay open:
-    /// none of them is a sign-off, and an edit to a draft moves its revision, so a sign-off
-    /// shown before the edit is refused anyway. The agent's verbs — `brief put`,
-    /// `finding add`, `layer set` — are the command line's and never reach this server.
+    /// The agent's verbs — `brief put`, `finding add`, `layer set` — are the command line's
+    /// and never reach this server.
     pub fn is_developer_act(self) -> bool {
-        matches!(
-            self,
-            Operation::ConfirmBrief { .. }
-                | Operation::ApproveDraft { .. }
-                | Operation::TicketRestAndApprove { .. }
-                | Operation::SendBackDraft { .. }
-                | Operation::DismissReview { .. }
-                | Operation::RestoreReview { .. }
-        )
+        !self.route().starts_with("GET ") && self != Operation::SignIn
     }
 
     /// Whether this operation is held to what the developer was shown — DEV-1346.

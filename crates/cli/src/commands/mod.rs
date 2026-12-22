@@ -124,6 +124,15 @@ enum Command {
     },
 }
 
+/// `serve --from-app`, which answers the Millryte app by its own exit codes. `None` for
+/// everything else.
+pub fn run_from_app(cli: &Cli) -> Option<std::process::ExitCode> {
+    match &cli.command {
+        Command::Serve(args) => serve::run_from_app(args),
+        _ => None,
+    }
+}
+
 /// Run whatever was asked for, and hand back what it has to say.
 pub fn run(cli: &Cli) -> Result<Report> {
     match &cli.command {

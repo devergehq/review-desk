@@ -888,7 +888,8 @@ export function refusal(error: DeskError): string {
      * The command, because a notice has nowhere else to put it — unlike the screen-filling
      * state, which shows it beside the message as something to copy.
      */
-    return `${said} Nothing was recorded. Start Review Desk with review-desk serve, then try again.`
+    return `${said} Nothing was recorded. Open Review Desk from the Millryte menu, or start it `
+      + 'with review-desk serve, then try again.'
   }
   if (error.code === 'unreadable') {
     return `${said} Nothing was recorded.`
@@ -906,10 +907,19 @@ export function refusal(error: DeskError): string {
 export function refusalTone(error: DeskError): 'problem' | 'blocked' {
   return error.code === 'github_unavailable'
     || error.code === 'store_unavailable'
+    || error.code === 'updating'
     || error.code === 'unreachable'
     || error.code === 'unreadable'
     ? 'blocked'
     : 'problem'
+}
+
+/**
+ * Whether the same request may be sent again unchanged: the refusal was about who was asking,
+ * or about the machine, and not about what was typed.
+ */
+export function mayBeSentAgain(error: DeskError): boolean {
+  return error.code === 'not_the_developer' || refusalTone(error) === 'blocked'
 }
 
 /**

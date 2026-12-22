@@ -28,6 +28,7 @@ use std::path::PathBuf;
 
 use clap::Args;
 use review_desk_harvest::gh::{Gh, POST_DEADLINE};
+use review_desk_harvest::HarvestError;
 use review_desk_server::allele::GoAhead;
 use review_desk_server::Allele;
 use review_desk_store::{tag, PostBasis, PostRequest, Store};
@@ -68,6 +69,11 @@ const RECONCILE_AFTER: i64 = 120;
 const _: () = assert!(RECONCILE_AFTER as u64 >= 2 * POST_DEADLINE.as_secs());
 
 pub fn run(args: &PostArgs) -> Result<Report> {
+    // First, before anything is read or an attempt is recorded.
+    if review_desk_store::safe_mode() {
+        return Err(HarvestError::SafeMode.into());
+    }
+
     // Read before the database is opened, as every command does.
     let line = match &args.go_ahead_file {
         Some(path) => Some(read_text(path)?),

@@ -30,6 +30,7 @@ pub mod migrations;
 pub mod model;
 pub mod normalise;
 pub mod path;
+mod safe_mode;
 pub mod tag;
 
 use std::path::{Path, PathBuf};
@@ -84,6 +85,7 @@ pub use crate::model::{
 /// [`normalise::is_repo_name`].
 pub use crate::normalise::is_repo_name;
 pub use crate::path::{default_db_path, resolve_db_path, DB_ENV_VAR};
+pub use crate::safe_mode::{safe_mode, SAFE_MODE_ENV_VAR};
 
 /// A repository name as the record spells it: trimmed and lower-cased.
 ///
@@ -101,6 +103,8 @@ pub fn normalised_repo(given: &str) -> String {
 pub struct Store {
     conn: Connection,
     path: PathBuf,
+    /// Which file that was when it was opened.
+    file: Option<path::FileId>,
     clock: Clock,
 }
 
@@ -144,6 +148,8 @@ impl Store {
     /// through.
     pub fn open_at_version(path: impl AsRef<Path>, target: i64) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
+        path::refuse_the_default_in_safe_mode(&path)?;
+        refuse_a_newer_store(&path)?;
 
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
@@ -167,6 +173,7 @@ impl Store {
 
         Ok(Self {
             conn,
+            file: path::file_id(&path),
             path,
             clock: Clock::system(),
         })
@@ -180,6 +187,48 @@ impl Store {
     /// The schema version this database is at.
     pub fn schema_version(&self) -> Result<i64> {
         migrations::applied_version(&self.conn)
+    }
+
+    /// Whether the file this opened is still at its path and can still be read.
+    ///
+    /// The open connection cannot say: it keeps reading a file that was deleted, replaced or
+    /// closed to this user. **Asked through SQLite and never by opening the file here**,
+    /// because closing a second handle on it would drop the locks the open connection holds.
+    pub fn still_readable(&self) -> Result<()> {
+        if path::file_id(&self.path) != self.file {
+            return Err(StoreError::Open {
+                path: self.path.clone(),
+                source: "it is not the file that was opened any more".into(),
+            });
+        }
+        open_to_read(&self.path)?;
+        Ok(())
+    }
+
+    /// How many rows the store holds, by name, for `GET /health`.
+    ///
+    /// **A name keeps its meaning for good**: an update is tried on a copy of the store, and
+    /// every count the old version and the new one both report has to match. New names may
+    /// be added.
+    pub fn counts(&self) -> Result<Vec<(&'static str, i64)>> {
+        [
+            "reviews",
+            "findings",
+            "briefs",
+            "drafts",
+            "rules",
+            "review_messages",
+        ]
+        .into_iter()
+        .map(|table| {
+            let rows =
+                self.conn
+                    .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                        row.get(0)
+                    })?;
+            Ok((table, rows))
+        })
+        .collect()
     }
 
     /// What the store's clock reads.
@@ -199,6 +248,35 @@ impl Store {
             .query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
         Ok(on == 1)
     }
+}
+
+/// Refuse a store newer than this build, without changing a byte of it.
+///
+/// **Read through a connection that cannot write, and closed.** One that can write folds a
+/// left-over `-wal` into the store when it closes, even if all it did was read.
+///
+/// **When it cannot be read, the ordinary open goes on and says why.** There may be no store
+/// yet. Or a write was cut off and left a `-journal`, which has to be rolled back and which
+/// this connection may not do: the ordinary open lets SQLite recover it, and
+/// [`migrations::migrate_to`] reads the version again before anything of ours is written.
+fn refuse_a_newer_store(path: &Path) -> Result<()> {
+    match open_to_read(path) {
+        Ok(found) => migrations::refuse_newer(found),
+        Err(_) => Ok(()),
+    }
+}
+
+/// The version of the store at `path`, through a connection that cannot write.
+fn open_to_read(path: &Path) -> rusqlite::Result<i64> {
+    use rusqlite::OpenFlags;
+
+    Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | OpenFlags::SQLITE_OPEN_URI,
+    )?
+    .query_row("PRAGMA user_version", [], |row| row.get(0))
 }
 
 /// SQLite's extended result codes for the constraint failures the store gives names to.

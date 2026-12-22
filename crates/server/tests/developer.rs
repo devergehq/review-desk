@@ -278,11 +278,9 @@ fn a_wrong_token_is_refused_and_does_not_spend_the_right_one() {
 }
 
 #[test]
-fn reads_and_the_other_writes_stay_open() {
+fn reads_need_no_sign_in() {
     let harness = common::start_with_no_github();
-    let seeded = common::seed(&harness.store);
-    let id = seeded.review_id;
-
+    let id = common::seed(&harness.store).review_id;
     for path in [
         "/inbox".to_string(),
         format!("/reviews/{id}"),
@@ -291,17 +289,104 @@ fn reads_and_the_other_writes_stay_open() {
         let answer = harness.as_anyone("GET", &path, None);
         assert_eq!(answer.status, 200, "GET {path}: {}", answer.text());
     }
+}
 
-    // Saving a draft is not a sign-off, and it moves the revision, so nothing shown before
-    // it can be signed off after it.
-    let before = shown(&harness, id);
-    let saved = harness.as_anyone(
-        "PUT",
-        &format!("/reviews/{id}/draft"),
-        Some(&json!({ "body": "A body the developer typed.\n" }).to_string()),
-    );
+/// **Every action on the page that changes something, one by one** — DEV-1643.
+///
+/// Written out rather than walked, so that this list and the route table are two accounts of
+/// the same thing, and an action that dropped out of one is missed by the other. Each is sent
+/// as the page sends it, without the cookie; nothing in the database may move.
+const CHANGES: &[(&str, &str, &str)] = &[
+    ("startReview", "POST", "/reviews"),
+    ("deleteReview", "DELETE", "/reviews/{id}"),
+    ("dismissReview", "POST", "/reviews/{id}/dismiss"),
+    ("restoreReview", "POST", "/reviews/{id}/restore"),
+    ("foldRound", "POST", "/reviews/{id}/fold"),
+    ("confirmBrief", "POST", "/reviews/{id}/brief/confirm"),
+    ("askSession", "POST", "/reviews/{id}/messages"),
+    (
+        "dismissSuggestion",
+        "POST",
+        "/reviews/{id}/messages/1/suggestions/1/dismiss",
+    ),
+    ("requestFreshSession", "POST", "/reviews/{id}/fresh-session"),
+    ("addFinding", "POST", "/reviews/{id}/findings"),
+    ("setFindingDisposition", "PATCH", "/reviews/{id}/findings/1"),
+    ("decideFinding", "POST", "/reviews/{id}/findings/1/decide"),
+    ("saveDraft", "PUT", "/reviews/{id}/draft"),
+    ("approveDraft", "POST", "/reviews/{id}/draft/approve"),
+    (
+        "ticketRestAndApprove",
+        "POST",
+        "/reviews/{id}/draft/ticket-and-approve",
+    ),
+    ("sendBackDraft", "POST", "/reviews/{id}/draft/send-back"),
+    ("requestNitTicket", "POST", "/reviews/{id}/held-back/ticket"),
+    ("promoteRule", "POST", "/rules/{rule}/promote"),
+    ("dismissRule", "POST", "/rules/{rule}/dismiss"),
+    ("retireRule", "POST", "/rules/{rule}/retire"),
+    ("deferRule", "POST", "/rules/{rule}/defer"),
+];
+
+#[test]
+fn every_change_on_the_page_is_refused_without_the_sign_in() {
+    let named: BTreeSet<&str> = CHANGES.iter().map(|(id, _, _)| *id).collect();
+    let changes: BTreeSet<&str> = Operation::ALL
+        .iter()
+        .filter(|operation| !operation.route().starts_with("GET "))
+        .map(|operation| operation.id())
+        .filter(|id| *id != "signIn")
+        .collect();
+    assert_eq!(named, changes, "a change is missing from this test's list");
+
+    let harness = common::start_with_no_github();
+    let seeded = common::seed(&harness.store);
+    let before = harness.everything();
+    for (id, method, path) in CHANGES {
+        let path = path
+            .replace("{id}", &seeded.review_id.to_string())
+            .replace("{rule}", &seeded.rule_id.to_string());
+        let refused = harness.as_anyone(method, &path, Some("{}"));
+        assert_eq!(refused.status, 401, "{id}: {}", refused.text());
+        assert_eq!(refused.error_code(), "not_the_developer", "{id}");
+        assert_eq!(harness.everything(), before, "{id} wrote something");
+    }
+}
+
+/// While the Millryte app updates, no change is taken, signed in or not — DEV-1643.
+#[test]
+fn every_change_waits_while_the_app_is_updating() {
+    let shared = std::cell::OnceCell::new();
+    let harness = common::start_configured(|server| {
+        shared.set(server.shared().clone()).unwrap();
+        server
+    });
+    let shared = shared.get().unwrap();
+    let seeded = common::seed(&harness.store);
+    let before = harness.everything();
+
+    shared.take_changes(false);
+    for (id, method, path) in CHANGES {
+        let path = path
+            .replace("{id}", &seeded.review_id.to_string())
+            .replace("{rule}", &seeded.rule_id.to_string());
+        let refused = harness.api(method, &path, Some("{}"));
+        assert_eq!(refused.status, 503, "{id}: {}", refused.text());
+        assert_eq!(refused.error_code(), "updating", "{id}");
+        assert_eq!(refused.header("retry-after"), Some("5"), "{id}");
+        assert_eq!(
+            refused.json()["message"],
+            "updating, try again in a moment",
+            "{id}"
+        );
+        assert_eq!(harness.everything(), before, "{id} wrote something");
+    }
+    assert_eq!(harness.api("GET", "/inbox", None).status, 200);
+
+    shared.take_changes(true);
+    let draft = format!("/reviews/{}/draft", seeded.review_id);
+    let saved = harness.api("PUT", &draft, Some(r#"{"body":"Typed again.\n"}"#));
     assert_eq!(saved.status, 200, "{}", saved.text());
-    assert_ne!(shown(&harness, id)["draft_rev"], before["draft_rev"]);
 }
 
 // -- the tag test ---------------------------------------------------------------------
@@ -372,7 +457,6 @@ fn every_developer_act_needs_the_cookie_and_every_sign_off_needs_what_was_shown(
         contract_developer_acts(),
         "the route table and the contract disagree about which operations are the developer's"
     );
-    assert_eq!(tagged.len(), 6, "the six DEV-1346 names: {tagged:?}");
 
     for operation in Operation::ALL {
         if operation.binds_what_was_shown() {

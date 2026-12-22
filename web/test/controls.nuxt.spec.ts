@@ -6,6 +6,8 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 
 import DecisionTrack from '../app/components/DecisionTrack.vue'
 import DeskButton from '../app/components/DeskButton.vue'
+import FindingCall from '../app/components/FindingCall.vue'
+import type { DraftSection, Finding } from '../app/types/desk'
 import LinkField from '../app/components/LinkField.vue'
 import NotMeasured from '../app/components/NotMeasured.vue'
 import QueueRow from '../app/components/QueueRow.vue'
@@ -367,6 +369,33 @@ describe('a status pill', () => {
   })
 })
 
+describe('a decision that needs words', () => {
+  const finding = {
+    seq: 1, key: 'F1', severity: 'should', disposition: 'in_draft', round_status: 'open',
+    title: 'A title', claim: 'A claim',
+  } as unknown as Finding
+  const sections = [{
+    kind: 'finding', finding_seq: 1, title: 'A title', text: 'Before.',
+  }] as unknown as DraftSection[]
+
+  it('keeps the words until the decision is recorded, so a refused one can be sent again', async () => {
+    const page = await mountSuspended(FindingCall, {
+      props: { finding, sections, draftStatus: 'ready', working: false, recorded: 0 },
+    })
+    await page.findAll('button').find(one => one.text().includes('Edit wording'))!.trigger('click')
+    await page.find('#rewrite-text').setValue('My own words.')
+    const send = () => page.findAll('button').find(one => one.text().includes('Post it in my words'))!
+    await send().trigger('click')
+    expect(page.emitted('decide')).toHaveLength(1)
+    expect((page.find('#rewrite-text').element as HTMLTextAreaElement).value).toBe('My own words.')
+
+    await send().trigger('click')
+    expect(page.emitted('decide')).toHaveLength(2)
+    await page.setProps({ recorded: 1 })
+    expect(page.find('#rewrite-text').exists()).toBe(false)
+  })
+})
+
 describe('the field with its action inside it', () => {
   async function field(props: Record<string, unknown> = {}) {
     return mountSuspended(LinkField, {
@@ -406,6 +435,18 @@ describe('the field with its action inside it', () => {
 
     await page.find('.go').trigger('click')
     expect(page.emitted('submit')).toBeUndefined()
+  })
+
+  it('sends the same link again when the refusal was not about the link', async () => {
+    const page = await field({
+      modelValue: 'github.com/acme/portal/pull/412',
+      refusal: 'Updating, try again in a moment.',
+      again: true,
+    })
+    expect(page.find('.shell').classes()).toContain('shell--refused')
+    expect(page.find('.go').attributes('disabled')).toBeUndefined()
+    await page.find('.go').trigger('click')
+    expect(page.emitted('submit')).toHaveLength(1)
   })
 
   /*

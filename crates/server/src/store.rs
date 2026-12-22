@@ -23,6 +23,8 @@ use review_desk_store::{
     RulesSummary, Store, StoreError, TicketedAndApproved, Timestamp,
 };
 
+use serde_json::{json, Map, Value};
+
 use crate::error::{ApiError, Code};
 
 /// Who the server records as having decided.
@@ -81,6 +83,34 @@ impl Records {
     /// database is open and migrated, rather than that the process is merely running.
     pub fn schema_version(&self) -> Result<i64, ApiError> {
         self.with(|store| store.schema_version())
+    }
+
+    /// The store as `GET /health` reports it: its path, its version and its row counts, all
+    /// read for this answer.
+    pub fn health(&self) -> Result<Value, ApiError> {
+        self.with(|store| {
+            store.still_readable()?;
+            let counts: Map<String, Value> = store
+                .counts()?
+                .into_iter()
+                .map(|(name, rows)| (name.to_string(), rows.into()))
+                .collect();
+            Ok(json!({
+                "path": store.path().display().to_string(),
+                "version": store.schema_version()?,
+                "counts": counts,
+            }))
+        })
+    }
+
+    /// The store's path, which is known when nothing in it can be read.
+    pub fn path(&self) -> String {
+        self.store
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .path()
+            .display()
+            .to_string()
     }
 
     // -- reviews ------------------------------------------------------------------
