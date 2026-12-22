@@ -108,6 +108,13 @@ const CONTRACT_CODES = new Set([
 const WAIT = 10_000
 
 /**
+ * How long the sign-in may take. It reads nothing, and a person has just opened a link and is
+ * waiting. Safari's engine can leave a request open for good when the server stops under it.
+ * Drafting Desk waits as long.
+ */
+const WAIT_FOR_SIGN_IN = 5_000
+
+/**
  * How long `POST /reviews` may take.
  *
  * Longer, because it is the one operation that leaves the machine: it runs `gh` to read the
@@ -429,7 +436,7 @@ export function confirmBrief(reviewId: number, shownBriefSha256: string): Promis
  * developer's cookie. The token is spent by this call; the cookie is set by the answer.
  */
 export function signIn(token: string): Promise<{ developer: true }> {
-  return send<{ developer: true }>('POST', '/developer/sign-in', { token })
+  return send<{ developer: true }>('POST', '/developer/sign-in', { token }, WAIT_FOR_SIGN_IN)
 }
 
 /** `PATCH /reviews/{id}/findings/{seq}` — move a finding, with the reason it moved. */

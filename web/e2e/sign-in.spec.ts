@@ -110,3 +110,19 @@ test('the app answering for a stopped desk reads as not running', async ({ page 
   await expect(page.getByText('Review Desk is not running', { exact: true })).toBeVisible()
   await expect(page.getByText('Something else is answering')).toHaveCount(0)
 })
+
+test('a desk that never answers the link is said, not waited for', async ({ page }) => {
+  await page.goto(desk.url)
+  await start(page).fill(pasted)
+
+  desk.process.kill('SIGSTOP')
+  try {
+    await follow(page, link)
+    await expect(page.getByText('The sign-in did not reach Review Desk. Open a new link.'))
+      .toBeVisible({ timeout: 8_000 })
+    await expect(start(page)).toHaveValue(pasted)
+  }
+  finally {
+    desk.process.kill('SIGCONT')
+  }
+})
