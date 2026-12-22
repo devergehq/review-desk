@@ -4115,6 +4115,12 @@ test.describe('a merged pull request finishes its review', () => {
     test(`the round that posted still reads as posted at ${name}`, async ({ page }) => {
       await page.setViewportSize({ width, height })
       await page.goto(`${seeded}reviews/${mergedReviewIds[0]}/draft`)
+
+      /*
+       * **The page has drawn before anything is said to be absent** — DEV-1666. "Not
+       * posted" is on no page that is still loading, so its absence alone proves nothing.
+       */
+      await expect(page.getByText('Posted. Layer 7 reads the author’s replies.')).toBeVisible()
       await expect(page.getByText('Not posted —')).toHaveCount(0)
     })
   }

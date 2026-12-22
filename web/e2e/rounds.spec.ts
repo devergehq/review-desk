@@ -51,11 +51,12 @@ import { cli, scratch, serve, stop, type Serving, signedIn } from './harness'
  * the GitHub review, which is what `review_is_posted` asks and so what opens the next round;
  * but `RoundSummary.posted_at` is the *draft's* posting, `Store::post_draft` refuses anything
  * but an **approved** draft, and only the developer approves one — through the dashboard and
- * never the command line. That is the rule, not a gap, and `seedMerged`'s round 1 has the
- * same shape. So the first two rounds here read "not posted" although the record calls them
- * posted, "posted 9 October 2026" is asserted in `test/round-switcher.nuxt.spec.ts` whose
- * records hold a posted draft, and what the browser measures here is the other two wordings.
- * The same division `what-happened.spec.ts` makes about `pr_state`.
+ * never the command line. That is the rule, not a gap, and this seed runs commands only;
+ * `seedMerged` signs its round 1 off through a server. So the first two rounds here read
+ * "not posted" although the record calls them posted, "posted 9 October 2026" is asserted in
+ * `test/round-switcher.nuxt.spec.ts` whose records hold a posted draft, and what the browser
+ * measures here is the other two wordings. The same division `what-happened.spec.ts` makes
+ * about `pr_state`.
  *
  * **A round *can* be dismissed, and one test below does it** — but only through the
  * dashboard's own API, because dismissing is the developer's act and the contract says there
