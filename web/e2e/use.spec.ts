@@ -23,7 +23,8 @@ test('typing and clearing reach the server, and an open page does not', async ({
 
   await link.pressSequentially('https://github.com/acme/portal/pull/412')
   await link.press('Tab')
-  expect((await health()).last_use).not.toBe(before.last_use)
+  /* The report is sent after the key is handled, so it may land after this asks. */
+  await expect.poll(async () => (await health()).last_use).not.toBe(before.last_use)
 
   /* The words were begun just after a report, so clearing them is what is said at once. */
   await page.reload()

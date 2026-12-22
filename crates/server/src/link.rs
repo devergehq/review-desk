@@ -286,7 +286,7 @@ mod xpc {
 
         unsafe extern "C" fn said_hello(block_of: *const Block, message: Object) {
             if xpc_get_type(message) != &raw const _xpc_type_dictionary {
-                return;
+                return note("closed");
             }
             let text = |key: &CStr| {
                 let found = xpc_dictionary_get_string(message, key.as_ptr());
@@ -427,7 +427,7 @@ mod xpc {
                 std::thread::sleep(Duration::from_millis(20));
             }
             std::thread::sleep(Duration::from_millis(300));
-            let expected = format!("hello T1 from review-desk\ngot {LINK}\n");
+            let expected = format!("hello T1 from review-desk\ngot {LINK}\nclosed\n");
             assert_eq!(app.heard(), expected, "once, and only in the reply");
 
             let short = Duration::from_secs(1);
@@ -446,32 +446,39 @@ mod xpc {
             assert_eq!(refused, "the Millryte app is not running");
         }
 
-        /// Every one of many links arrives, and a service that is not there harms nothing.
+        /// Closed right after the reply, a busy Mac loses the link. One connection, timed
+        /// from the app's side, shows it without making the Mac busy.
         #[test]
         #[ignore = "starts a temporary launchd job"]
-        fn no_link_is_lost_when_two_hundred_are_sent_at_once() {
+        fn the_connection_stays_open_after_the_reply() {
             let dir = tempfile::tempdir().unwrap();
-            let app = Job::start(dir.path(), "busy");
+            let app = Job::start(dir.path(), "patient");
             let (service, requirement) = (app.label.as_str(), app.requirement());
             let wait = Duration::from_secs(5);
-            std::thread::scope(|all| {
-                for n in 0..200 {
-                    let requirement = &requirement;
-                    all.spawn(move || {
-                        let link = format!("link-{n}-");
-                        send(service, requirement, wait, &format!("T{n}"), &link).expect("sent");
-                    });
+            let heard_by = |what: &str, until: Instant| {
+                while !app.heard().contains(what) && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(20));
                 }
+                app.heard().contains(what)
+            };
+            std::thread::scope(|both| {
+                let began = Instant::now();
+                let sending = both.spawn(|| send(service, &requirement, wait, "T1", LINK));
+                assert!(heard_by("got ", began + wait), "{}", app.heard());
+                assert!(!heard_by("closed", began + wait - Duration::from_secs(1)));
+                sending.join().unwrap().expect("sent");
+                assert!(heard_by("closed", Instant::now() + wait), "left open");
             });
-            let heard = app.heard();
-            let lost: Vec<_> = (0..200)
-                .filter(|n| !heard.contains(&format!("got link-{n}-")))
-                .collect();
-            assert!(lost.is_empty(), "lost {lost:?}");
+        }
 
-            let nobody = format!("{service}.nobody");
+        /// The connection's end can arrive while the first message is still on its way out.
+        #[test]
+        #[ignore = "asks launchd for a service that is not there"]
+        fn an_app_that_is_not_there_harms_nothing() {
+            let nobody = format!("test.review-desk.{}.nobody", std::process::id());
             for _ in 0..500 {
-                send(&nobody, &requirement, wait, "T", LINK).unwrap_err();
+                let refused = send(&nobody, REQUIREMENT, Duration::from_secs(5), "T", LINK);
+                assert_eq!(refused.unwrap_err(), "the Millryte app is not running");
             }
         }
     }
