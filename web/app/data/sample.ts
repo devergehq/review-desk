@@ -123,6 +123,8 @@ export function loadSource(): DeskSource {
     // No Allele in sample data: no reading of any session, unless a test puts one here.
     session_readings: {},
     github_available: desk.github_available,
+    // No rulebook in sample data, unless a test puts one here.
+    rulebook: null,
   })
 }
 
@@ -1287,6 +1289,7 @@ function rulesPage(repo: string | null): RulesPage {
     proposed: scoped.filter(rule => rule.stage === 'proposed'),
     active,
     stale: scoped.filter(rule => rule.stale && rule.stage !== 'retired'),
+    rulebook: source.rulebook,
   }
 }
 

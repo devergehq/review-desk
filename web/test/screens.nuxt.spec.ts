@@ -12,6 +12,7 @@ import {
 } from '../app/composables/useReviewDesk'
 import { currentSource, loadSource } from '../app/data/sample'
 
+import type { RulesPage } from '../app/types/desk'
 import Inbox from '../app/pages/index.vue'
 import Reviews from '../app/components/ReviewsList.vue'
 import OneReview from '../app/pages/reviews/[id]/index.vue'
@@ -2739,6 +2740,40 @@ describe('the rules', () => {
 
     expect(tab(page, 'All repositories')!.attributes('aria-checked')).toBe('true')
     expect(page.text()).toContain('R-22 promoted')
+  })
+
+  /** The Rules screen with this rulebook, and no rules of the record's own. */
+  async function withRulebook(rulebook: RulesPage['rulebook']) {
+    await resetDesk({ rules: [], repos: [], rulebook })
+    return shown(Rules)
+  }
+
+  it('shows the rules in the rulebook, and sends the developer there to decide', async () => {
+    const rule = {
+      key: 'R7', statement: 'Fix every copy', prevents: 'a sibling left broken',
+      scope: 'everywhere', stages: ['design', 'review'] as Array<'design' | 'review'>,
+      evidence: 8, applied: 1, hindered: 0,
+    }
+    const page = await withRulebook({
+      url: 'http://127.0.0.1:4778', problem: null, active: [rule],
+      proposed: [{ ...rule, key: 'R8', scope: 'portal', statement: 'Name every route' }],
+    })
+    const text = page.text()
+    expect(text).toContain('Fix every copy')
+    expect(text).toContain('Only portal')
+    expect(text).toContain('applied 1 time ')
+    expect(text).not.toContain('No rules yet')
+    expect(page.find('a[href="http://127.0.0.1:4778"]').exists()).toBe(true)
+    expect(page.findAll('button').some(one => /Promote|Not a rule/.test(one.text()))).toBe(false)
+  })
+
+  it('says a rulebook could not be read, and never as no rules', async () => {
+    const page = await withRulebook({
+      url: 'http://127.0.0.1:4778', problem: 'it is locked', active: [], proposed: [],
+    })
+    expect(page.text()).toContain('The rulebook could not be read: it is locked')
+    expect(page.text()).not.toContain('None yet')
+    expect(page.text()).not.toContain('No rules yet')
   })
 
   it('reads as nothing learned yet when there are no rules at all', async () => {

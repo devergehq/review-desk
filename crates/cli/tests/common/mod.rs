@@ -45,6 +45,8 @@ impl Desk {
     pub fn command(&self) -> Command {
         let mut command = Command::cargo_bin("review-desk").expect("the review-desk binary");
         command.env("REVIEW_DESK_DB", self.db());
+        // Never the rulebook of whoever is running the tests.
+        command.env("REVIEW_DESK_RULEBOOK", "");
         command
     }
 
@@ -220,6 +222,7 @@ pub fn serve_with(desk: &Desk, json: bool, environment: &[(&str, &str)]) -> Serv
     let mut command = std::process::Command::new(binary);
     command
         .env("REVIEW_DESK_DB", desk.db())
+        .env("REVIEW_DESK_RULEBOOK", "")
         // Port 0 so two runs of the test suite cannot collide on a port.
         .args(["serve", "--port", "0"])
         .stdout(Stdio::from(file))

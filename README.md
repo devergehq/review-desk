@@ -1164,19 +1164,34 @@ of every table either side of three calls.
 A `--repo` the record has never heard of is an **empty list and exit 0**, not a refusal: a
 repository is not a record, so there is no "no such repository" to report.
 
-### Reading the rules
+### The rules
 
-`rules list` prints the rules that apply to a repository — the global ones and its own —
-and only those in force, which is to say at stage `active`, `lint` or `ci`. A proposed
-rule is not yet a rule, and a retired one no longer is.
+Rules live in the **rulebook**, a tool of its own, because they apply to design, build and
+integration as well as to review. Review Desk reads it and raises rules in it by running its
+`rulebook` command, and never opens its database.
 
 ```sh
 review-desk rules list --repo devergehq/review-desk
+
+review-desk rules propose --statement "Fix every copy of a rule together" \
+  --prevents "a sibling left with the bug" --stages build,review --scope everywhere \
+  --finding 71/6 --finding 92/14
 ```
 
-Nothing writes a rule yet. Promoting one is the developer's act, and harvesting one is
-the harvester's; both are later slices, so `rules list` reads a record this command line
-cannot fill.
+`rules list` prints the rulebook's active rules for the review stage: the ones for everywhere
+and that repository's own. They are named by `key`, `R7`, and not by a number, because a
+finding's `rule_id` names a rule in *this* record. Record that a rulebook rule was used with
+`rulebook applied R7 --on owner/repo#12 --note "…"`.
+
+`rules propose` needs findings from at least two pull requests and turns them into the
+proposal's evidence. **Neither command can make a rule active**: the developer does that on
+the rulebook's page, which the Rules screen links to.
+
+The rulebook is optional. With none installed, `rules list` and the Rules screen answer from
+the rules in this record, those at stage `active`, `lint` or `ci`, and `rules propose` is
+refused. A rulebook that is installed and fails is an error, never an empty list. Rules kept
+here are still listed when the rulebook answers, under `kept_here` with `--json`.
+`REVIEW_DESK_RULEBOOK` names another command, and set to nothing it turns the rulebook off.
 
 ### Reading the outcomes back
 

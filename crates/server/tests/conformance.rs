@@ -1750,3 +1750,47 @@ fn a_named_file_is_served_and_nothing_else_is() {
     );
     assert_eq!(other_run.status, 404);
 }
+
+/// The rulebook's rules arrive on the same page, and one that cannot be read says so rather
+/// than reading as a repository with no rules.
+#[test]
+fn the_rulebooks_rules_validate_and_a_failure_is_said() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir().expect("a temporary directory");
+    let program = directory.path().join("rulebook");
+    let answers = |printed: &str| {
+        std::fs::write(&program, format!("#!/bin/sh\ncat <<'X'\n{printed}\nX\n")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    let harness = common::start_reading_rules_from(&program);
+
+    let rule = |key: &str, state: &str| {
+        format!(
+            r#"{{"key":"{key}","state":"{state}","statement":"s","prevents":"p","scope":"everywhere","stages":["review"],"evidence":[{{}},{{}}],"applied":[],"hindered":[]}}"#
+        )
+    };
+    answers(&format!(
+        r#"{{"list":[{},{},{}]}}"#,
+        rule("R1", "active"),
+        rule("R2", "proposed"),
+        rule("R3", "retired")
+    ));
+    let page = harness.api("GET", "/rules?repo=acme/portal", None).json();
+    assert_valid("RulesPage", &page);
+    assert_eq!(page["rulebook"]["active"][0]["key"], "R1");
+    assert_eq!(page["rulebook"]["active"][0]["evidence"], 2);
+    assert_eq!(page["rulebook"]["proposed"][0]["key"], "R2");
+
+    answers(r#"{"error":"it is locked"}"#);
+    let page = harness.api("GET", "/rules", None).json();
+    assert_valid("RulesPage", &page);
+    assert_eq!(page["rulebook"]["problem"], "it is locked");
+
+    std::fs::remove_file(&program).unwrap();
+    let page = harness.api("GET", "/rules", None).json();
+    assert_valid("RulesPage", &page);
+    assert!(
+        page["rulebook"].is_null(),
+        "no rulebook is not a failure: {page}"
+    );
+}

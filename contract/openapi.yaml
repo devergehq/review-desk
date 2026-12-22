@@ -5204,6 +5204,48 @@ components:
           type: array
           items: { $ref: '#/components/schemas/Rule' }
           description: In force, but nothing has cited them lately.
+        rulebook:
+          oneOf:
+            - $ref: '#/components/schemas/Rulebook'
+            - type: 'null'
+          description: |
+            The rules in the rulebook, which every stage of the work reads. Null when no
+            rulebook is installed. Review Desk shows them; they are decided on the
+            rulebook's own page, so no operation here changes one.
+
+    Rulebook:
+      type: object
+      additionalProperties: false
+      required: [url, problem, proposed, active]
+      description: What the rulebook holds for one repository, or for all of them.
+      properties:
+        url: { type: string, description: "The rulebook's page, where rules are decided." }
+        problem:
+          type: [string, 'null']
+          description: Why the rulebook could not be read. Null when it was.
+        proposed:
+          type: array
+          items: { $ref: '#/components/schemas/RulebookRule' }
+        active:
+          type: array
+          items: { $ref: '#/components/schemas/RulebookRule' }
+
+    RulebookRule:
+      type: object
+      additionalProperties: false
+      required: [key, statement, prevents, scope, stages, evidence, applied, hindered]
+      description: One rule, as the rulebook gives it.
+      properties:
+        key: { type: string, description: "`R7`. Not a `rule_id`: that names a rule in this record." }
+        statement: { type: string }
+        prevents: { type: string }
+        scope: { type: string, description: "`everywhere`, or the rulebook's name for one project." }
+        stages:
+          type: array
+          items: { type: string, enum: [design, build, integrate, review] }
+        evidence: { type: integer, minimum: 0, description: How many pieces of evidence it has. }
+        applied: { type: integer, minimum: 0, description: How often it changed what was done. }
+        hindered: { type: integer, minimum: 0, description: How often it got in the way. }
 
     PromoteRuleRequest:
       type: object

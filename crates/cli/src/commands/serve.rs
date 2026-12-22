@@ -21,7 +21,7 @@ use review_desk_harvest::gh::Gh;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 
-use review_desk_server::{Allele, Github, Hostname, Records, Server, DEFAULT_PORT};
+use review_desk_server::{Allele, Github, Hostname, Records, Rulebook, Server, DEFAULT_PORT};
 use review_desk_store::Store;
 use serde_json::json;
 
@@ -94,7 +94,8 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
     let server = Server::bind(args.port, Records::new(store), Github::new(Gh::new()))
         .map_err(|error| CliError::bad_input("cannot start the server", error))?
         .also_answering_to(args.hostname.clone())
-        .reading_sessions_from(allele.clone());
+        .reading_sessions_from(allele.clone())
+        .reading_rules_from(Rulebook::installed());
 
     let url = server.url();
     if json {

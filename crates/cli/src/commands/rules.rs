@@ -1,45 +1,225 @@
-//! `rules list`.
+//! `rules list` and `rules propose`.
+//!
+//! The rules live in the rulebook, a tool of its own that every stage of the work reads.
+//! These two commands read it and raise a rule in it. Neither can make one active: that is
+//! the developer's act, on the rulebook's page.
 
-use clap::Subcommand;
+use std::collections::BTreeSet;
+
+use clap::{Args, Subcommand};
+use review_desk_server::Rulebook;
 use review_desk_store::{Rule, Store};
-use serde_json::json;
+use serde_json::{json, Value};
 
-use crate::error::Result;
+use crate::error::{CliError, Result};
 use crate::report::Report;
 
 #[derive(Debug, Subcommand)]
 pub enum RulesCommand {
-    /// Print the rules that apply to a repository: the global ones and its own.
+    /// Print the rules in force for reviewing a repository.
     ///
-    /// Only rules in force are printed — active, lint or CI. A proposed rule is not yet
-    /// a rule, and a retired one no longer is.
+    /// They come from the rulebook when it is installed: the active rules for the review
+    /// stage, for everywhere and for this repository. Without it, they are the ones in this
+    /// record — active, lint or CI. A proposed rule is not yet a rule, and a retired one no
+    /// longer is.
     List {
         /// The repository, as owner/repo.
         #[arg(long, value_name = "OWNER/REPO")]
         repo: String,
     },
+    /// Propose a rule in the rulebook, with findings as its evidence.
+    ///
+    /// The findings must come from at least two pull requests: something that went wrong
+    /// once is a finding, not yet a rule. The developer decides whether it becomes one.
+    Propose(ProposeArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct ProposeArgs {
+    /// What to do, in one plain sentence.
+    #[arg(long)]
+    statement: String,
+    /// What goes wrong without it.
+    #[arg(long)]
+    prevents: String,
+    /// Where it applies: design, build, integrate, review. Comma separated.
+    #[arg(long)]
+    stages: String,
+    /// `everywhere`, or one repository as owner/repo.
+    #[arg(long)]
+    scope: String,
+    /// Why it is worth a rule.
+    #[arg(long, default_value = "")]
+    why: String,
+    /// A finding it came out of, as REVIEW/FINDING. Repeat it for each.
+    #[arg(long = "finding", value_name = "REVIEW/FINDING", required = true)]
+    findings: Vec<String>,
 }
 
 pub fn run(command: &RulesCommand) -> Result<Report> {
     match command {
-        RulesCommand::List { repo } => {
-            let store = Store::open_default()?;
-            let rules = store.rules_for_repo(repo)?;
-
-            // The repository the store searched, not the one that was typed — the same
-            // rule `review find` keeps, and for the same reason: an empty answer that
-            // repeats the caller's own spelling cannot show them a mismatch.
-            let found = review_desk_store::normalised_repo(repo);
-
-            let plain = if rules.is_empty() {
-                format!("no rules in force for {found}")
-            } else {
-                rules.iter().map(rule_line).collect::<Vec<_>>().join("\n")
-            };
-
-            Ok(Report::new(json!({ "repo": found, "rules": rules }), plain))
-        }
+        RulesCommand::List { repo } => list(repo),
+        RulesCommand::Propose(args) => propose(args),
     }
+}
+
+fn list(repo: &str) -> Result<Report> {
+    let store = Store::open_default()?;
+    let kept_here = store.rules_for_repo(repo)?;
+
+    // The repository the store searched, not the one that was typed — the same rule
+    // `review find` keeps, and for the same reason: an empty answer that repeats the
+    // caller's own spelling cannot show them a mismatch.
+    let found = review_desk_store::normalised_repo(repo);
+
+    // A rulebook that is there and cannot be read is a failure, never an empty list.
+    let answer = Rulebook::installed()
+        .run(&["for", "--", &found, "review"])
+        .map_err(|error| CliError::bad_input("cannot read the rulebook", error))?;
+
+    let here: Vec<String> = kept_here.iter().map(rule_line).collect();
+    let Some(answer) = answer else {
+        return Ok(Report::new(
+            json!({ "repo": found, "rules": kept_here }),
+            or_none(here, &found),
+        ));
+    };
+
+    let rules: Vec<Value> = answer["rules"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|rule| {
+            // No `id`. A finding's `rule_id` names a rule in this record, and a rulebook
+            // number put there would cite whichever rule here happened to have it.
+            json!({
+                "key": rule["key"],
+                "statement": rule["statement"],
+                "prevents": rule["prevents"],
+                "scope": rule["scope"],
+                "stages": rule["stages"],
+            })
+        })
+        .collect();
+    let mut lines: Vec<String> = rules
+        .iter()
+        .map(|rule| {
+            let text = |key: &str| rule[key].as_str().unwrap_or("");
+            format!(
+                "{} {} — {} (prevents: {})",
+                text("key"),
+                text("scope"),
+                text("statement"),
+                text("prevents"),
+            )
+        })
+        .collect();
+    if !lines.is_empty() {
+        lines.push(
+            "When one changes what you raise, or gets in the way: rulebook applied|hindered KEY \
+             --on OWNER/REPO#PR --note \"…\""
+                .to_string(),
+        );
+    }
+    lines.extend(here);
+
+    let unsigned: Vec<&str> = answer["unsigned"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    if !unsigned.is_empty() {
+        lines.push(format!(
+            "WARNING: {} has a decision the developer did not sign. It was ignored. Tell them.",
+            unsigned.join(", ")
+        ));
+    }
+
+    let mut document = json!({ "repo": found, "source": "rulebook", "rules": rules });
+    if !unsigned.is_empty() {
+        document["unsigned"] = json!(unsigned);
+    }
+    if !kept_here.is_empty() {
+        document["kept_here"] = json!(kept_here);
+    }
+    Ok(Report::new(document, or_none(lines, &found)))
+}
+
+fn or_none(lines: Vec<String>, repo: &str) -> String {
+    if lines.is_empty() {
+        format!("no rules in force for {repo}")
+    } else {
+        lines.join("\n")
+    }
+}
+
+fn propose(args: &ProposeArgs) -> Result<Report> {
+    let store = Store::open_default()?;
+    let mut pulls = BTreeSet::new();
+    let mut evidence = Vec::new();
+
+    for named in &args.findings {
+        let (review_id, seq) = named
+            .split_once('/')
+            .and_then(|(review, seq)| Some((review.parse().ok()?, seq.parse().ok()?)))
+            .ok_or_else(|| {
+                CliError::bad_input(
+                    "--finding",
+                    format!("{named:?} is not a finding: write REVIEW/FINDING, such as 71/6"),
+                )
+            })?;
+        let finding = store.get_finding(review_id, seq)?;
+        let review = store.get_review(review_id)?;
+        let place = format!("{}#{}", review.repo, review.pr);
+        let claim = finding.title.as_deref().unwrap_or(&finding.claim);
+        evidence.push(format!(
+            "--evidence={place} | {} (Review Desk finding {named})",
+            claim.split_whitespace().collect::<Vec<_>>().join(" ")
+        ));
+        pulls.insert(place);
+    }
+    if pulls.len() < 2 {
+        return Err(CliError::bad_input(
+            "--finding",
+            "a rule needs findings from at least two pull requests",
+        ));
+    }
+
+    // `--name=value` throughout, so that a value opening with a dash is still a value.
+    let mut arguments = vec![
+        "propose".to_string(),
+        format!("--statement={}", args.statement),
+        format!("--prevents={}", args.prevents),
+        format!("--stages={}", args.stages),
+        format!("--scope={}", args.scope),
+        format!("--why={}", args.why),
+    ];
+    arguments.extend(evidence);
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+
+    let answer = Rulebook::installed()
+        .run(&arguments)
+        .map_err(|error| CliError::bad_input("the rulebook refused the rule", error))?
+        .ok_or_else(|| {
+            CliError::bad_input("rules propose", "the rulebook is not installed here")
+        })?;
+
+    let mut lines = vec![answer["message"].as_str().unwrap_or("proposed").to_string()];
+    for rule in answer["similar"].as_array().into_iter().flatten() {
+        let text = |key: &str| rule[key].as_str().unwrap_or("");
+        let why = rule["why_retired"]
+            .as_str()
+            .map(|why| format!(" Retired because: {why}"))
+            .unwrap_or_default();
+        lines.push(format!(
+            "similar: {} ({}) {}{why}",
+            text("key"),
+            text("state"),
+            text("statement"),
+        ));
+    }
+    Ok(Report::new(answer, lines.join("\n")))
 }
 
 /// `12 active global — a rule cites a set of findings (prevents: a list implies order)`

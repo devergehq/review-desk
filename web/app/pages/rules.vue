@@ -73,20 +73,27 @@ const asking = ref<{ id: number, kind: 'dismiss' | 'retire' } | null>(null)
 const working = ref(false)
 const notice = ref<DeskNotice | null>(null)
 
-/** Whether this repository has no rules at any stage. */
+/** Whether this record itself holds a rule. With a rulebook, it usually does not. */
+function keepsRules(data: RulesPage): boolean {
+  return data.proposed.length + data.active.length + data.stale.length > 0
+}
+
+/** Whether there is nothing to show. A rulebook, even an empty one, is something to say. */
 function isEmpty(data: RulesPage): boolean {
-  return data.proposed.length === 0 && data.active.length === 0 && data.stale.length === 0
+  return !data.rulebook && data.proposed.length === 0 && data.active.length === 0 && data.stale.length === 0
 }
 
 /** The four figures across the top, each with what to say when nothing measured it. */
 function figures(data: RulesPage) {
   const s = data.summary
+  const book = data.rulebook
+  const inForce = s.active_rules + (book?.active.length ?? 0)
   return [
     {
-      value: String(s.active_rules),
-      label: s.active_rules === 1 ? 'rule in force' : 'rules in force',
-      note: `of at most ${s.active_rules_cap} for a repository`,
-      because: '',
+      value: book?.problem ? null : String(inForce),
+      label: inForce === 1 ? 'rule in force' : 'rules in force',
+      note: book ? 'from the rulebook' : `of at most ${s.active_rules_cap} for a repository`,
+      because: book?.problem ? 'the rulebook could not be read' : '',
       tone: 'plain' as const,
     },
     {
@@ -196,6 +203,59 @@ const defer = (id: number) => act(() => desk.deferRule(id, 60))
           />
         </div>
 
+        <!--
+          The rulebook's rules, which every stage of the work reads. They are shown here and
+          decided there, so this is the one part of the screen with nothing to press.
+        -->
+        <template v-if="data.rulebook">
+          <DeskNotice
+            v-if="data.rulebook.problem"
+            tone="blocked"
+          >
+            The rulebook could not be read: {{ data.rulebook.problem }}
+          </DeskNotice>
+          <template v-else>
+            <p class="rd-measure handover">
+              Rules now live in the rulebook, where they also reach design, build and
+              integration. Run <code class="rd-mono">rulebook serve</code>, then
+              <a
+                :href="data.rulebook.url"
+                target="_blank"
+                rel="noopener"
+              >decide on them there</a>. To raise one from findings here, use
+              <code class="rd-mono">review-desk rules propose</code>.
+            </p>
+            <DeskSection
+              v-if="data.rulebook.proposed.length"
+              heading="Proposed in the rulebook"
+              :count="data.rulebook.proposed.length"
+              note="waiting on you, there"
+            >
+              <RulebookRule
+                v-for="rule in data.rulebook.proposed"
+                :key="rule.key"
+                :rule="rule"
+              />
+            </DeskSection>
+            <DeskSection
+              heading="In force from the rulebook"
+              :count="data.rulebook.active.length"
+            >
+              <RulebookRule
+                v-for="rule in data.rulebook.active"
+                :key="rule.key"
+                :rule="rule"
+              />
+              <p
+                v-if="data.rulebook.active.length === 0"
+                class="rd-empty gap"
+              >
+                None yet. A rule is in force once you make it active in the rulebook.
+              </p>
+            </DeskSection>
+          </template>
+        </template>
+
         <DeskSection
           v-if="data.proposed.length"
           heading="Proposed"
@@ -231,6 +291,7 @@ const defer = (id: number) => act(() => desk.deferRule(id, 60))
         </DeskSection>
 
         <DeskSection
+          v-if="!data.rulebook || keepsRules(data)"
           heading="In force"
           :count="data.active.length"
           :note="data.active.length === data.summary.active_rules
@@ -358,6 +419,10 @@ const defer = (id: number) => act(() => desk.deferRule(id, 60))
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.handover {
+  margin: 0;
 }
 
 .legend {

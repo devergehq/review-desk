@@ -258,7 +258,7 @@ export interface Serving {
 /** Run one `review-desk` command against a database, and hand back what it printed. */
 export function cli(database: string, args: string[]): string {
   return execFileSync(BINARY, args, {
-    env: { ...process.env, REVIEW_DESK_DB: database },
+    env: { ...process.env, REVIEW_DESK_DB: database, REVIEW_DESK_RULEBOOK: '' },
     encoding: 'utf8',
   })
 }
@@ -1693,7 +1693,7 @@ export async function serve(
    */
   const token = randomBytes(32).toString('hex')
   const child = spawn(BINARY, ['serve', '--port', '0', '--json', '--allele-socket', allele], {
-    env: { ...process.env, REVIEW_DESK_DB: database, REVIEW_DESK_E2E_TOKEN: token },
+    env: { ...process.env, REVIEW_DESK_DB: database, REVIEW_DESK_RULEBOOK: '', REVIEW_DESK_E2E_TOKEN: token },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
 
