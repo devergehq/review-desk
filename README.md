@@ -1486,7 +1486,9 @@ The browser gets the cookie like this:
    terminal, and never with `--json`. An agent that starts the server in its own shell is
    told to ask the developer instead.
 2. The page takes the fragment out of the address bar and trades it at
-   `POST /developer/sign-in` for an `HttpOnly; SameSite=Strict` cookie.
+   `POST /developer/sign-in` for an `HttpOnly; SameSite=Strict` cookie. A link opened in a tab
+   that already shows the page does the same, and the words typed there stay. A link that was
+   used or is too old says so, and leaves a sign-in that works alone.
 3. The token is spent by that trade. The cookie is a different random value, and lasts
    until the server stops. A restart means opening the new link.
 

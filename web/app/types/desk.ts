@@ -67,7 +67,9 @@ export type FindingDecision = Schema['FindingDecision']
 export type ErrorCode = Schema['ErrorCode']
 
 /**
- * The contract's one error shape, plus the two codes that never reach the wire.
+ * The contract's one error shape, plus the three codes that never reach the wire.
+ *
+ * `not_running` is the Millryte app answering on this address while the server is stopped.
  *
  * `unreachable` and `unreadable` are the data layer's own, and they are not in
  * `ErrorCode` because the contract cannot describe them: the first is what there is to say
@@ -77,7 +79,7 @@ export type ErrorCode = Schema['ErrorCode']
  * folding them into `store_unavailable` would tell the developer their database is broken
  * when their server is simply not running.
  */
-export type DeskErrorCode = ErrorCode | 'unreachable' | 'unreadable'
+export type DeskErrorCode = ErrorCode | 'unreachable' | 'unreadable' | 'not_running'
 
 export interface DeskError {
   code: DeskErrorCode

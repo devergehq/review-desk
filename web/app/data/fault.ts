@@ -55,6 +55,9 @@ export function fault(
 /** There is nothing on the other end. The one sentence for it, written once. */
 export const NOT_LISTENING = 'Nothing is listening on this address.'
 
+/** What the Millryte app says while it holds this address and the server is stopped. */
+export const NOT_RUNNING = 'Review Desk is not running. Start it from the Millryte menu.'
+
 /**
  * Whatever went wrong, as the one error shape the screens render.
  *

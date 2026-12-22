@@ -27,7 +27,7 @@
 
 import type { DraftEditToRecord } from './backend'
 
-import { DeskRequestError, NOT_LISTENING, fault } from './fault'
+import { DeskRequestError, NOT_LISTENING, NOT_RUNNING, fault } from './fault'
 
 import type {
   AddFindingRequest,
@@ -243,6 +243,14 @@ async function send<T>(
   }
   catch {
     parsed = null
+  }
+
+  /*
+   * The Millryte app holds this address while the server is stopped, and answers `503` in
+   * plain text. The server's own `503`, `updating`, is JSON and is read below.
+   */
+  if (response.status === 503 && parsed === null) {
+    throw new DeskRequestError(fault('not_running', NOT_RUNNING, 503))
   }
 
   const document = (parsed ?? {}) as Partial<DeskError>

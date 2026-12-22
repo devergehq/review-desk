@@ -157,7 +157,7 @@ impl Api {
                 }),
             Target::Health => self.health(),
             Target::Operation(Operation::SignIn) => {
-                self.sign_in(body).map(|(status, doc, cookie)| {
+                self.sign_in(body, cookie).map(|(status, doc, cookie)| {
                     set_cookie = Some(cookie);
                     (status, doc)
                 })
@@ -210,8 +210,9 @@ impl Api {
     /// `POST /developer/sign-in`: trade the one-time token for the developer cookie.
     ///
     /// Spends the token. A second trade, or a wrong token, is a `401` that says where a
-    /// new one comes from.
-    fn sign_in(&self, body: &[u8]) -> Result<(u16, Value, String), ApiError> {
+    /// new one comes from, and whether the caller is signed in all the same: a link that
+    /// fails never ends a sign-in that works.
+    fn sign_in(&self, body: &[u8], cookie: Option<&str>) -> Result<(u16, Value, String), ApiError> {
         let request: SignInRequest = read_body(body)?;
         match self.developer.sign_in(&request.token) {
             Some(Ok(cookie)) => Ok((
@@ -225,13 +226,21 @@ impl Api {
                 field: None,
                 expected: None,
             }),
-            None => Err(ApiError::not_the_developer(if self.from_app {
-                "that sign-in link has been used, or is too old: open Review Desk from the \
-                 Millryte menu for a new one"
-            } else {
-                "that sign-in link has been used, or is not from this run of the server: \
-                 restart `review-desk serve` in your own terminal for a new one"
-            })),
+            None => {
+                let refused = if self.from_app {
+                    "that sign-in link has been used or is too old. Click Open on Review Desk \
+                     in the Millryte menu for a new one."
+                } else {
+                    "that sign-in link has been used or is not from this run of the server. \
+                     Restart `review-desk serve` for a new one."
+                };
+                let still = if self.developer.recognises(cookie) {
+                    " You are still signed in."
+                } else {
+                    ""
+                };
+                Err(ApiError::not_the_developer(format!("{refused}{still}")))
+            }
         }
     }
 

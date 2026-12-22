@@ -891,7 +891,7 @@ export function refusal(error: DeskError): string {
     return `${said} Nothing was recorded. Open Review Desk from the Millryte menu, or start it `
       + 'with review-desk serve, then try again.'
   }
-  if (error.code === 'unreadable') {
+  if (error.code === 'unreadable' || error.code === 'not_running') {
     return `${said} Nothing was recorded.`
   }
   return error.expected ? `${said} Accepted: ${error.expected}.` : said
@@ -910,6 +910,7 @@ export function refusalTone(error: DeskError): 'problem' | 'blocked' {
     || error.code === 'updating'
     || error.code === 'unreachable'
     || error.code === 'unreadable'
+    || error.code === 'not_running'
     ? 'blocked'
     : 'problem'
 }

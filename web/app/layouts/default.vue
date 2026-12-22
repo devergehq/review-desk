@@ -269,6 +269,7 @@ watch(() => route.fullPath, () => {
       :inert="overlaid || undefined"
       :class="{ 'main--split': split }"
     >
+      <SignInNotice />
       <div class="page">
         <slot />
       </div>

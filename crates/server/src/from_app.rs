@@ -449,6 +449,13 @@ mod tests {
             }
             let again = ask(port, host, origin, sign_in, "");
             assert!(again.starts_with("HTTP/1.1 401"), "once: {again}");
+            assert!(!again.contains("still signed in"), "nobody is: {again}");
+            let again = ask(port, host, origin, sign_in, cookie);
+            assert!(
+                again.contains("Click Open on Review Desk")
+                    && again.contains("You are still signed in."),
+                "{again}"
+            );
         }
         stop.send_replace(true);
         serving.join().unwrap();

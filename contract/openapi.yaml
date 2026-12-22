@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: Review Desk local API
-  version: 0.2.0
+  version: 0.3.0
   summary: The JSON the local Rust server serves to the Review Desk dashboard.
   description: |
     Review Desk serves this API from a local binary, for one developer, on the loopback
