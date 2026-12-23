@@ -1,8 +1,8 @@
 import { join } from 'node:path'
 
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
-import { cli, scratch, serve, signedIn, stop, type Serving } from './harness'
+import { cli, scratch, seedReadyDraft, serve, signedIn, stop, type Serving } from './harness'
 
 /*
  * **A sidebar row with no round, clicked, selects its pull request in the list.** DEV-1373.
@@ -99,4 +99,155 @@ test('the same row clicked again after J or K has moved the selection selects it
   }
   await group.locator('.side-row').filter({ hasText: `#${pr}` }).click()
   await expect(selected).toContainText(`#${pr}`)
+})
+
+/**
+ * **The ask does not outlast the reader's own first move** — DEV-1689. A link to a pull request
+ * that has finished is found only in the finished list, which is a read of its own. Until it
+ * answers the page draws *Waiting on you* and works, so a reader may have moved on by then.
+ *
+ * The finished review is written into the server's answers here, since only GitHub can finish
+ * a real one, and that answer is held until the test lets it go.
+ */
+test.describe('a link to a finished pull request, whose list answers late', () => {
+  const FINISHED = 954
+  let desk: Serving
+  let home: string
+
+  test.beforeAll(async () => {
+    const database = join(scratch(), 'late-finished.db')
+    for (const title of ['Label the bread by its baking day', 'Count the loaves twice', 'Close the oven log']) {
+      seedReadyDraft(database, title)
+    }
+    for (const [repo, number] of [['acme/billing-api', '953'], ['acme/portal', String(FINISHED)], ['acme/portal', '955']]) {
+      cli(database, ['review', 'open', '--repo', repo!, '--pr', number!, '--head', `3c1e${number}`,
+        '--title', `Row ${number}`])
+    }
+    desk = await serve(database)
+    home = desk.url.endsWith('/') ? desk.url : `${desk.url}/`
+  })
+
+  test.beforeEach(async ({ context }) => {
+    await signedIn(context, desk)
+  })
+
+  test.afterAll(async () => {
+    if (desk) await stop(desk)
+  })
+
+  /** Open the link with the finished list held back; answers what lets it go. */
+  async function arrive(page: Page): Promise<() => Promise<void>> {
+    let letGo!: () => void
+    const held = new Promise<void>(resolve => (letGo = resolve))
+    const finished = (item: { review: { pr: number } }) => [FINISHED, 955].includes(item.review.pr)
+
+    await page.route(/\/api\/v1\/inbox$/, async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      for (const [group, items] of Object.entries(body)) {
+        if (Array.isArray(items)) {
+          body[group] = items.filter(item => ![FINISHED, 955].includes(
+            item.pull_request?.pr ?? item.review?.pr ?? item.pr))
+        }
+      }
+      await route.fulfill({ response, json: body })
+    })
+    await page.route(/\/api\/v1\/reviews\?show=finished$/, async (route) => {
+      const response = await route.fetch({ url: route.request().url().replace('?show=finished', '') })
+      const body = await response.json()
+      const reviews = body.reviews.filter(finished).map((item: object) => ({
+        ...item, left_the_desk: 'finished', finished_how: 'merged', finished_at: new Date().toISOString(),
+      }))
+      await held
+      await route.fulfill({ response, json: { ...body, reviews } })
+    })
+
+    await page.goto(`${home}?pr=acme/portal%23${FINISHED}`)
+    await expect(page.locator('#panel-waiting .queue-line')).toHaveCount(3)
+    return async () => {
+      const answered = page.waitForResponse(/show=finished/)
+      letGo()
+      await answered
+      /* The sidebar draws the same answer, and no choice made in the list narrows it. */
+      await expect(page.locator('#sidebar .group--done')).toContainText('2')
+    }
+  }
+
+  const selected = (page: Page) => page.locator('.queue-line--selected:visible')
+
+  async function stillWaitingOnYou(page: Page) {
+    await expect(page).toHaveURL(home)
+    await expect(page.getByRole('tab', { name: /^Waiting on you/ })).toHaveAttribute('aria-selected', 'true')
+  }
+
+  test('a reader who does nothing is taken to it', async ({ page }) => {
+    const answer = await arrive(page)
+    await answer()
+    await expect(page).toHaveURL(`${home}?view=done`)
+    await expect(selected(page)).toContainText(`#${FINISHED}`)
+  })
+
+  test('a mouse that only rests on the list is not a choice', async ({ page }) => {
+    const answer = await arrive(page)
+    const waiting = page.locator('#panel-waiting .queue-line')
+    const box = (await waiting.nth(1).boundingBox())!
+    const at = { clientX: box.x + 40, clientY: box.y + 10, bubbles: true }
+
+    /*
+     * What a browser on a screen sends, unasked, when a row is drawn under a mouse that is
+     * not moving. A headless one sends nothing, so it is sent here: twice while waiting, and
+     * again on the row of *Done* that the page then draws in the same place.
+     */
+    await waiting.nth(1).dispatchEvent('mouseover', at)
+    await waiting.nth(1).dispatchEvent('mousemove', at)
+    await answer()
+    await expect(page).toHaveURL(`${home}?view=done`)
+    const other = page.locator('#panel-done .queue-line').filter({ hasNotText: `#${FINISHED}` })
+    await other.dispatchEvent('mouseover', at)
+    await other.dispatchEvent('mousemove', at)
+    await expect(selected(page)).toContainText(`#${FINISHED}`)
+
+    /* And the first real movement does choose. */
+    await other.dispatchEvent('mousemove', { ...at, clientX: at.clientX + 1 })
+    await expect(selected(page)).not.toContainText(`#${FINISHED}`)
+  })
+
+  test('J before the answer keeps the row it moved to', async ({ page }) => {
+    const answer = await arrive(page)
+    await page.locator('body').press('j')
+    const chosen = await page.locator('#panel-waiting .queue-line').nth(1).getAttribute('data-row-key')
+    await expect(selected(page)).toHaveAttribute('data-row-key', chosen!)
+    await answer()
+    await stillWaitingOnYou(page)
+    await expect(selected(page)).toHaveAttribute('data-row-key', chosen!)
+  })
+
+  test('a mouse moved onto a row before the answer keeps that row', async ({ page }) => {
+    const answer = await arrive(page)
+    const third = page.locator('#panel-waiting .queue-line').nth(2)
+    const box = (await third.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 })
+    await expect(third).toHaveClass(/queue-line--selected/)
+    await answer()
+    await stillWaitingOnYou(page)
+    await expect(third).toHaveClass(/queue-line--selected/)
+  })
+
+  test('text typed before the answer stays in the find field', async ({ page }) => {
+    const answer = await arrive(page)
+    await page.locator('input#start').fill('loaves')
+    await answer()
+    await stillWaitingOnYou(page)
+    await expect(page.locator('input#start')).toHaveValue('loaves')
+    await expect(selected(page)).toContainText('Count the loaves twice')
+  })
+
+  test('a repository picked before the answer stays picked', async ({ page }) => {
+    const answer = await arrive(page)
+    const billing = page.getByRole('radio', { name: /^acme\/billing-api/ })
+    await billing.click()
+    await answer()
+    await stillWaitingOnYou(page)
+    await expect(billing).toHaveAttribute('aria-checked', 'true')
+  })
 })

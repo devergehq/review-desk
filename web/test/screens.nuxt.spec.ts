@@ -99,6 +99,11 @@ async function shown(
   return page
 }
 
+/** Where the mouse was before a test moves it: the first position seen is not a move (DEV-1689). */
+function pointerComesFrom(clientX: number, clientY: number) {
+  window.dispatchEvent(new MouseEvent('mousemove', { clientX, clientY }))
+}
+
 /** The button with this exact label. */
 function button(page: VueWrapper, label: string) {
   return page.findAll('button').find(item => item.text() === label)
@@ -3796,6 +3801,7 @@ describe('the Pull requests list', () => {
     const rows = page.findAll('#panel-waiting .queue-line')
     const number = rows[1]!.find('.pr').text()
 
+    pointerComesFrom(300, 200)
     await rows[1]!.find('.row').trigger('mouseover', { clientX: 300, clientY: 400 })
     await page.vm.$nextTick()
     expect(page.find('#panel-waiting .queue-line--selected .pr').text()).toBe(number)
@@ -3811,6 +3817,7 @@ describe('the Pull requests list', () => {
     const rows = page.findAll('#panel-waiting .queue-line')
     const selected = () => page.find('#panel-waiting .queue-line--selected .pr').text()
 
+    pointerComesFrom(300, 200)
     await rows[1]!.find('.row').trigger('mouseover', { clientX: 300, clientY: 400 })
     await page.find('.list').trigger('mouseleave')
     const drawn = page.find('[data-testid="list-preview"] .number').text()
