@@ -1469,7 +1469,12 @@ const view = computed<ListView>({
   get: () => (askedPr.value && viewHolding(allKeys.value, askedPr.value))
     || viewFromQuery(route.query.view),
   set: (next) => {
-    if (next === view.value) return
+    /* The open tab chosen again is a choice to stay on it. */
+    if (next === view.value) {
+      moveOn()
+      return
+    }
+    if (askedPr.value) movedOn.value = true
     void router.push({
       query: { ...route.query, view: next === 'waiting' ? undefined : next, pr: undefined },
     })
@@ -1634,7 +1639,11 @@ const currentRows = computed(() => viewRows.value[view.value])
 /* The wait before a read, declared ahead of the watch that uses it; "A pointer selects" says why. */
 const RESTS_MS = 120
 let resting: ReturnType<typeof setTimeout> | null = null
-let pointer = { x: -1, y: -1 }
+const NOWHERE = { x: -1, y: -1 }
+let pointer = NOWHERE
+let pointerAtKey = NOWHERE
+/** Where the mouse has lain untouched since the page drew the list or took the ask. */
+let pointerAtRest = NOWHERE
 
 /** Whether the selection has stayed put long enough for the preview to read its review. */
 const rested = ref(true)
@@ -1696,6 +1705,7 @@ watch([askedPr, allKeys], ([asked, keys]) => {
   }
   if (!viewRows.value[holding].some(row => row.key === asked)) link.value = ''
   selected.value = asked
+  pointerAtRest = pointer
   void router.replace({
     query: { ...route.query, view: holding === 'waiting' ? undefined : holding, pr: undefined },
   })
@@ -1731,11 +1741,13 @@ function selectFromFocus(event: FocusEvent) {
  *
  * F7 holds as it did: `J` scrolls the selected row into view, which slides a different row
  * under a pointer that has not moved, and the browser reports that as the pointer entering
- * the row. So a pointer selects only from a position other than the last one it was seen at.
+ * the row. So a pointer selects only from a position other than where it was when a key last
+ * moved the selection.
  *
- * **The first position seen is where it lay, not a move** (DEV-1689). The browser reports the
- * row that is drawn under a resting mouse too, which chose that row over the pull request the
- * address asked for.
+ * **Nor does a mouse nobody has touched since the list was drawn** (DEV-1689): the browser
+ * reports the row drawn under it too, which chose that row over the pull request the address
+ * asked for. Scrolling touches it: the row that comes under the mouse is selected, or the
+ * preview would show one review while the mouse points at another.
  */
 
 /** Select a row now; the preview reads its review once it has rested there. */
@@ -1757,24 +1769,62 @@ function selectNow(key: string | null) {
   rested.value = true
 }
 
+function samePlace(one: typeof pointer, other: typeof pointer) {
+  return one.x === other.x && one.y === other.y
+}
+
+/** Where the mouse is, over the list or not. The first place seen is where it already lay. */
+function seePointer(event: MouseEvent) {
+  const here = { x: event.clientX, y: event.clientY }
+  if (pointer === NOWHERE) pointerAtRest = here
+  else if (!samePlace(here, pointer)) pointerAtRest = NOWHERE
+  pointer = here
+}
+
 function selectFromPointer(event: MouseEvent) {
-  const moved = pointer.x >= 0 && (event.clientX !== pointer.x || event.clientY !== pointer.y)
   seePointer(event)
-  if (!moved) return
+  if (samePlace(pointer, pointerAtRest) || samePlace(pointer, pointerAtKey)) return
   const key = rowKeyOf(event.target)
   if (!key) return
-  moveOn()
+  /*
+   * `J` left the focus on a row's link, and the browser's `Enter` opens what has the focus. So
+   * the row the mouse leaves gives it up, and `Enter` opens the row that is marked.
+   */
+  const focused = document.activeElement
+  if (focused instanceof HTMLElement && ![null, key].includes(rowKeyOf(focused))) focused.blur()
   selectAndRest(key)
+  moveOnOnceRested(key)
 }
 
-/** Where the pointer was last, over the list or not: what a move is measured from. */
-function seePointer(event: MouseEvent) {
-  pointer = { x: event.clientX, y: event.clientY }
+/*
+ * **The mouse moves the reader on once it has rested on a row**, though it selects at once: one
+ * that only crosses the list on its way out has not chosen a row (DEV-1689). A timer of its
+ * own, because resting on the row that is selected already is a choice too.
+ */
+let choosing: { key: string, timer: ReturnType<typeof setTimeout> } | null = null
+
+function moveOnOnceRested(key: string) {
+  if (choosing?.key === key) return
+  stopChoosing()
+  if (askedPr.value) choosing = { key, timer: setTimeout(moveOn, RESTS_MS) }
 }
 
-/* On the way up, so the list has compared a move with the place before it. */
+function stopChoosing() {
+  if (choosing) clearTimeout(choosing.timer)
+  choosing = null
+}
+
+/** Scrolling the list is the reader's own act, wherever the mouse lies. */
+function scrollList() {
+  pointerAtRest = NOWHERE
+  if (currentRows.value.length > 0) moveOn()
+}
+
 onMounted(() => window.addEventListener('mousemove', seePointer))
-onBeforeUnmount(() => window.removeEventListener('mousemove', seePointer))
+onBeforeUnmount(() => {
+  window.removeEventListener('mousemove', seePointer)
+  stopChoosing()
+})
 
 /*
  * **Leaving the list ends the wait** (self-review round 2). The bug that rule was written for
@@ -1784,6 +1834,7 @@ onBeforeUnmount(() => window.removeEventListener('mousemove', seePointer))
  * come to rest, on its preview.
  */
 function leaveList() {
+  stopChoosing()
   if (!resting) return
   stopResting()
   rested.value = true
@@ -1841,8 +1892,10 @@ function onKey(event: KeyboardEvent) {
   const key = event.key.toLowerCase()
   if (key === 'j' || key === 'k') {
     event.preventDefault()
-    moveOn()
-    selectNow(moveSelection(currentRows.value, selected.value, key === 'j' ? 1 : -1))
+    pointerAtKey = pointer
+    const next = moveSelection(currentRows.value, selected.value, key === 'j' ? 1 : -1)
+    if (next) moveOn()
+    selectNow(next)
     void nextTick(focusSelected)
     return
   }
@@ -2004,6 +2057,7 @@ function onTabKey(event: KeyboardEvent) {
       @mousemove="selectFromPointer"
       @focusin="selectFromFocus"
       @mouseleave="leaveList"
+      @wheel.passive="scrollList"
     >
       <DeskState
         :resource="inbox"

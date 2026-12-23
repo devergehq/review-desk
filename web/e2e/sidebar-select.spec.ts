@@ -111,6 +111,7 @@ test('the same row clicked again after J or K has moved the selection selects it
  */
 test.describe('a link to a finished pull request, whose list answers late', () => {
   const FINISHED = 954
+  const ROWS = 14
   let desk: Serving
   let home: string
 
@@ -119,6 +120,8 @@ test.describe('a link to a finished pull request, whose list answers late', () =
     for (const title of ['Label the bread by its baking day', 'Count the loaves twice', 'Close the oven log']) {
       seedReadyDraft(database, title)
     }
+    /* Enough rows that the list scrolls. */
+    for (let n = 4; n <= ROWS; n += 1) seedReadyDraft(database, `Bake batch ${n}`)
     for (const [repo, number] of [['acme/billing-api', '953'], ['acme/portal', String(FINISHED)], ['acme/portal', '955']]) {
       cli(database, ['review', 'open', '--repo', repo!, '--pr', number!, '--head', `3c1e${number}`,
         '--title', `Row ${number}`])
@@ -136,7 +139,7 @@ test.describe('a link to a finished pull request, whose list answers late', () =
   })
 
   /** Open the link with the finished list held back; answers what lets it go. */
-  async function arrive(page: Page): Promise<() => Promise<void>> {
+  async function arrive(page: Page, waits?: Promise<void>): Promise<() => Promise<void>> {
     let letGo!: () => void
     const held = new Promise<void>(resolve => (letGo = resolve))
     const finished = (item: { review: { pr: number } }) => [FINISHED, 955].includes(item.review.pr)
@@ -150,6 +153,7 @@ test.describe('a link to a finished pull request, whose list answers late', () =
             item.pull_request?.pr ?? item.review?.pr ?? item.pr))
         }
       }
+      await waits
       await route.fulfill({ response, json: body })
     })
     await page.route(/\/api\/v1\/reviews\?show=finished$/, async (route) => {
@@ -163,7 +167,7 @@ test.describe('a link to a finished pull request, whose list answers late', () =
     })
 
     await page.goto(`${home}?pr=acme/portal%23${FINISHED}`)
-    await expect(page.locator('#panel-waiting .queue-line')).toHaveCount(3)
+    if (!waits) await expect(page.locator('#panel-waiting .queue-line')).toHaveCount(ROWS)
     return async () => {
       const answered = page.waitForResponse(/show=finished/)
       letGo()
@@ -228,6 +232,8 @@ test.describe('a link to a finished pull request, whose list answers late', () =
     const box = (await third.boundingBox())!
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 })
     await expect(third).toHaveClass(/queue-line--selected/)
+    /* It rests there: a mouse that only crosses is another test. */
+    await page.waitForTimeout(200)
     await answer()
     await stillWaitingOnYou(page)
     await expect(third).toHaveClass(/queue-line--selected/)
@@ -249,5 +255,75 @@ test.describe('a link to a finished pull request, whose list answers late', () =
     await answer()
     await stillWaitingOnYou(page)
     await expect(billing).toHaveAttribute('aria-checked', 'true')
+  })
+  /** The middle of a row, and the row the browser says is there. */
+  async function middleOf(page: Page, nth: number) {
+    const box = (await page.locator('#panel-waiting .queue-line').nth(nth).boundingBox())!
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  }
+  const rowAt = (page: Page, at: { x: number, y: number }) => page.evaluate(({ x, y }) =>
+    document.elementFromPoint(x, y)?.closest('[data-row-key]')?.getAttribute('data-row-key'), at)
+
+  test('scrolling selects the row that comes under the mouse, and is a choice', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 600 })
+    const answer = await arrive(page)
+    const at = await middleOf(page, 1)
+    await page.mouse.move(at.x, at.y, { steps: 3 })
+    const before = await rowAt(page, at)
+    await page.mouse.wheel(0, 300)
+    await expect.poll(() => rowAt(page, at)).not.toBe(before)
+    await expect.poll(async () =>
+      await selected(page).getAttribute('data-row-key') === await rowAt(page, at)).toBe(true)
+    await answer()
+    await stillWaitingOnYou(page)
+  })
+
+  test('a mouse that only crosses the list is not a choice', async ({ page }) => {
+    const answer = await arrive(page)
+    /* In the page, so that the whole crossing takes less than the rest that counts. */
+    await page.evaluate(() => {
+      const list = document.querySelector('.list')!
+      const rows = [...document.querySelectorAll('#panel-waiting .queue-line .row')]
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 400, clientY: 5 }))
+      rows.slice(0, 4).forEach((row, nth) => row.dispatchEvent(
+        new MouseEvent('mouseover', { bubbles: true, clientX: 400, clientY: 200 + nth * 40 })))
+      list.dispatchEvent(new MouseEvent('mouseleave'))
+    })
+    await page.waitForTimeout(300)
+    await answer()
+    await expect(page).toHaveURL(`${home}?view=done`)
+    await expect(selected(page)).toContainText(`#${FINISHED}`)
+  })
+
+  test('J with no row to go to yet is not a choice', async ({ page }) => {
+    let draw!: () => void
+    const answer = await arrive(page, new Promise<void>(resolve => (draw = resolve)))
+    await expect(page.locator('#sidebar')).toBeVisible()
+    await page.locator('body').press('j')
+    draw()
+    await expect(page.locator('#panel-waiting .queue-line')).toHaveCount(ROWS)
+    await answer()
+    await expect(page).toHaveURL(`${home}?view=done`)
+    await expect(selected(page)).toContainText(`#${FINISHED}`)
+  })
+
+  test('the tab that is already open is a choice too', async ({ page }) => {
+    const answer = await arrive(page)
+    await page.getByRole('tab', { name: /^Waiting on you/ }).click()
+    await answer()
+    await stillWaitingOnYou(page)
+  })
+
+  test('Enter opens the row the mouse selected, not the one J left the focus on', async ({ page }) => {
+    await arrive(page)
+    await page.locator('body').press('j')
+    await expect(page.locator('#panel-waiting .queue-line').nth(1).locator('a.row')).toBeFocused()
+    const at = await middleOf(page, 3)
+    await page.mouse.move(at.x, at.y, { steps: 5 })
+    const third = page.locator('#panel-waiting .queue-line').nth(3)
+    await expect(third).toHaveClass(/queue-line--selected/)
+    const href = await third.locator('a.row').getAttribute('href')
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(new URL(href!, home).href)
   })
 })
