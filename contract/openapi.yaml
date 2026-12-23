@@ -1395,7 +1395,7 @@ paths:
         server stops.
 
         **Run by the Millryte app, the server prints nothing.** The app asks for a link each
-        time the developer clicks Open, and each token works once and for a minute.
+        time the developer clicks Review Desk in its menu, and each token works once and for a minute.
 
         The token appears in no response, no log and no other command's output. That
         stops an agent signing off with one `curl`; it does not stop code running as the
@@ -1422,7 +1422,7 @@ paths:
         '401':
           description: |
             The token is wrong, too old or already spent, and the caller is not signed in. Restart `review-desk serve` for a new
-            one, or click Open in the Millryte menu.
+            one, or click Review Desk in the Millryte menu.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1749,7 +1749,7 @@ components:
       description: |
         `not_the_developer`: this is the developer's act and the request did not carry the
         developer's cookie. Open the dashboard from the sign-in link `review-desk serve`
-        printed in its own terminal, or with Open in the Millryte menu.
+        printed in its own terminal, or by clicking Review Desk in the Millryte menu.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

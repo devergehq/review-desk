@@ -1496,8 +1496,8 @@ The browser gets the cookie like this:
    ended the sign-in it says so, and how to sign in again, until some tab has. No answer, or
    one that is not the server's, changes nothing on the page. Words not sent stay there.
 
-[Run by the Millryte app](#run-by-the-millryte-app), nothing is printed: a click on Open in the
-app's menu gets a new link each time.
+[Run by the Millryte app](#run-by-the-millryte-app), nothing is printed: a click on Review Desk
+in the app's menu gets a new link each time.
 
 **The bar, stated honestly: it stops an agent changing the record with one `curl`. It does not stop
 an agent set on stealing a cookie.** Code running as the developer can read the browser's

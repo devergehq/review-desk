@@ -59,8 +59,6 @@ export default defineNuxtPlugin({
     /** Questions are numbered too, so an answer from before a newer one is not believed. */
     let asked = 0
     let heard = 0
-    /** What the server last said. Null until it has. */
-    let signedIn: boolean | null = null
 
     /**
      * Ask whether the sign-in still works. **Only the server's own answer changes anything**:
@@ -73,9 +71,8 @@ export default defineNuxtPlugin({
         const who = await getDeveloper()
         if (mine < heard || trading > 0) return
         heard = mine
-        /* Another tab signed in, so what was wrong with a link here matters no more. */
-        if (who.developer && signedIn === false && notice.value?.problem) notice.value = null
-        signedIn = who.developer
+        /* What was wrong with a link matters only to somebody who is not signed in. */
+        if (who.developer && notice.value?.problem) notice.value = null
         /* "You are signed in." is not true any more, and would cover this. */
         if (who.ended && notice.value?.problem === false) notice.value = null
         ended.value = who.ended ? endedWords(who.app) : null
@@ -102,7 +99,6 @@ export default defineNuxtPlugin({
         const { already } = await signIn(token)
         /* An answer too, and newer than any question asked before it. */
         heard = ++asked
-        signedIn = true
         ended.value = null
         if (!already && open) say({ text: 'You are signed in.', problem: false })
         else if (notice.value?.problem) say(null)

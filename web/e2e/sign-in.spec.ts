@@ -178,6 +178,21 @@ test('an older link that gets no answer does not replace the word of a newer one
   await expect(page.getByText('You are signed in.')).toBeVisible()
 })
 
+test('a refused link is not held against somebody an older link then signs in', async ({ page }) => {
+  await page.goto(desk.url)
+  await page.route('**/developer/sign-in', async (route) => {
+    if (route.request().postData()?.includes(link)) await new Promise(wait => setTimeout(wait, 3_500))
+    await route.continue()
+  })
+  await follow(page, link)
+  await page.waitForTimeout(200)
+  await follow(page, 'b'.repeat(64))
+  await expect(page.getByText(used)).toBeVisible()
+
+  await expect.poll(() => cookie(page), { timeout: 8_000 }).toBeTruthy()
+  await expect(page.getByText(used)).toHaveCount(0, { timeout: 8_000 })
+})
+
 test('a proxy that answers 503 does not read as the app', async ({ page }) => {
   await page.goto(desk.url)
   await page.route('**/api/v1/**', route => route.fulfill({

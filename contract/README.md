@@ -66,7 +66,8 @@ the cookie. The document's top-level `security: [{}]` says that reads are open. 
 
 The cookie comes from `signIn`, which spends a one-time token. `review-desk serve` prints it,
 as the URL's fragment, to its own terminal and nowhere else. Run by the Millryte app, nothing
-is printed: the app is given a new token each time the developer clicks Open. The four
+is printed: the app is given a new token each time the developer clicks Review Desk in its
+menu. The four
 sign-offs also carry what the page was shown: `ShownDraft`, or the brief's `sha256`. A record
 that has moved since is a `409` `changed_since_shown` that writes nothing.
 

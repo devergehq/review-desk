@@ -174,8 +174,8 @@ impl Api {
                 if operation.is_developer_act() && !self.developer.recognises(cookie) =>
             {
                 Err(ApiError::not_the_developer(if self.from_app {
-                    "only the developer can do this, signed in: open Review Desk from the \
-                     Millryte menu, then try again"
+                    "only the developer can do this, signed in. Click Review Desk in the \
+                     Millryte menu to sign in, then try again."
                 } else {
                     "only the developer can do this, from the dashboard: open the sign-in link \
                      `review-desk serve` printed in its own terminal"
@@ -235,8 +235,8 @@ impl Api {
                 Ok((200, json!({ "developer": true, "already": true }), None))
             }
             None => Err(ApiError::not_the_developer(if self.from_app {
-                "that sign-in link has been used or is too old. Click Open on Review Desk in \
-                 the Millryte menu for a new one."
+                "that sign-in link has been used or is too old. Click Review Desk in the \
+                 Millryte menu for a new one."
             } else {
                 "that sign-in link has been used or is not from this run of the server. \
                  Restart `review-desk serve` for a new one."
