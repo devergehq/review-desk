@@ -145,6 +145,9 @@ fn print_sign_in(server: &Server, hostname: Option<&Hostname>) {
 }
 
 pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
+    #[cfg(all(unix, any(feature = "e2e", feature = "fake-allele")))]
+    crate::ends_with::watch();
+
     if args.from_app {
         return Err(CliError::bad_input(
             "--from-app",

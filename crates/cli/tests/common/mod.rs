@@ -223,6 +223,8 @@ pub fn serve_with(desk: &Desk, json: bool, environment: &[(&str, &str)]) -> Serv
     command
         .env("REVIEW_DESK_DB", desk.db())
         .env("REVIEW_DESK_RULEBOOK", "")
+        // It ends with this program, even when that is killed.
+        .env("REVIEW_DESK_ENDS_WITH", std::process::id().to_string())
         // Port 0 so two runs of the test suite cannot collide on a port.
         .args(["serve", "--port", "0"])
         .stdout(Stdio::from(file))

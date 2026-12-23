@@ -41,6 +41,11 @@ cargo clippy --all-targets -- -D warnings
 `--all-features` turns on `fake-allele`, which `review-desk post`'s Allele tests need, and
 `e2e`. Neither can be built in release. A plain `cargo test` skips the tests that need them.
 
+**A server a test starts ends when the test program does**, even one that is killed. The test
+names itself in `REVIEW_DESK_ENDS_WITH`, which only a build with one of those two features
+reads. An ordinary build has no such code, so under a plain `cargo test` a killed run can still
+leave a server behind.
+
 SQLite is compiled in through `rusqlite`'s `bundled` feature, so a clean clone needs
 nothing on the machine but a Rust toolchain.
 

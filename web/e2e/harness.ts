@@ -1769,7 +1769,14 @@ export async function serve(
    */
   const token = link ?? randomBytes(32).toString('hex')
   const child = spawn(BINARY, ['serve', '--port', port, '--json', '--allele-socket', allele], {
-    env: { ...process.env, REVIEW_DESK_DB: database, REVIEW_DESK_RULEBOOK: '', REVIEW_DESK_E2E_TOKEN: token },
+    env: {
+      ...process.env,
+      REVIEW_DESK_DB: database,
+      REVIEW_DESK_RULEBOOK: '',
+      REVIEW_DESK_E2E_TOKEN: token,
+      /* It ends with this program, even when that is killed and never reaches `stop`. */
+      REVIEW_DESK_ENDS_WITH: String(process.pid),
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
 
