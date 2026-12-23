@@ -182,6 +182,9 @@ fn the_end_to_end_token_variable_does_nothing_in_an_ordinary_build() {
 struct Orphan {
     pid: String,
     address: String,
+    /// Stops the server when this program is killed before it can: it reads from a pipe that
+    /// only this program holds open, and that closes with it.
+    keeper: std::process::Child,
 }
 
 #[cfg(unix)]
@@ -191,6 +194,9 @@ impl Drop for Orphan {
             .arg(&self.pid)
             .stderr(std::process::Stdio::null())
             .status();
+        // Killed, not told: the server's process id is free for another program from here on.
+        let _ = self.keeper.kill();
+        let _ = self.keeper.wait();
     }
 }
 
@@ -211,14 +217,15 @@ fn orphan(desk: &Desk, names_its_parent: bool) -> Orphan {
     let mut shell = Command::new("/bin/sh")
         .arg("-c")
         .arg(format!(
-            "{named} \"$0\" serve --port 0 --json > \"$1\" & echo $! > \"$2\"; wait"
+            "{named} \"$0\" serve --port 0 --json > \"$1\" & echo $! > \"$2\"; read -r _"
         ))
         .arg(assert_cmd::cargo::cargo_bin("review-desk"))
         .args([&said, &started])
         .env("REVIEW_DESK_DB", desk.db())
         .env("REVIEW_DESK_RULEBOOK", "")
         .env_remove("REVIEW_DESK_ENDS_WITH")
-        .stdin(Stdio::null())
+        // Never written to. It closes when this program ends, and the shell ends with it.
+        .stdin(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
@@ -233,8 +240,15 @@ fn orphan(desk: &Desk, names_its_parent: bool) -> Orphan {
         }
         panic!("nothing in {} after 20 seconds", path.display());
     };
+    let pid = first_line(&started);
     let mut server = Orphan {
-        pid: first_line(&started),
+        keeper: Command::new("/bin/sh")
+            .args(["-c", "read -r _; kill \"$0\"", &pid])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+        pid,
         address: String::new(),
     };
     let document: serde_json::Value = serde_json::from_str(&first_line(&said)).unwrap();
