@@ -312,6 +312,60 @@ test.describe('a link to a finished pull request, whose list answers late', () =
     await expect(selected(page)).toHaveAttribute('data-row-key', byKey)
   })
 
+  /**
+   * Hold the finished list inside the page as well, so that `act` and the answer fall in the
+   * same moment. `act` runs in the page, just before the answer is let go.
+   */
+  async function actAsItAnswers(page: Page, act: () => void) {
+    await page.addInitScript(() => {
+      const real = window.fetch.bind(window)
+      const held = Promise.withResolvers<null>()
+      const arrived = Promise.withResolvers<null>()
+      Object.assign(window, { letGo: held.resolve, arrived: arrived.promise })
+      window.fetch = async (input, init) => {
+        const response = await real(input, init)
+        if (!response.url.endsWith('show=finished')) return response
+        const body = await response.text()
+        arrived.resolve(null)
+        await held.promise
+        return new Response(body, { status: response.status, headers: response.headers })
+      }
+    })
+    const answer = await arrive(page)
+    const answered = answer()
+    await page.evaluate(async (source) => {
+      const held = window as unknown as { letGo: (nothing: null) => void, arrived: Promise<null> }
+      await held.arrived
+      new Function(`(${source})()`)()
+      held.letGo(null)
+    }, act.toString())
+    await answered
+  }
+
+  test('a tab chosen in the same moment as the answer stays open', async ({ page }) => {
+    await actAsItAnswers(page, () => {
+      [...document.querySelectorAll<HTMLElement>('[role=tab]')]
+        .find(tab => tab.innerText.trim().startsWith('Your own'))!.click()
+    })
+    await page.waitForTimeout(200)
+    await expect(page.getByRole('tab', { name: /^Your own/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(page).not.toHaveURL(/pr=|view=done/)
+  })
+
+  test('a mouse that stopped just before the answer does not choose in Done', async ({ page }) => {
+    const at = { clientX: 400, clientY: 300, bubbles: true }
+    await actAsItAnswers(page, () => {
+      const row = document.querySelectorAll('#panel-waiting .queue-line .row')[2]!
+      row.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 390, clientY: 300 }))
+      row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX: 400, clientY: 300 }))
+    })
+    await expect(page).toHaveURL(`${home}?view=done`)
+    const other = page.locator('#panel-done .queue-line').filter({ hasNotText: `#${FINISHED}` })
+    await other.dispatchEvent('mouseover', at)
+    await page.waitForTimeout(300)
+    await expect(selected(page)).toContainText(`#${FINISHED}`)
+  })
+
   test('a mouse that only crosses the list is not a choice', async ({ page }) => {
     const answer = await arrive(page)
     /* In the page, so that the whole crossing takes less than the rest that counts. */

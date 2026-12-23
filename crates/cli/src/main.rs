@@ -18,6 +18,8 @@
 
 mod assets;
 mod commands;
+#[cfg(all(unix, any(feature = "e2e", feature = "fake-allele")))]
+mod ends_with;
 mod error;
 mod input;
 mod report;

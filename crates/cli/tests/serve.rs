@@ -176,3 +176,118 @@ fn the_end_to_end_token_variable_does_nothing_in_an_ordinary_build() {
         "a token chosen through the environment signed in: {answer}"
     );
 }
+
+/// A server started by a shell that is then killed, and stopped at the end of the test.
+#[cfg(unix)]
+struct Orphan {
+    pid: String,
+    address: String,
+    /// Stops the server when this program is killed before it can: it reads from a pipe that
+    /// only this program holds open, and that closes with it.
+    keeper: std::process::Child,
+}
+
+#[cfg(unix)]
+impl Drop for Orphan {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("kill")
+            .arg(&self.pid)
+            .stderr(std::process::Stdio::null())
+            .status();
+        // Killed, not told: the server's process id is free for another program from here on.
+        let _ = self.keeper.kill();
+        let _ = self.keeper.wait();
+    }
+}
+
+/// Start a server from a shell, see it outlast the pause in which a wrong one would end, and
+/// kill the shell. `names_its_parent` says whether the shell gives the server its process id.
+#[cfg(unix)]
+fn orphan(desk: &Desk, names_its_parent: bool) -> Orphan {
+    use std::process::{Command, Stdio};
+
+    let out = tempfile::TempDir::new().unwrap();
+    let said = out.path().join("said");
+    let started = out.path().join("pid");
+    let named = if names_its_parent {
+        "export REVIEW_DESK_ENDS_WITH=$$;"
+    } else {
+        ""
+    };
+    let mut shell = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(format!(
+            "{named} \"$0\" serve --port 0 --json > \"$1\" & echo $! > \"$2\"; read -r _"
+        ))
+        .arg(assert_cmd::cargo::cargo_bin("review-desk"))
+        .args([&said, &started])
+        .env("REVIEW_DESK_DB", desk.db())
+        .env("REVIEW_DESK_RULEBOOK", "")
+        .env_remove("REVIEW_DESK_ENDS_WITH")
+        // Never written to. It closes when this program ends, and the shell ends with it.
+        .stdin(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+
+    let first_line = |path: &std::path::Path| {
+        for _ in 0..400 {
+            let text = std::fs::read_to_string(path).unwrap_or_default();
+            if let Some((line, _)) = text.split_once('\n') {
+                return line.to_string();
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("nothing in {} after 20 seconds", path.display());
+    };
+    let pid = first_line(&started);
+    let mut server = Orphan {
+        keeper: Command::new("/bin/sh")
+            .args(["-c", "read -r _; kill \"$0\"", &pid])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+        pid,
+        address: String::new(),
+    };
+    let document: serde_json::Value = serde_json::from_str(&first_line(&said)).unwrap();
+    server.address = document["serve"]["address"].as_str().unwrap().to_string();
+
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(answers(&server.address), "it ended before its parent did");
+    shell.kill().unwrap();
+    shell.wait().unwrap();
+    server
+}
+
+#[cfg(unix)]
+fn answers(address: &str) -> bool {
+    std::net::TcpStream::connect(address).is_ok()
+}
+
+#[test]
+#[cfg(all(unix, any(feature = "e2e", feature = "fake-allele")))]
+fn a_test_server_ends_when_the_program_that_started_it_is_killed() {
+    let desk = Desk::new();
+    let server = orphan(&desk, true);
+    for _ in 0..200 {
+        if !answers(&server.address) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("the server was still answering ten seconds after its parent was killed");
+}
+
+/// **A server a person started never ends because its parent did.** An ordinary build has no
+/// code for it, so not even the variable does it. A test build has to be told.
+#[test]
+#[cfg(unix)]
+fn a_server_outlives_the_program_that_started_it() {
+    let desk = Desk::new();
+    let ordinary = !cfg!(any(feature = "e2e", feature = "fake-allele"));
+    let server = orphan(&desk, ordinary);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(answers(&server.address), "it ended with its parent");
+}

@@ -56,6 +56,8 @@ impl Trapped {
         command
             .env("HOME", self.home.path())
             .env("REVIEW_DESK_FAKE_ALLELE_HOME", self.home.path())
+            // A server ends with this program, even when that is killed.
+            .env("REVIEW_DESK_ENDS_WITH", std::process::id().to_string())
             .env(
                 "PATH",
                 format!("{}:/usr/bin:/bin", self.home.path().display()),
