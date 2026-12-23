@@ -1,5 +1,5 @@
 // @vitest-environment nuxt
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -19,6 +19,9 @@ import OneReview from '../app/pages/reviews/[id]/index.vue'
 import DraftPreview from '../app/pages/reviews/[id]/draft.vue'
 import Rules from '../app/pages/rules.vue'
 import Layout from '../app/layouts/default.vue'
+import { LOAD_MS, loadDiagrams } from './load-diagrams'
+
+beforeAll(loadDiagrams, LOAD_MS)
 
 /*
  * The five screens, mounted. These check that each one renders from the data layer and

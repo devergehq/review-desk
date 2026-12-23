@@ -1,5 +1,5 @@
 // @vitest-environment nuxt
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 
@@ -10,6 +10,9 @@ import Reviews from '../app/components/ReviewsList.vue'
 import Understand from '../app/pages/reviews/[id]/understanding.vue'
 
 import type { ReviewDetail } from '../app/types/desk'
+import { LOAD_MS, loadDiagrams } from './load-diagrams'
+
+beforeAll(loadDiagrams, LOAD_MS)
 
 /*
  * **Taking a review off the desk, through the screens.**

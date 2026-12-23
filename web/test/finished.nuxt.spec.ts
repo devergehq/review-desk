@@ -1,5 +1,5 @@
 // @vitest-environment nuxt
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 
@@ -10,6 +10,9 @@ import Draft from '../app/pages/reviews/[id]/draft.vue'
 import Reviews from '../app/components/ReviewsList.vue'
 import Understand from '../app/pages/reviews/[id]/understanding.vue'
 import Overview from '../app/pages/reviews/[id]/index.vue'
+import { LOAD_MS, loadDiagrams } from './load-diagrams'
+
+beforeAll(loadDiagrams, LOAD_MS)
 
 /*
  * **A review whose pull request merged or closed, on the screens.**

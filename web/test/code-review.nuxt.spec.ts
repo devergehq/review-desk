@@ -1,7 +1,7 @@
 // @vitest-environment nuxt
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
-import { enableAutoUnmount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, type VueWrapper } from '@vue/test-utils'
 
 import { resetDesk } from '../app/composables/useReviewDesk'
 import { loadSource } from '../app/data/sample'
@@ -10,13 +10,9 @@ import CodeReview from '../app/pages/reviews/[id]/findings.vue'
 import Draft from '../app/pages/reviews/[id]/draft.vue'
 
 import type { DraftDetail, ReviewDetail } from '../app/types/desk'
+import { LOAD_MS, loadDiagrams } from './load-diagrams'
 
-/*
- * **Every page is unmounted after its test.** A page's J and K listen on `window`, and since
- * a chosen finding is written into the address (DEV-1328), a page left mounted by an earlier
- * test answered the next test's keys by navigating — moving the bench under test.
- */
-enableAutoUnmount(afterEach)
+beforeAll(loadDiagrams, LOAD_MS)
 
 /*
  * **Step 5, the code review page**, mounted against the records.

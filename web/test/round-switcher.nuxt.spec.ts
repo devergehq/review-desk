@@ -1,5 +1,5 @@
 // @vitest-environment nuxt
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 
@@ -9,6 +9,9 @@ import Understand from '../app/pages/reviews/[id]/understanding.vue'
 import CodeReview from '../app/pages/reviews/[id]/findings.vue'
 import Draft from '../app/pages/reviews/[id]/draft.vue'
 import WhatHappened from '../app/pages/reviews/[id]/replies.vue'
+import { LOAD_MS, loadDiagrams } from './load-diagrams'
+
+beforeAll(loadDiagrams, LOAD_MS)
 
 /*
  * **The round switcher, on every step page. DEV-976.**
@@ -124,13 +127,11 @@ beforeEach(async () => {
 
 describe('every step page of a multi-round review', () => {
   /** The acceptance criterion, run over the six pages rather than asserted of one. */
-  it('shows the round switcher, saying which round of how many', async () => {
-    for (const page of PAGES) {
-      const mounted = await shown(page, THIRD_OF_FOUR)
-      const found = switcher(mounted)
-      expect(found, `${page.step} draws the switcher`).not.toBeNull()
-      expect(found!.text(), `${page.step} says which round`).toContain('Round 3 of 4')
-    }
+  it.each(PAGES)('$step: shows the round switcher, saying which round of how many', async (page) => {
+    const mounted = await shown(page, THIRD_OF_FOUR)
+    const found = switcher(mounted)
+    expect(found, `${page.step} draws the switcher`).not.toBeNull()
+    expect(found!.text(), `${page.step} says which round`).toContain('Round 3 of 4')
   })
 
   it('names the pull request’s rounds in its own landmark', async () => {
@@ -143,25 +144,21 @@ describe('every step page of a multi-round review', () => {
    * **Every link opens the same step of the linked round.** Keeping your place is the whole
    * request: a reader on Alternatives in round 3 wants Alternatives in round 1.
    */
-  it('links each other round to that round’s copy of this same step', async () => {
-    for (const page of PAGES) {
-      const mounted = await shown(page, THIRD_OF_FOUR)
-      expect(chips(mounted).map(one => one.to), `${page.step}`).toEqual([
-        `/reviews/${FIRST_OF_FOUR}/${page.suffix}`,
-        `/reviews/${SECOND_OF_FOUR}/${page.suffix}`,
-        null,
-        `/reviews/${FOURTH_OF_FOUR}/${page.suffix}`,
-      ])
-    }
+  it.each(PAGES)('$step: links each other round to that round’s copy of this same step', async (page) => {
+    const mounted = await shown(page, THIRD_OF_FOUR)
+    expect(chips(mounted).map(one => one.to), `${page.step}`).toEqual([
+      `/reviews/${FIRST_OF_FOUR}/${page.suffix}`,
+      `/reviews/${SECOND_OF_FOUR}/${page.suffix}`,
+      null,
+      `/reviews/${FOURTH_OF_FOUR}/${page.suffix}`,
+    ])
   })
 
   /** A link to the page you are on does nothing, and a keyboard user cannot tell. */
-  it('draws the round being read as text, marked as the page you are on', async () => {
-    for (const page of PAGES) {
-      const here = chips(await shown(page, THIRD_OF_FOUR))[2]!
-      expect(here.tag, `${page.step}`).toBe('SPAN')
-      expect(here.current, `${page.step}`).toBe('page')
-    }
+  it.each(PAGES)('$step: draws the round being read as text, marked as the page you are on', async (page) => {
+    const here = chips(await shown(page, THIRD_OF_FOUR))[2]!
+    expect(here.tag, `${page.step}`).toBe('SPAN')
+    expect(here.current, `${page.step}`).toBe('page')
   })
 
   /**
@@ -224,12 +221,15 @@ describe('every step page of a multi-round review', () => {
 
 describe('a review whose pull request has one round', () => {
   /** Every review is a round, so a timeline of one restates the page's own header. */
-  it('shows no switcher on any of the six pages', async () => {
-    for (const page of PAGES) {
-      const mounted = await shown(page, ONE_ROUND)
-      expect(switcher(mounted), `${page.step} draws none`).toBeNull()
-      expect(mounted.text(), `${page.step} says no "of 1"`).not.toContain('Round 1 of 1')
-    }
+  /*
+   * **A test for each page, here and above** (DEV-1689). This is the longest review there is,
+   * and its pages in one test ran out of its five seconds on a slow machine. The test went on
+   * opening them after it had failed, which moved the next test's page to this review too.
+   */
+  it.each(PAGES)('shows no switcher on $step', async (page) => {
+    const mounted = await shown(page, ONE_ROUND)
+    expect(switcher(mounted), `${page.step} draws none`).toBeNull()
+    expect(mounted.text(), `${page.step} says no "of 1"`).not.toContain('Round 1 of 1')
   })
 })
 
@@ -313,12 +313,10 @@ describe('where a step was written, when this round did not write it', () => {
    * round 2" would be false about the one thing rounds exist to separate. Asserted on the
    * round that would otherwise say it, so the test fails if the allowlist widens.
    */
-  it('never says a later step was written in another round', async () => {
-    for (const page of ITS_OWN) {
-      const mounted = await shown(page, THIRD_OF_FOUR)
-      expect(switcher(mounted), `${page.step} still draws the switcher`).not.toBeNull()
-      expect(mounted.text(), `${page.step}`).not.toContain('The last brief before this round')
-      expect(mounted.text(), `${page.step}`).not.toContain('wrote the last one')
-    }
+  it.each(ITS_OWN)('$step: never says a later step was written in another round', async (page) => {
+    const mounted = await shown(page, THIRD_OF_FOUR)
+    expect(switcher(mounted), `${page.step} still draws the switcher`).not.toBeNull()
+    expect(mounted.text(), `${page.step}`).not.toContain('The last brief before this round')
+    expect(mounted.text(), `${page.step}`).not.toContain('wrote the last one')
   })
 })
