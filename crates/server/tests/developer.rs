@@ -309,6 +309,20 @@ fn a_cookie_from_another_run_has_ended_and_no_cookie_has_not() {
 }
 
 #[test]
+fn a_page_of_another_site_is_not_told_who_is_signed_in() {
+    let harness = common::start_with_no_github();
+    let host = harness.running.base().replace("http://", "");
+    for headers in [
+        [("Host", host.as_str()), ("Origin", "http://evil.example")],
+        [("Host", "evil.example"), ("Accept", "application/json")],
+    ] {
+        let answer = harness.raw("GET", "/api/v1/developer", &headers, None);
+        assert_eq!(answer.status, 400, "{}", answer.text());
+        assert_eq!(answer.error_code(), "bad_request");
+    }
+}
+
+#[test]
 fn reads_need_no_sign_in() {
     let harness = common::start_with_no_github();
     let id = common::seed(&harness.store).review_id;

@@ -1375,6 +1375,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/WhoIsAsking' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
   /developer/sign-in:
     post:

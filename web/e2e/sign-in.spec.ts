@@ -222,6 +222,15 @@ test('an open page says that a restart ended the sign-in, until it is signed in 
   await expect(start(page)).toHaveValue(pasted)
 })
 
+test('a restart takes back "You are signed in." when nobody closed it', async ({ page }) => {
+  await page.goto(desk.url)
+  await follow(page, link)
+  await expect(page.getByText('You are signed in.')).toBeVisible()
+  await restart()
+  await expect(ended(page)).toBeVisible({ timeout: 8_000 })
+  await expect(page.getByText('You are signed in.')).toHaveCount(0)
+})
+
 test('it stays on the next page, and a page loaded after the restart says it too', async ({ page }) => {
   await page.goto(`${desk.url}#sign-in=${link}`)
   await expect(start(page)).toBeVisible()
@@ -279,8 +288,6 @@ test('an answer from before the sign-in does not undo it', async ({ page }) => {
   await expect.poll(() => held, { timeout: 8_000 }).toBeGreaterThan(0)
   await follow(page, next)
   await expect(page.getByText('You are signed in.')).toBeVisible()
-  /* That notice would cover the other one. */
-  await page.getByRole('button', { name: 'Close', exact: true }).click()
   for (let look = 0; look < 15; look += 1) {
     await page.waitForTimeout(200)
     expect(await ended(page).count()).toBe(0)

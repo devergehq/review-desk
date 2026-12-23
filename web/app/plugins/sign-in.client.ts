@@ -76,6 +76,8 @@ export default defineNuxtPlugin({
         /* Another tab signed in, so what was wrong with a link here matters no more. */
         if (who.developer && signedIn === false && notice.value?.problem) notice.value = null
         signedIn = who.developer
+        /* "You are signed in." is not true any more, and would cover this. */
+        if (who.ended && notice.value?.problem === false) notice.value = null
         ended.value = who.ended ? endedWords(who.app) : null
       }
       catch {
