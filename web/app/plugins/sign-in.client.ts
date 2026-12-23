@@ -15,14 +15,21 @@
  * **A link opened in a tab that already shows the page changes only the fragment**, and
  * loads nothing (DEV-1676). So this listens too, and the page and the words typed on it stay.
  *
+ * **A restart ends every sign-in, and the cookie cannot be read here**, so the page asks the
+ * server while it is on screen, and says when it has ended (DEV-1682).
+ *
  * **It runs before the router, and hears `popstate` before the router does.** The router
  * keeps the address in `history.state` and writes it back into the history on the next
  * click, so an address it saw with the token on it would put the token back.
  */
-import { signIn } from '~/data/api'
+import { getDeveloper, signIn } from '~/data/api'
 import { asDeskError } from '~/data/fault'
+import { sampleWanted } from '~/data/source'
 import { sentence } from '~/utils/format'
-import { signInToken } from '~/utils/signInLink'
+import { endedWords, signInToken, type SignInNotice } from '~/utils/signInLink'
+
+/** How often the page asks whether a restart ended the sign-in. Drafting Desk asks as often. */
+const ASK_EVERY = 5_000
 
 /** Take the token out of the address, and hand it over. */
 function takeToken(): string | null {
@@ -43,37 +50,74 @@ export default defineNuxtPlugin({
   order: -30,
   async setup() {
     const notice = useSignInNotice()
+    const ended = useSignInEnded()
+
+    /** Links are numbered: only the newest may write the notice (DEV-1682). */
+    let links = 0
+    /** Links being traded now. Until each is settled, nothing is said about the sign-in. */
+    let trading = 0
+    /** Questions are numbered too, so an answer from before a newer one is not believed. */
+    let asked = 0
+    let heard = 0
 
     /**
-     * Trade it, and say what came of it. The server's refusal says where a new link is.
+     * Ask whether the sign-in still works. **Only the server's own answer changes anything**:
+     * a server that is down for a moment leaves the page as it is.
+     */
+    async function ask() {
+      if (trading > 0 || document.hidden) return
+      const mine = ++asked
+      try {
+        const who = await getDeveloper()
+        if (mine < heard || trading > 0) return
+        heard = mine
+        /* What was wrong with a link matters only to somebody who is not signed in. */
+        if (who.developer && notice.value?.problem) notice.value = null
+        /* "You are signed in." is not true any more, and would cover this. */
+        if (who.ended && notice.value?.problem === false) notice.value = null
+        ended.value = who.ended ? endedWords(who.app) : null
+      }
+      catch {
+        /* The page's own reads say what is wrong. */
+      }
+    }
+
+    /**
+     * Trade a token for the cookie. `open`: the page was on screen already, so nothing else
+     * would show that it worked.
      *
      * **A refused link is tried once more, a moment later.** Browsers load a link twice, and
      * the other tab may be signing in just now. The server then answers that this browser is
      * signed in already, and nothing is said. The page does not wait for the second try.
      */
-    async function trade(token: string, open: boolean, again = false) {
+    async function trade(token: string, open: boolean, mine = ++links, again = false) {
+      if (!again) trading += 1
+      const say = (words: SignInNotice | null) => {
+        if (mine === links) notice.value = words
+      }
       try {
         const { already } = await signIn(token)
-        if (already || !open) {
-          if (notice.value?.problem) notice.value = null
-        }
-        else {
-          notice.value = { text: 'You are signed in.', problem: false }
-        }
+        /* An answer too, and newer than any question asked before it. */
+        heard = ++asked
+        ended.value = null
+        if (!already && open) say({ text: 'You are signed in.', problem: false })
+        else if (notice.value?.problem) say(null)
       }
       catch (thrown) {
         const error = asDeskError(thrown)
         if (error.code === 'not_the_developer' && !again) {
-          setTimeout(() => void trade(token, open, true), 1_000)
+          setTimeout(() => void trade(token, open, mine, true), 1_000)
           return
         }
-        notice.value = {
+        say({
           text: error.code === 'unreachable'
             ? 'The sign-in did not reach Review Desk. Open a new link.'
             : sentence(error.message),
           problem: true,
-        }
+        })
       }
+      trading -= 1
+      void ask()
     }
 
     const arrived = () => {
@@ -83,7 +127,15 @@ export default defineNuxtPlugin({
     window.addEventListener('popstate', arrived, { capture: true })
     window.addEventListener('hashchange', arrived)
 
+    /* Invented records have no server behind them. */
+    if (!sampleWanted()) {
+      setInterval(ask, ASK_EVERY)
+      window.addEventListener('focus', ask)
+      document.addEventListener('visibilitychange', ask)
+    }
+
     const token = takeToken()
     if (token) await trade(token, false)
+    else if (!sampleWanted()) void ask()
   },
 })

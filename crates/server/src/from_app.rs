@@ -449,7 +449,10 @@ mod tests {
             }
             let again = ask(port, host, origin, sign_in, "");
             assert!(again.starts_with("HTTP/1.1 401"), "once: {again}");
-            assert!(again.contains("Click Open on Review Desk"), "{again}");
+            assert!(
+                again.contains("Click Review Desk in the Millryte menu"),
+                "{again}"
+            );
             // Loaded twice by the browser: the second is told that it is signed in.
             let again = ask(port, host, origin, sign_in, cookie);
             assert!(again.starts_with("HTTP/1.1 200"), "{again}");

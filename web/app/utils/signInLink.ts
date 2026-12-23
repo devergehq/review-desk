@@ -15,3 +15,11 @@ export interface SignInNotice {
   text: string
   problem: boolean
 }
+
+/** What the page says while the sign-in is ended. Drafting Desk says the same of itself. */
+export function endedWords(app: boolean): string {
+  const how = app
+    ? 'Click Review Desk in the Millryte menu to sign in again.'
+    : 'Open the new link that `review-desk serve` printed to sign in again.'
+  return `Your sign-in has ended. ${how} Text you have not sent stays on this page.`
+}

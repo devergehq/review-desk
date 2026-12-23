@@ -840,7 +840,7 @@ fn a_line_turns_changes_off_and_on_again() {
     eventually("changes are taken", || status(&change(&app)) == "401");
 }
 
-/// What an agent can see when the developer clicks Open: nothing of the link.
+/// What an agent can see when the developer clicks Review Desk in the menu: nothing of the link.
 ///
 /// The app is not on this machine, or did not ask for this ticket, so no link is given out.
 /// That one is given to the app alone is `crates/server/src/link.rs`'s own test.

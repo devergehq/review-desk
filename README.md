@@ -11,7 +11,7 @@ This repository is at the fourth slice: the store, the commands an agent session
 to record a review, the harvester that reads a posted review's outcomes back from GitHub,
 the dashboard's five screens, the local HTTP server that serves the JSON API and the
 dashboard from one binary, and **the dashboard reading and writing that API**. All
-thirty-six of the contract's operations are answered, and the dashboard calls every one
+thirty-seven of the contract's operations are answered, and the dashboard calls every one
 it has a screen for — the two it does not are `GET /timings`, which no screen draws yet,
 and `GET /reviews/{id}/brief/problem-statement`, which a blind pass reads.
 
@@ -1492,9 +1492,12 @@ The browser gets the cookie like this:
    not signed in: browsers load a link twice.
 3. The token is spent by that trade. The cookie is a different random value, and lasts
    until the server stops. A restart means opening the new link.
+4. While the page is on screen it asks `GET /developer` every five seconds. When a restart has
+   ended the sign-in it says so, and how to sign in again, until some tab has. No answer, or
+   one that is not the server's, changes nothing on the page. Words not sent stay there.
 
-[Run by the Millryte app](#run-by-the-millryte-app), nothing is printed: a click on Open in the
-app's menu gets a new link each time.
+[Run by the Millryte app](#run-by-the-millryte-app), nothing is printed: a click on Review Desk
+in the app's menu gets a new link each time.
 
 **The bar, stated honestly: it stops an agent changing the record with one `curl`. It does not stop
 an agent set on stealing a cookie.** Code running as the developer can read the browser's
@@ -2201,7 +2204,7 @@ cargo test -p review-desk-server --lib link -- --ignored
 
 ### Which operations are answered
 
-**All thirty-six**, and the dashboard calls every one it has a screen for. One GET per
+**All thirty-seven**, and the dashboard calls every one it has a screen for. One GET per
 screen, and every write the five screens make.
 
 **The three evidence reads (DEV-1550)** are `GET /reviews/{id}/evidence` (the runs, newest

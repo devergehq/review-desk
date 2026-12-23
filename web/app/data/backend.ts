@@ -43,6 +43,7 @@ import type {
   ShownDraft,
   SuggestionAnswer,
   TicketedAndApproved,
+  WhoIsAsking,
 } from '~/types/desk'
 
 /** One edit a draft save represents, recorded as an outcome by the developer. */
@@ -150,6 +151,8 @@ export interface DeskBackend {
    * cookie. The sample backend has no developer to be, and answers yes.
    */
   signIn: (token: string) => Promise<{ developer: true, already: boolean }>
+  /** `GET /developer` — whether this browser is signed in, or was until a restart. */
+  getDeveloper: () => Promise<WhoIsAsking>
   requestNitTicket: (reviewId: number, ticketId?: string | null) => Promise<NitTicket>
   /**
    * `POST …/dismiss` — the developer takes a review out of play, with a reason.

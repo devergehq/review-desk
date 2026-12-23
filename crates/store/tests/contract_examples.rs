@@ -2470,6 +2470,10 @@ fn every_response_example_can_be_produced_from_the_store() {
     // the cookie live in the server's memory and never in the record — DEV-1346. Checked
     // here so that the example is accounted for rather than skipped.
     fields += check("signIn", &json!({ "developer": true, "already": false }));
+    fields += check(
+        "getDeveloper",
+        &json!({ "developer": false, "ended": true, "app": true }),
+    );
     fields += check("getDraft", &draft_detail(&store, review));
     fields += check("saveDraft", &draft_detail(&store, review));
     fields += check("listRepos", &repos_page(&store));
@@ -3086,6 +3090,7 @@ fn every_response_example_is_checked() {
     // skipped. This is what makes the check above exhaustive over the directory.
     let checked: BTreeSet<&str> = [
         "signIn",
+        "getDeveloper",
         "getReview",
         "getInbox",
         "getDraft",

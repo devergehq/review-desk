@@ -73,6 +73,7 @@ import type {
   StartReviewRequest,
   TicketRestAndApproveRequest,
   TicketedAndApproved,
+  WhoIsAsking,
 } from '~/types/desk'
 
 /** Where the API is, from the dashboard. The contract's `servers` path, no host. */
@@ -253,10 +254,11 @@ async function send<T>(
   }
 
   /*
-   * The Millryte app holds this address while the server is stopped, and answers `503` in
-   * plain text. The server's own `503`, `updating`, is JSON and is read below.
+   * The Millryte app holds this address while the server is stopped, and answers `503` with
+   * these words in plain text. A proxy sends a `503` too, to somebody who may not have the
+   * app, so the words are what tells them apart (DEV-1682). The server's own is JSON.
    */
-  if (response.status === 503 && parsed === null) {
+  if (response.status === 503 && parsed === null && /not running/i.test(text)) {
     throw new DeskRequestError(fault('not_running', NOT_RUNNING, 503))
   }
 
@@ -437,6 +439,11 @@ export function confirmBrief(reviewId: number, shownBriefSha256: string): Promis
  */
 export function signIn(token: string): Promise<{ developer: true, already: boolean }> {
   return send<{ developer: true, already: boolean }>('POST', '/developer/sign-in', { token }, WAIT_FOR_SIGN_IN)
+}
+
+/** `GET /developer` — whether this browser is signed in, or was until a restart. */
+export function getDeveloper(): Promise<WhoIsAsking> {
+  return send<WhoIsAsking>('GET', '/developer', undefined, WAIT_FOR_SIGN_IN)
 }
 
 /** `PATCH /reviews/{id}/findings/{seq}` — move a finding, with the reason it moved. */

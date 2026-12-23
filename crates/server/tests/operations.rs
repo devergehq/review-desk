@@ -1,4 +1,4 @@
-//! Every one of the contract's thirty-six operations is routed and answers.
+//! Every one of the contract's thirty-seven operations is routed and answers.
 //!
 //! This walks `Operation::ALL` rather than listing routes by hand, so an operation added
 //! to the contract and not to the server fails here instead of 404ing in a browser.
@@ -10,12 +10,12 @@ use std::collections::BTreeSet;
 use review_desk_server::route::Operation;
 use serde_json::Value;
 
-/// The thirty-six operations. DEV-1346 added the thirty-first, `signIn`; DEV-1334 the
+/// The thirty-seven operations. DEV-1346 added the thirty-first, `signIn`; DEV-1334 the
 /// thirty-second and thirty-third, `addFinding` and `dismissSuggestion`; DEV-1550 the
-/// three evidence reads.
+/// three evidence reads; DEV-1682 the thirty-seventh, `getDeveloper`.
 #[test]
-fn the_contract_has_thirty_six_operations() {
-    assert_eq!(Operation::ALL.len(), 36);
+fn the_contract_has_thirty_seven_operations() {
+    assert_eq!(Operation::ALL.len(), 37);
 }
 
 /// The contract's own `paths` and this crate's `Operation` name the same set.

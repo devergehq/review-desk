@@ -2767,6 +2767,7 @@ export function sampleBackend(): DeskBackend {
     confirmBrief: async id => answered(wrote(id, confirmBrief(id))),
     /* No server, so no cookie and nothing to refuse: the sample's developer is signed in. */
     signIn: async () => answered({ developer: true as const, already: true }),
+    getDeveloper: async () => answered({ developer: true, ended: false, app: false }),
     setFindingDisposition: async (reviewId, seq, disposition, reason) =>
       answered(wrote(reviewId, setFindingDisposition(reviewId, seq, disposition, reason))),
     decideFinding: async (reviewId, seq, request) =>
