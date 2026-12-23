@@ -278,6 +278,40 @@ test.describe('a link to a finished pull request, whose list answers late', () =
     await stillWaitingOnYou(page)
   })
 
+  test('scrolling after J selects the row that comes under the mouse', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 600 })
+    await arrive(page)
+    const at = await middleOf(page, 1)
+    await page.mouse.move(at.x, at.y, { steps: 3 })
+    await page.locator('body').press('j')
+    const byKey = (await selected(page).getAttribute('data-row-key'))!
+    await page.mouse.wheel(0, 300)
+    await expect.poll(() => rowAt(page, at)).not.toBe(byKey)
+    await expect.poll(async () =>
+      await selected(page).getAttribute('data-row-key') === await rowAt(page, at)).toBe(true)
+  })
+
+  test('a scroll still running when J is pressed does not take its row', async ({ page }) => {
+    await arrive(page)
+    const at = await middleOf(page, 1)
+    await page.mouse.move(at.x, at.y, { steps: 3 })
+    /* In one go: a trackpad sends wheel events for a moment after the fingers have stopped. */
+    const byKey = await page.evaluate(async ({ x, y }) => {
+      const list = document.querySelector('.list')!
+      const wheel = () => list.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 4 }))
+      wheel()
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }))
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      const chosen = document.querySelector('#panel-waiting .queue-line--selected')!
+      wheel()
+      document.querySelectorAll('#panel-waiting .queue-line .row')[5]!.dispatchEvent(
+        new MouseEvent('mouseover', { bubbles: true, clientX: x, clientY: y }))
+      return chosen.getAttribute('data-row-key')!
+    }, at)
+    await page.waitForTimeout(100)
+    await expect(selected(page)).toHaveAttribute('data-row-key', byKey)
+  })
+
   test('a mouse that only crosses the list is not a choice', async ({ page }) => {
     const answer = await arrive(page)
     /* In the page, so that the whole crossing takes less than the rest that counts. */

@@ -1814,8 +1814,18 @@ function stopChoosing() {
   choosing = null
 }
 
-/** Scrolling the list is the reader's own act, wherever the mouse lies. */
-function scrollList() {
+/** Wheel events closer together than this are one scroll. */
+const ONE_SCROLL_MS = 200
+let wheeledAt = -Infinity
+
+/**
+ * Scrolling the list is the reader's own act, wherever the mouse lies. **After `J` only a
+ * scroll that starts after it counts**: a trackpad goes on sending wheel events for a moment
+ * after the fingers stop, and those would take the row `J` has just chosen.
+ */
+function scrollList(event: WheelEvent) {
+  if (event.timeStamp - wheeledAt > ONE_SCROLL_MS) pointerAtKey = NOWHERE
+  wheeledAt = event.timeStamp
   pointerAtRest = NOWHERE
   if (currentRows.value.length > 0) moveOn()
 }
