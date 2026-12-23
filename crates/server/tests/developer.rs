@@ -277,6 +277,37 @@ fn a_wrong_token_is_refused_and_does_not_spend_the_right_one() {
     assert_eq!(right.status, 200, "{}", right.text());
 }
 
+/// The page asks this to show that a restart ended the sign-in — DEV-1682.
+#[test]
+fn a_cookie_from_another_run_has_ended_and_no_cookie_has_not() {
+    let harness = common::start_with_no_github();
+    let who = |cookie: Option<&str>| {
+        let base = harness.running.base();
+        let host = base.trim_start_matches("http://").to_string();
+        let mut headers = vec![("Host", host.as_str())];
+        headers.extend(cookie.map(|cookie| ("Cookie", cookie)));
+        let answer = harness.raw("GET", "/api/v1/developer", &headers, None);
+        assert_eq!(answer.status, 200, "{}", answer.text());
+        assert!(answer.header("set-cookie").is_none());
+        answer.json()
+    };
+
+    assert_eq!(
+        harness.api("GET", "/developer", None).json(),
+        json!({ "developer": true, "ended": false, "app": false })
+    );
+    assert_eq!(
+        who(Some(&format!("rd_developer={}", "0".repeat(64)))),
+        json!({ "developer": false, "ended": true, "app": false })
+    );
+    for nobody in [None, Some("another=1")] {
+        assert_eq!(
+            who(nobody),
+            json!({ "developer": false, "ended": false, "app": false })
+        );
+    }
+}
+
 #[test]
 fn reads_need_no_sign_in() {
     let harness = common::start_with_no_github();

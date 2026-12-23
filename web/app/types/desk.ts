@@ -254,6 +254,7 @@ export type DraftDetail = Schema['DraftDetail']
 export type FindingDecisionMade = Schema['FindingDecisionMade']
 /** What "Ticket what is left, and approve" came to. */
 export type TicketedAndApproved = Schema['TicketedAndApproved']
+export type WhoIsAsking = Schema['WhoIsAsking']
 
 /* ---- GET /rules?repo= ---- */
 

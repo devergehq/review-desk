@@ -12,10 +12,12 @@ test.use({ storageState: { cookies: [], origins: [] } })
 
 let link: string
 let desk: Serving
+let database: string
 
 test.beforeEach(async () => {
   link = randomBytes(32).toString('hex')
-  desk = await serve(fresh(scratch()), { link })
+  database = fresh(scratch())
+  desk = await serve(database, { link })
 })
 test.afterEach(() => stop(desk))
 
@@ -156,5 +158,131 @@ test('a desk that never answers the link is said, not waited for', async ({ page
   }
   finally {
     desk.process.kill('SIGCONT')
+  }
+})
+
+test('an older link that gets no answer does not replace the word of a newer one', async ({ page }) => {
+  await page.goto(desk.url)
+  const older = 'a'.repeat(64)
+  /* The older link is never answered. The newer one goes to the desk. */
+  await page.route('**/developer/sign-in', route =>
+    route.request().postData()?.includes(older) ? undefined : route.continue())
+
+  await follow(page, older)
+  await page.waitForTimeout(500)
+  await follow(page, link)
+  await expect(page.getByText('You are signed in.')).toBeVisible()
+
+  await page.waitForTimeout(6_000)
+  await expect(page.getByText('The sign-in did not reach')).toHaveCount(0)
+  await expect(page.getByText('You are signed in.')).toBeVisible()
+})
+
+test('a proxy that answers 503 does not read as the app', async ({ page }) => {
+  await page.goto(desk.url)
+  await page.route('**/api/v1/**', route => route.fulfill({
+    status: 503,
+    contentType: 'text/html',
+    body: '<html><body>503 Service Temporarily Unavailable</body></html>',
+  }))
+  await page.getByRole('link', { name: 'Rules' }).first().click()
+  await expect(page.getByText('Something else is answering').first()).toBeVisible()
+  await expect(page.getByText('Millryte')).toHaveCount(0)
+})
+
+const ended = (page: Page) => page.getByText('Your sign-in has ended.')
+
+/** Stop the desk and start it again at the same address, as an update does. */
+async function restart(gap = 0): Promise<string> {
+  const { port } = new URL(desk.url)
+  await stop(desk)
+  await new Promise(wait => setTimeout(wait, gap))
+  const token = randomBytes(32).toString('hex')
+  desk = await serve(database, { link: token, port })
+  return token
+}
+
+test('an open page says that a restart ended the sign-in, until it is signed in again', async ({ page, context }) => {
+  await page.goto(`${desk.url}#sign-in=${link}`)
+  await start(page).fill(pasted)
+  await page.waitForTimeout(6_000)
+  await expect(ended(page)).toHaveCount(0)
+
+  const next = await restart()
+  await expect(ended(page)).toBeVisible({ timeout: 8_000 })
+  await expect(page.locator('code', { hasText: 'review-desk serve' })).toBeVisible()
+  await expect(start(page)).toHaveValue(pasted)
+
+  /* The app opens a tab of its own. The first one hears of it, and has its words. */
+  const other = await context.newPage()
+  await other.goto(`${desk.url}#sign-in=${next}`)
+  await expect(start(other)).toBeVisible()
+  await expect(ended(other)).toHaveCount(0)
+  await expect(ended(page)).toHaveCount(0, { timeout: 8_000 })
+  await expect(start(page)).toHaveValue(pasted)
+})
+
+test('it stays on the next page, and a page loaded after the restart says it too', async ({ page }) => {
+  await page.goto(`${desk.url}#sign-in=${link}`)
+  await expect(start(page)).toBeVisible()
+  const next = await restart()
+  await expect(ended(page)).toBeVisible({ timeout: 8_000 })
+  await page.getByRole('link', { name: 'Rules' }).first().click()
+  await expect(page).toHaveURL(/\/rules$/)
+  await expect(ended(page)).toBeVisible()
+  await page.reload()
+  await expect(ended(page)).toBeVisible()
+
+  await follow(page, next)
+  await expect(page.getByText('You are signed in.')).toBeVisible()
+  await expect(ended(page)).toHaveCount(0)
+})
+
+test('a desk that is down for a moment, and somebody who never signed in, are told nothing', async ({ page, browser }) => {
+  const never = await (await browser.newContext()).newPage()
+  await never.goto(desk.url)
+  await page.goto(`${desk.url}#sign-in=${link}`)
+  await expect(start(page)).toBeVisible()
+
+  /* No answer, then the app's own words for a stopped tool. The sign-in still works after. */
+  await page.route('**/api/v1/developer', route => route.abort())
+  await page.waitForTimeout(6_000)
+  await expect(ended(page)).toHaveCount(0)
+  await page.unroute('**/api/v1/developer')
+  await page.route('**/api/v1/developer', route => route.fulfill({
+    status: 503, contentType: 'text/plain', body: 'Review Desk is not running. Start it from the Millryte menu.\n',
+  }))
+  await page.waitForTimeout(6_000)
+  await expect(ended(page)).toHaveCount(0)
+
+  await restart()
+  await never.waitForTimeout(6_000)
+  await expect(start(never)).toBeVisible()
+  await expect(ended(never)).toHaveCount(0)
+  await never.context().close()
+})
+
+test('an answer from before the sign-in does not undo it', async ({ page }) => {
+  await page.goto(`${desk.url}#sign-in=${link}`)
+  await expect(start(page)).toBeVisible()
+  const next = await restart()
+  await expect(ended(page)).toBeVisible({ timeout: 8_000 })
+
+  /* The next question is asked before the link is opened, and answered after it. */
+  let held = 0
+  await page.route('**/api/v1/developer', async (route) => {
+    if (held++ > 0) return route.continue()
+    const answer = await route.fetch()
+    await new Promise(wait => setTimeout(wait, 2_000))
+    await route.fulfill({ response: answer })
+  })
+  await expect.poll(() => held, { timeout: 8_000 }).toBeGreaterThan(0)
+  await follow(page, next)
+  await expect(page.getByText('You are signed in.')).toBeVisible()
+  /* That notice would cover the other one. */
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  for (let look = 0; look < 15; look += 1) {
+    await page.waitForTimeout(200)
+    expect(await ended(page).count()).toBe(0)
   }
 })

@@ -167,6 +167,7 @@ export async function loadBackend(): Promise<DeskBackend> {
     deleteReview: api.deleteReview,
     confirmBrief: api.confirmBrief,
     signIn: api.signIn,
+    getDeveloper: api.getDeveloper,
     setFindingDisposition: api.setFindingDisposition,
     decideFinding: api.decideFinding,
     addFinding: api.addFinding,

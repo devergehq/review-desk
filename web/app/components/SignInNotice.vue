@@ -1,12 +1,14 @@
 <script setup lang="ts">
 /**
  * What came of a sign-in link: over the page, wherever it is scrolled to, until it is closed
- * or the developer goes somewhere (DEV-1676).
+ * or the developer goes somewhere (DEV-1676). And that a restart ended the sign-in, for as long
+ * as it is so (DEV-1682): that one is a state, so nothing closes it but signing in again.
  *
  * The outer element is always there, because a screen reader announces what changes inside a
  * status and may miss one that arrives with its words already in it.
  */
 const notice = useSignInNotice()
+const ended = useSignInEnded()
 const route = useRoute()
 
 watch(() => route.path, () => {
@@ -32,6 +34,12 @@ watch(() => route.path, () => {
       >
         Close
       </button>
+    </div>
+    <div
+      v-else-if="ended"
+      class="said said--problem said--ended"
+    >
+      <span><TickedText :text="ended" /></span>
     </div>
   </div>
 </template>
@@ -63,6 +71,11 @@ watch(() => route.path, () => {
 .said--problem {
   color: var(--rd-warn-ink);
   background: var(--rd-warn-wash);
+}
+
+/* No button to give it height. */
+.said--ended {
+  padding: 10px 14px;
 }
 
 /* Under the phone's bar, which is sticky too. */

@@ -265,6 +265,14 @@ describe('the two states the contract cannot describe', () => {
     expect(asDeskError(await api.getInbox().catch(error => error)).code).toBe('updating')
   })
 
+  it('any other 503 is not the app: a proxy sends them too', async () => {
+    answering(503, null, '<html><body>503 Service Temporarily Unavailable</body></html>')
+    const desk = asDeskError(await api.getInbox().catch(error => error))
+    expect(desk.code).toBe('unreadable')
+    expect(desk.message).toContain('Something other than Review Desk')
+    expect(desk.message).not.toContain('Millryte')
+  })
+
   it('a success that is not JSON is unreadable too', async () => {
     answering(200, null, 'not json at all')
     const desk = asDeskError(await api.getInbox().catch(error => error))

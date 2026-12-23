@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: Review Desk local API
-  version: 0.3.0
+  version: 0.4.0
   summary: The JSON the local Rust server serves to the Review Desk dashboard.
   description: |
     Review Desk serves this API from a local binary, for one developer, on the loopback
@@ -1359,6 +1359,22 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
+
+  /developer:
+    get:
+      operationId: getDeveloper
+      tags: [developer]
+      summary: Whether the caller is signed in, and whether a sign-in has ended
+      description: |
+        The page asks this every few seconds while it is on screen, because the cookie is
+        `HttpOnly` and a restart ends every sign-in without telling anybody (DEV-1682). It
+        needs no cookie, sets none, and does not count as a person using the page.
+      responses:
+        '200':
+          description: Who is asking.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WhoIsAsking' }
 
   /developer/sign-in:
     post:
@@ -5133,6 +5149,23 @@ components:
           type: string
           minLength: 1
           description: The fragment's value, from the link `review-desk serve` printed.
+
+    WhoIsAsking:
+      type: object
+      additionalProperties: false
+      required: [developer, ended, app]
+      properties:
+        developer:
+          type: boolean
+          description: The request carried a cookie that this run of the server handed out.
+        ended:
+          type: boolean
+          description: |
+            The request carried a cookie that this run does not know, so the sign-in it was
+            for has ended. False for a request with no cookie: nobody had signed in.
+        app:
+          type: boolean
+          description: The Millryte app runs this server, so a new link comes from its menu.
 
     SignedIn:
       type: object

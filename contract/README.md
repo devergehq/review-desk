@@ -35,9 +35,9 @@ npm test           # both
 `.github/workflows/contract.yml` runs the same two commands on every pull request that
 touches `contract/`.
 
-**`npm run lint` reports two warnings and exits 0.** Both are `operation-4xx-response`
-against `getInbox` and `listRepos`, which take no input and so have no 4xx to declare. The
-rule is left on because it is doing real work on the other twenty-two operations — including
+**`npm run lint` reports three warnings and exits 0.** All are `operation-4xx-response`
+against `getInbox`, `listRepos` and `getDeveloper`, which take no input and so have no 4xx to
+declare. The rule is left on because it is doing real work on the other operations — including
 `listReviewTimings`, which takes a repository and therefore declares a 400 like every other
 read that takes one. CI gates on errors, which is what redocly exits non-zero for.
 

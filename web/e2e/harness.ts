@@ -1751,7 +1751,7 @@ const NO_ALLELE = '/nonexistent/review-desk-e2e/allele.sock'
 
 export async function serve(
   database: string,
-  { allele = NO_ALLELE, link }: { allele?: string, link?: string } = {},
+  { allele = NO_ALLELE, link, port = '0' }: { allele?: string, link?: string, port?: string } = {},
 ): Promise<Serving> {
   /*
    * **No Allele, on every machine, unless a test brings its own.** `serve` asks
@@ -1764,10 +1764,11 @@ export async function serve(
    * **The sign-in token, chosen here, which only an `e2e` build will take** — DEV-1346. A
    * shipped binary makes its own and prints it only to a terminal, which this is not; the
    * e2e build reads `REVIEW_DESK_E2E_TOKEN` instead, and cannot be built in release. A test
-   * of the link itself passes `link`, a token of its own, which is then left unspent.
+   * of the link itself passes `link`, a token of its own, which is then left unspent. A test
+   * of a restart passes the first server's `port`.
    */
   const token = link ?? randomBytes(32).toString('hex')
-  const child = spawn(BINARY, ['serve', '--port', '0', '--json', '--allele-socket', allele], {
+  const child = spawn(BINARY, ['serve', '--port', port, '--json', '--allele-socket', allele], {
     env: { ...process.env, REVIEW_DESK_DB: database, REVIEW_DESK_RULEBOOK: '', REVIEW_DESK_E2E_TOKEN: token },
     stdio: ['ignore', 'pipe', 'pipe'],
   })

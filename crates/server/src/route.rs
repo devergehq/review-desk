@@ -1,4 +1,4 @@
-//! The contract's thirty-six operations, as a type.
+//! The contract's thirty-seven operations, as a type.
 //!
 //! [`Operation::ALL`] is the point of this module: a test walks every operation the
 //! contract declares and asserts that each one is routed and answers, rather than the set
@@ -108,6 +108,8 @@ pub enum Operation {
         rule_id: i64,
     },
     SignIn,
+    /// `GET /developer`: whether the caller is signed in — DEV-1682.
+    GetDeveloper,
     ListEvidenceRuns {
         review_id: i64,
     },
@@ -169,6 +171,7 @@ impl Operation {
         Operation::RetireRule { rule_id: 1 },
         Operation::DeferRule { rule_id: 1 },
         Operation::SignIn,
+        Operation::GetDeveloper,
         Operation::ListEvidenceRuns { review_id: 1 },
         Operation::GetEvidenceRun {
             review_id: 1,
@@ -216,6 +219,7 @@ impl Operation {
             Operation::RetireRule { .. } => "retireRule",
             Operation::DeferRule { .. } => "deferRule",
             Operation::SignIn => "signIn",
+            Operation::GetDeveloper => "getDeveloper",
             Operation::ListEvidenceRuns { .. } => "listEvidenceRuns",
             Operation::GetEvidenceRun { .. } => "getEvidenceRun",
             Operation::GetEvidenceFile { .. } => "getEvidenceFile",
@@ -320,6 +324,7 @@ impl Operation {
             Operation::RetireRule { rule_id } => format!("POST /rules/{rule_id}/retire"),
             Operation::DeferRule { rule_id } => format!("POST /rules/{rule_id}/defer"),
             Operation::SignIn => "POST /developer/sign-in".to_string(),
+            Operation::GetDeveloper => "GET /developer".to_string(),
             Operation::ListEvidenceRuns { review_id } => {
                 format!("GET /reviews/{review_id}/evidence")
             }
@@ -364,6 +369,7 @@ pub fn match_route(method: &str, path: &str) -> Target {
         ["rules"] => (Target::Operation(Operation::ListRules), method == "GET"),
         // **Not under `/reviews`**, because it is about who is asking rather than about any
         // review. See `crate::developer`.
+        ["developer"] => (Target::Operation(Operation::GetDeveloper), method == "GET"),
         ["developer", "sign-in"] => (Target::Operation(Operation::SignIn), method == "POST"),
         // **`/duplicate-rounds`, beside `/timings` and for its stated reason**: the review
         // paths take an integer id, so a word here would be a path shape of its own anyway.

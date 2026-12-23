@@ -162,6 +162,7 @@ impl Api {
                     (status, doc)
                 })
             }
+            Target::Operation(Operation::GetDeveloper) => Ok((200, self.who(cookie))),
             Target::Operation(operation)
                 if operation.is_developer_act() && !self.shared.changes() =>
             {
@@ -241,6 +242,19 @@ impl Api {
                  Restart `review-desk serve` for a new one."
             })),
         }
+    }
+
+    /// `GET /developer`: whether the caller is signed in — DEV-1682.
+    ///
+    /// Sign-ins are kept in memory, so a cookie this run does not know is one that a restart
+    /// ended. No cookie at all is somebody who never signed in, and nothing has ended.
+    fn who(&self, cookie: Option<&str>) -> Value {
+        let developer = self.developer.recognises(cookie);
+        json!({
+            "developer": developer,
+            "ended": cookie.is_some() && !developer,
+            "app": self.from_app,
+        })
     }
 
     /// `GET /reviews/{id}/evidence`: the review's runs, newest first, without documents.
@@ -395,6 +409,10 @@ impl Api {
             // the token here would spend it and hand back no cookie.
             Operation::SignIn => Err(ApiError::bad_request(
                 "a sign-in is answered before any operation is",
+            )),
+            // The same: `answer` holds the cookie, and this does not.
+            Operation::GetDeveloper => Err(ApiError::bad_request(
+                "who is signed in is answered before any operation is",
             )),
         }
     }
