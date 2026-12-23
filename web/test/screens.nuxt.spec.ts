@@ -1,5 +1,5 @@
 // @vitest-environment nuxt
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -19,6 +19,9 @@ import OneReview from '../app/pages/reviews/[id]/index.vue'
 import DraftPreview from '../app/pages/reviews/[id]/draft.vue'
 import Rules from '../app/pages/rules.vue'
 import Layout from '../app/layouts/default.vue'
+import { LOAD_MS, loadDiagrams } from './load-diagrams'
+
+beforeAll(loadDiagrams, LOAD_MS)
 
 /*
  * The five screens, mounted. These check that each one renders from the data layer and
@@ -94,6 +97,11 @@ async function shown(
   const page = await mountSuspended(component, options)
   await settle(page)
   return page
+}
+
+/** Where the mouse was before a test moves it: the first position seen is not a move (DEV-1689). */
+function pointerComesFrom(clientX: number, clientY: number) {
+  window.dispatchEvent(new MouseEvent('mousemove', { clientX, clientY }))
 }
 
 /** The button with this exact label. */
@@ -3793,6 +3801,7 @@ describe('the Pull requests list', () => {
     const rows = page.findAll('#panel-waiting .queue-line')
     const number = rows[1]!.find('.pr').text()
 
+    pointerComesFrom(300, 200)
     await rows[1]!.find('.row').trigger('mouseover', { clientX: 300, clientY: 400 })
     await page.vm.$nextTick()
     expect(page.find('#panel-waiting .queue-line--selected .pr').text()).toBe(number)
@@ -3808,6 +3817,7 @@ describe('the Pull requests list', () => {
     const rows = page.findAll('#panel-waiting .queue-line')
     const selected = () => page.find('#panel-waiting .queue-line--selected .pr').text()
 
+    pointerComesFrom(300, 200)
     await rows[1]!.find('.row').trigger('mouseover', { clientX: 300, clientY: 400 })
     await page.find('.list').trigger('mouseleave')
     const drawn = page.find('[data-testid="list-preview"] .number').text()

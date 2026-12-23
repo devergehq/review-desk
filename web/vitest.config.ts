@@ -13,6 +13,7 @@ export default defineVitestConfig({
   test: {
     environment: 'jsdom',
     include: ['test/**/*.spec.ts'],
+    setupFiles: ['./test/setup.ts'],
     environmentOptions: {
       nuxt: { domEnvironment: 'jsdom' },
     },

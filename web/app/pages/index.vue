@@ -1433,8 +1433,29 @@ function onTheDesk(data: Inbox): Set<string> {
   ))
 }
 
+/** Whether the reader moved on before `?pr=` was found. The next address starts afresh. */
+const movedOn = ref(false)
+watch(() => route.query.pr, () => {
+  movedOn.value = false
+})
+
 /** The pull request the address asks to have selected (`?pr=`, DEV-1373), or null. */
-const askedPr = computed(() => selectionFromQuery(route.query.pr))
+const askedPr = computed(() => movedOn.value ? null : selectionFromQuery(route.query.pr))
+
+/**
+ * **The reader's own first move ends the wait for `?pr=`** (DEV-1689), as choosing a tab does.
+ * A finished pull request is found only once the finished list answers, and the page works
+ * before that. A late answer used to take a reader who had moved on to *Done*, and undo the
+ * row, the find text or the repository they had chosen.
+ *
+ * Said in `movedOn` at once, because the address changes a moment later and the answer may
+ * land in between. An ask a tab already holds is being taken, and is left to finish.
+ */
+function moveOn() {
+  if (!askedPr.value || viewHolding(allKeys.value, askedPr.value)) return
+  movedOn.value = true
+  void router.replace({ query: { ...route.query, pr: undefined } })
+}
 
 /*
  * **While `?pr=` waits to be taken, the tab is the one that holds it**, so a sidebar click
@@ -1448,7 +1469,12 @@ const view = computed<ListView>({
   get: () => (askedPr.value && viewHolding(allKeys.value, askedPr.value))
     || viewFromQuery(route.query.view),
   set: (next) => {
-    if (next === view.value) return
+    /* The open tab chosen again is a choice to stay on it. */
+    if (next === view.value) {
+      moveOn()
+      return
+    }
+    if (askedPr.value) movedOn.value = true
     void router.push({
       query: { ...route.query, view: next === 'waiting' ? undefined : next, pr: undefined },
     })
@@ -1613,8 +1639,11 @@ const currentRows = computed(() => viewRows.value[view.value])
 /* The wait before a read, declared ahead of the watch that uses it; "A pointer selects" says why. */
 const RESTS_MS = 120
 let resting: ReturnType<typeof setTimeout> | null = null
-let pointer = { x: -1, y: -1 }
-let pointerAtKey = { x: -2, y: -2 }
+const NOWHERE = { x: -1, y: -1 }
+let pointer = NOWHERE
+let pointerAtKey = NOWHERE
+/** Where the mouse has lain untouched since the page drew the list or took the ask. */
+let pointerAtRest = NOWHERE
 
 /** Whether the selection has stayed put long enough for the preview to read its review. */
 const rested = ref(true)
@@ -1676,6 +1705,7 @@ watch([askedPr, allKeys], ([asked, keys]) => {
   }
   if (!viewRows.value[holding].some(row => row.key === asked)) link.value = ''
   selected.value = asked
+  pointerAtRest = pointer
   void router.replace({
     query: { ...route.query, view: holding === 'waiting' ? undefined : holding, pr: undefined },
   })
@@ -1694,7 +1724,9 @@ function rowKeyOf(target: EventTarget | null): string | null {
 /** Focus arriving in a row selects it at once: a keyboard means it. */
 function selectFromFocus(event: FocusEvent) {
   const key = rowKeyOf(event.target)
-  if (key) selectNow(key)
+  if (!key) return
+  moveOn()
+  selectNow(key)
 }
 
 /*
@@ -1711,6 +1743,11 @@ function selectFromFocus(event: FocusEvent) {
  * under a pointer that has not moved, and the browser reports that as the pointer entering
  * the row. So a pointer selects only from a position other than where it was when a key last
  * moved the selection.
+ *
+ * **Nor does a mouse nobody has touched since the list was drawn** (DEV-1689): the browser
+ * reports the row drawn under it too, which chose that row over the pull request the address
+ * asked for. Scrolling touches it: the row that comes under the mouse is selected, or the
+ * preview would show one review while the mouse points at another.
  */
 
 /** Select a row now; the preview reads its review once it has rested there. */
@@ -1732,12 +1769,72 @@ function selectNow(key: string | null) {
   rested.value = true
 }
 
-function selectFromPointer(event: MouseEvent) {
-  pointer = { x: event.clientX, y: event.clientY }
-  if (pointer.x === pointerAtKey.x && pointer.y === pointerAtKey.y) return
-  const key = rowKeyOf(event.target)
-  if (key) selectAndRest(key)
+function samePlace(one: typeof pointer, other: typeof pointer) {
+  return one.x === other.x && one.y === other.y
 }
+
+/** Where the mouse is, over the list or not. The first place seen is where it already lay. */
+function seePointer(event: MouseEvent) {
+  const here = { x: event.clientX, y: event.clientY }
+  if (pointer === NOWHERE) pointerAtRest = here
+  else if (!samePlace(here, pointer)) pointerAtRest = NOWHERE
+  pointer = here
+}
+
+function selectFromPointer(event: MouseEvent) {
+  seePointer(event)
+  if (samePlace(pointer, pointerAtRest) || samePlace(pointer, pointerAtKey)) return
+  const key = rowKeyOf(event.target)
+  if (!key) return
+  /*
+   * `J` left the focus on a row's link, and the browser's `Enter` opens what has the focus. So
+   * the row the mouse leaves gives it up, and `Enter` opens the row that is marked.
+   */
+  const focused = document.activeElement
+  if (focused instanceof HTMLElement && ![null, key].includes(rowKeyOf(focused))) focused.blur()
+  selectAndRest(key)
+  moveOnOnceRested(key)
+}
+
+/*
+ * **The mouse moves the reader on once it has rested on a row**, though it selects at once: one
+ * that only crosses the list on its way out has not chosen a row (DEV-1689). A timer of its
+ * own, because resting on the row that is selected already is a choice too.
+ */
+let choosing: { key: string, timer: ReturnType<typeof setTimeout> } | null = null
+
+function moveOnOnceRested(key: string) {
+  if (choosing?.key === key) return
+  stopChoosing()
+  if (askedPr.value) choosing = { key, timer: setTimeout(moveOn, RESTS_MS) }
+}
+
+function stopChoosing() {
+  if (choosing) clearTimeout(choosing.timer)
+  choosing = null
+}
+
+/** Wheel events closer together than this are one scroll. */
+const ONE_SCROLL_MS = 200
+let wheeledAt = -Infinity
+
+/**
+ * Scrolling the list is the reader's own act, wherever the mouse lies. **After `J` only a
+ * scroll that starts after it counts**: a trackpad goes on sending wheel events for a moment
+ * after the fingers stop, and those would take the row `J` has just chosen.
+ */
+function scrollList(event: WheelEvent) {
+  if (event.timeStamp - wheeledAt > ONE_SCROLL_MS) pointerAtKey = NOWHERE
+  wheeledAt = event.timeStamp
+  pointerAtRest = NOWHERE
+  if (currentRows.value.length > 0) moveOn()
+}
+
+onMounted(() => window.addEventListener('mousemove', seePointer))
+onBeforeUnmount(() => {
+  window.removeEventListener('mousemove', seePointer)
+  stopChoosing()
+})
 
 /*
  * **Leaving the list ends the wait** (self-review round 2). The bug that rule was written for
@@ -1747,6 +1844,7 @@ function selectFromPointer(event: MouseEvent) {
  * come to rest, on its preview.
  */
 function leaveList() {
+  stopChoosing()
   if (!resting) return
   stopResting()
   rested.value = true
@@ -1804,8 +1902,10 @@ function onKey(event: KeyboardEvent) {
   const key = event.key.toLowerCase()
   if (key === 'j' || key === 'k') {
     event.preventDefault()
-    pointerAtKey = { ...pointer }
-    selectNow(moveSelection(currentRows.value, selected.value, key === 'j' ? 1 : -1))
+    pointerAtKey = pointer
+    const next = moveSelection(currentRows.value, selected.value, key === 'j' ? 1 : -1)
+    if (next) moveOn()
+    selectNow(next)
     void nextTick(focusSelected)
     return
   }
@@ -1967,6 +2067,7 @@ function onTabKey(event: KeyboardEvent) {
       @mousemove="selectFromPointer"
       @focusin="selectFromFocus"
       @mouseleave="leaveList"
+      @wheel.passive="scrollList"
     >
       <DeskState
         :resource="inbox"
@@ -1999,6 +2100,7 @@ function onTabKey(event: KeyboardEvent) {
               :refusal="notice && notice.tone !== 'plain' ? notice.text : null"
               :again="sendAgain"
               :hint="notice && notice.tone === 'plain' ? notice.text : null"
+              @update:model-value="moveOn"
               @submit="start"
             />
           </div>
@@ -2037,6 +2139,7 @@ function onTabKey(event: KeyboardEvent) {
               v-model="repo"
               label="Which repository to show"
               :options="repoTabs(data)"
+              @update:model-value="moveOn"
             />
           </div>
 
@@ -2444,6 +2547,7 @@ function onTabKey(event: KeyboardEvent) {
               :refusal="notice && notice.tone !== 'plain' ? notice.text : null"
               :again="sendAgain"
               :hint="notice && notice.tone === 'plain' ? notice.text : null"
+              @update:model-value="moveOn"
               @submit="start"
             />
             <!--
