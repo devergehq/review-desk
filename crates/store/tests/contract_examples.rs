@@ -2469,7 +2469,7 @@ fn every_response_example_can_be_produced_from_the_store() {
     // **Signing in answers a constant**, and nothing about it is the store's: the token and
     // the cookie live in the server's memory and never in the record — DEV-1346. Checked
     // here so that the example is accounted for rather than skipped.
-    fields += check("signIn", &json!({ "developer": true }));
+    fields += check("signIn", &json!({ "developer": true, "already": false }));
     fields += check("getDraft", &draft_detail(&store, review));
     fields += check("saveDraft", &draft_detail(&store, review));
     fields += check("listRepos", &repos_page(&store));

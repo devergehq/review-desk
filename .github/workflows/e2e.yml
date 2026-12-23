@@ -73,7 +73,7 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      # Chromium only. The dashboard is served from loopback to one developer who chose
+      # Chromium, and Safari's engine for the sign-in link alone. The dashboard is served from loopback to one developer who chose
       # their own browser, so running the suite three times over would cost three times as
       # much to learn nothing about this app.
       # No `restore-keys`, deliberately: a browser build from another lockfile need not match
@@ -82,15 +82,15 @@ jobs:
       # paid once per open pull request after a `web/pnpm-lock.yaml` change rather than once
       # on `master`. Measured as too small to be worth a warming job; the README has the sum.
       - name: Cache the browser
-        id: browser
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+          key: playwright-safari-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
 
-      - name: Install the browser
-        if: steps.browser.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps chromium
+      # Safari's engine needs system packages the runner does not have, which the cache does
+      # not hold, so this runs on a hit too. The browsers themselves are then not downloaded.
+      - name: Install the browsers
+        run: pnpm exec playwright install --with-deps chromium webkit
 
       # `pnpm run e2e` builds what it tests, in the one order that works: `nuxt generate`
       # writes web/.output/public, and `cargo build` embeds whatever was there when it ran.

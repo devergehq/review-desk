@@ -19,6 +19,7 @@
  * | First read in flight | Nothing but a reserved space, so the page does not jump when it lands |
  * | Nothing answered at all | Review Desk is not running, and the command that starts it |
  * | Nothing answered in time | Something is in front of it, or it is stuck — a different fix |
+ * | The Millryte app answered for it | Review Desk is not running, and where to start it |
  * | The answer was not this contract's | Something else is answering on this address |
  * | `store_unavailable` | Review Desk is broken, loudly — the brief's "broken is loud" |
  * | `not_found` | This review, draft or rule is not on the desk, in the server's own words |
@@ -94,6 +95,15 @@ const problem = computed(() => {
         `${sentence(error.message)} The record is where it was. Open Review Desk from the `
         + 'Millryte menu, or start it by hand:',
       command: 'review-desk serve',
+      tone,
+    }
+  }
+
+  if (error.code === 'not_running') {
+    return {
+      heading: 'Review Desk is not running',
+      body: 'Start it from the Millryte menu. The record is where it was.',
+      command: null,
       tone,
     }
   }

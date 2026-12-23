@@ -254,6 +254,17 @@ describe('the two states the contract cannot describe', () => {
     expect(desk.message).toContain('Something other than Review Desk')
   })
 
+  it('the Millryte app answering for a stopped server is not running', async () => {
+    answering(503, null, 'Review Desk is not running. Start it from the Millryte menu.\n')
+    const desk = asDeskError(await api.getInbox().catch(error => error))
+    expect(desk.code).toBe('not_running')
+    expect(desk.message).toBe('Review Desk is not running. Start it from the Millryte menu.')
+
+    /* The server's own 503 keeps its own words. */
+    answering(503, { code: 'updating', message: 'updating, try again in a moment' })
+    expect(asDeskError(await api.getInbox().catch(error => error)).code).toBe('updating')
+  })
+
   it('a success that is not JSON is unreadable too', async () => {
     answering(200, null, 'not json at all')
     const desk = asDeskError(await api.getInbox().catch(error => error))

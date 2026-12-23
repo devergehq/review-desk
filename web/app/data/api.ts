@@ -27,7 +27,7 @@
 
 import type { DraftEditToRecord } from './backend'
 
-import { DeskRequestError, NOT_LISTENING, fault } from './fault'
+import { DeskRequestError, NOT_LISTENING, NOT_RUNNING, fault } from './fault'
 
 import type {
   AddFindingRequest,
@@ -106,6 +106,13 @@ const CONTRACT_CODES = new Set([
  * that waits forever for it tells the developer nothing at all.
  */
 const WAIT = 10_000
+
+/**
+ * How long the sign-in may take. It reads nothing, and a person has just opened a link and is
+ * waiting. Safari's engine can leave a request open for good when the server stops under it.
+ * Drafting Desk waits as long.
+ */
+const WAIT_FOR_SIGN_IN = 5_000
 
 /**
  * How long `POST /reviews` may take.
@@ -243,6 +250,14 @@ async function send<T>(
   }
   catch {
     parsed = null
+  }
+
+  /*
+   * The Millryte app holds this address while the server is stopped, and answers `503` in
+   * plain text. The server's own `503`, `updating`, is JSON and is read below.
+   */
+  if (response.status === 503 && parsed === null) {
+    throw new DeskRequestError(fault('not_running', NOT_RUNNING, 503))
   }
 
   const document = (parsed ?? {}) as Partial<DeskError>
@@ -420,8 +435,8 @@ export function confirmBrief(reviewId: number, shownBriefSha256: string): Promis
  * `POST /developer/sign-in` — trade the one-time token from the sign-in link for the
  * developer's cookie. The token is spent by this call; the cookie is set by the answer.
  */
-export function signIn(token: string): Promise<{ developer: true }> {
-  return send<{ developer: true }>('POST', '/developer/sign-in', { token })
+export function signIn(token: string): Promise<{ developer: true, already: boolean }> {
+  return send<{ developer: true, already: boolean }>('POST', '/developer/sign-in', { token }, WAIT_FOR_SIGN_IN)
 }
 
 /** `PATCH /reviews/{id}/findings/{seq}` — move a finding, with the reason it moved. */
