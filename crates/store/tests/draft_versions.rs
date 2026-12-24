@@ -1033,6 +1033,47 @@ fn an_edit_begun_before_the_session_wrote_counts_only_what_they_changed() {
         .contains("The session found out more."));
 }
 
+#[test]
+fn lines_put_in_another_order_are_an_edit_too() {
+    let prose = "First of all.\n\nThen this one.";
+    let turned = "Then this one.\n\nFirst of all.";
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let draft = store
+        .put_draft_from_session(id, blocks(prose, BOTH), None)
+        .unwrap()
+        .draft;
+    let text = draft.body.replace(prose, turned);
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    let edit = store.draft_edit(id).unwrap().unwrap();
+    assert!(edit.moved && edit.added.is_empty() && edit.removed.is_empty());
+    assert_eq!(story(&store, id), Some(DraftStory::Edited));
+
+    let said = refused(store.put_draft_from_session(id, blocks(prose, BOTH), None));
+    assert!(said.contains("some moved"), "{said}");
+    // Once it has read their text, the order is not enforced. The page tells the two apart.
+    store
+        .put_draft_from_session(id, blocks(prose, BOTH), Some(2))
+        .unwrap();
+    assert_eq!(story(&store, id), Some(DraftStory::ChangesPartlyTakenIn));
+    store
+        .put_draft_from_session(id, blocks(turned, BOTH), Some(2))
+        .unwrap();
+    assert_eq!(story(&store, id), Some(DraftStory::ChangesTakenIn));
+
+    // The same for a version brought back that differs only in its order.
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    for text in [prose, turned] {
+        store
+            .put_draft_from_session(id, blocks(text, BOTH), None)
+            .unwrap();
+    }
+    store.bring_back_draft(id, 1).unwrap();
+    assert_eq!(store.draft_edit(id).unwrap().unwrap().version, 3);
+    refused(store.put_draft_from_session(id, blocks(turned, BOTH), None));
+}
+
 /// A page that read the draft a moment ago has to name that version, not the newest one.
 #[test]
 fn a_draft_is_known_by_its_text_after_a_session_wrote_another() {

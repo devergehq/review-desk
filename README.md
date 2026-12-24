@@ -703,8 +703,9 @@ its blocks. No command changes, deletes or brings back a version.
 
 The developer does that on the Draft page: "Earlier versions" lists them, and "Bring back" makes
 one the draft again. The draft that was there stays in the list, and decisions about findings stay
-as they are. A version brought back counts as their edit. Once the draft is signed off, nothing is
-brought back.
+as they are. A version brought back counts as their edit. After a send-back it waits for the
+session, as a save does: the session finishes the draft, and then it can be signed off. Once the
+draft is signed off, nothing is brought back.
 
 After the developer has edited the draft in the dashboard, a session cannot write over it. `draft
 put` is refused with `draft_edited`, and says which version is their text. The way on:
@@ -719,6 +720,9 @@ line they removed may not come back in what the session writes. The refusal quot
 line that Review Desk writes itself, such as a row of the index, or one of only a word or two is
 let through and listed as `came_back`. The grade in a heading comes from the finding: one the
 developer changed there is let through too, and listed under `not_in`.
+
+Lines they only put in another order are an edit too. The session has to have read that version, but
+the order is not enforced, because Review Desk orders the findings itself.
 
 A session cannot take a finding with their words in it out of the draft. If the developer cuts or
 rewrites the finding afterwards, that counts, and the older words are not asked for any more. When a

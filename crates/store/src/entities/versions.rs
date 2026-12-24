@@ -69,6 +69,10 @@ pub struct DraftEdit {
     /// [`Store::draft_edit`] has worked them in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) findings_out: Vec<i64>,
+    /// Whether they put lines in another order. A session has to have read it; the order itself
+    /// is not asked for, because Review Desk orders the findings.
+    #[serde(default)]
+    pub moved: bool,
     /// The version a session wrote while the developer was typing this one.
     #[serde(default)]
     pub meanwhile: Option<i64>,
@@ -109,6 +113,7 @@ impl DraftEdit {
             && self.removed.is_empty()
             && self.findings_removed.is_empty()
             && self.findings_kept.is_empty()
+            && !self.moved
     }
 }
 
@@ -383,8 +388,9 @@ impl Store {
             None => held.body.clone(),
         };
         let blocks = self.draft_sections(review_id)?;
-        let edit = self.edit_so_far(&held)?;
+        let mut edit = self.edit_so_far(&held)?;
         let in_blocks = new.sections.is_some();
+        edit.moved |= moved(&from, &new.body);
         let meanwhile = self.conn.query_row(
             "SELECT MAX(version) FROM draft_versions
                   WHERE review_id = ?1 AND version > ?2 AND written_by = ?3",
@@ -417,7 +423,7 @@ impl Store {
             });
         }
         let blocks = self.draft_sections(review_id)?;
-        let edit = self.edit_so_far(&held)?;
+        let mut edit = self.edit_so_far(&held)?;
         let new = NewDraft {
             body: back.body.clone(),
             status: match held.status {
@@ -427,6 +433,7 @@ impl Store {
             lint: None,
             sections: None,
         };
+        edit.moved |= moved(&held.body, &back.body);
         // A draft from before there were blocks has none, and is one text.
         let kept = Some(back.sections.as_slice()).filter(|kept| !kept.is_empty());
         let draft = self.write_draft(review_id, new, DraftWriter::BroughtBack, kept)?;
@@ -473,7 +480,9 @@ impl Store {
                     // line can be let through then, and a decision can take one out since.
                     let posts = Posts::of(&draft, &self.draft_sections(review_id)?);
                     let all_in = check(edit, &posts, &[]).is_ok_and(|passed| {
-                        passed.came_back.is_empty() && passed.not_in.is_empty()
+                        passed.came_back.is_empty()
+                            && passed.not_in.is_empty()
+                            && !(edit.moved && moved(&theirs.body, &draft.body))
                     });
                     let story = if all_in {
                         DraftStory::ChangesTakenIn
@@ -789,9 +798,10 @@ struct LetThrough {
 
 fn not_read(edit: &DraftEdit) -> String {
     format!(
-        "Take their changes in: {} added, {} removed{}",
+        "Take their changes in: {} added, {} removed{}{}",
         counted(edit.added.len()),
         edit.removed.len(),
+        if edit.moved { ", some moved" } else { "" },
         match edit.findings_removed.as_slice() {
             [] => String::new(),
             gone => format!(
@@ -868,6 +878,26 @@ fn missing_from(those: &[String], these: &[String]) -> Vec<String> {
         }
     }
     missing
+}
+
+/// Whether the lines that are in both texts are in another order.
+fn moved(before: &str, after: &str) -> bool {
+    let in_order = |text: &str| {
+        lines(text)
+            .iter()
+            .map(|line| same(line))
+            .collect::<Vec<_>>()
+    };
+    let (before, after) = (in_order(before), in_order(after));
+    let in_both = |these: &[String], those: &[String]| {
+        let those: BTreeSet<&String> = those.iter().collect();
+        these
+            .iter()
+            .filter(|line| those.contains(line))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    in_both(&before, &after) != in_both(&after, &before)
 }
 
 /// Take `out` out of `kept`, and put `new` in.
