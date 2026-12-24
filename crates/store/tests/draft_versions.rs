@@ -1033,6 +1033,17 @@ fn an_edit_begun_before_the_session_wrote_counts_only_what_they_changed() {
         .contains("The session found out more."));
 }
 
+/// A page that read the draft a moment ago has to name that version, not the newest one.
+#[test]
+fn a_draft_is_known_by_its_text_after_a_session_wrote_another() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let read = store.put_draft(id, blocks(AGENTS, BOTH)).unwrap();
+    let newer = store.put_draft(id, blocks("Another text.", BOTH)).unwrap();
+    assert_eq!(store.version_of(&read).unwrap(), Some(1));
+    assert_eq!(store.version_of(&newer).unwrap(), Some(2));
+}
+
 #[test]
 fn a_save_and_a_sessions_draft_at_the_same_moment_lose_neither_text() {
     // Either may come first. What has to hold both ways: each text that was accepted is a
