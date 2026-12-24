@@ -481,7 +481,8 @@ never got its answer can run the command again. The same holds for `message repl
 
 **A finding the developer has decided on is theirs.** `finding set`, `became` and `edit`, and
 carrying it into the same round again, are refused with `developer_decided`. `draft put` is
-refused when it leaves out a finding they kept or replaces the words they wrote for one.
+refused when it leaves out a finding they kept or replaces the words they gave
+one with Rewrite.
 
 **`line_sha` is the commit you measured the line on, and it is worth saying every time.**
 A line number is an address only against the commit it was counted on, and the finding's
