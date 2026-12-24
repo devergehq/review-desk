@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './test'
 
 import { cli, scratch, serve, stop, type Serving, signedIn } from './harness'
 

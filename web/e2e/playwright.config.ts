@@ -14,7 +14,7 @@ import { defineConfig, devices } from '@playwright/test'
  * One browser. The dashboard is served from loopback to one developer who chose their own
  * browser; running the suite three times over would cost three times as much to learn
  * nothing about this app. Chromium is the one Playwright installs smallest. The sign-in link
- * is the exception, below.
+ * and the script rule are the exceptions, below.
  */
 export default defineConfig({
   testDir: '.',
@@ -84,16 +84,16 @@ export default defineConfig({
        * argument in its own header.
        */
       name: 'desk',
-      testMatch: /(review-desk|header-links|what-happened|replies|rounds|queue-rounds|shell|shown|redirects|findings|suggestions|answering|phone-sheet|preview|sidebar-select|handover|use|sign-in)\.spec\.ts/,
+      testMatch: /(review-desk|header-links|what-happened|replies|rounds|queue-rounds|shell|shown|redirects|findings|suggestions|answering|phone-sheet|preview|sidebar-select|handover|use|sign-in|script-rule)\.spec\.ts/,
     },
     {
       /*
-       * Safari's engine, for the sign-in link alone: it stands on when a browser says that
-       * only the fragment changed, which is each engine's own.
+       * Safari's engine, for what is each engine's own: when a browser says that only the
+       * fragment changed, which the sign-in link stands on, and what a content policy blocks.
        */
       name: 'safari',
       use: { ...devices['Desktop Safari'] },
-      testMatch: /sign-in\.spec\.ts/,
+      testMatch: /(sign-in|script-rule)\.spec\.ts/,
     },
     {
       /*

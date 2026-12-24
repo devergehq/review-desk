@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
 
 import { cli, fresh, scratch, seedRoundTwoDraft, serve, signedIn, stop, type Serving } from './harness'
 
