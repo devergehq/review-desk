@@ -22,7 +22,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::entities::composition;
 use crate::error::{Result, StoreError};
@@ -30,6 +30,7 @@ use crate::model::{
     Carryable, Disposition, DraftStatus, Finding, FindingCarry, FindingInRound, NewRoundCommit,
     Review, RoundCommit, RoundStatus, RoundStatusCounts, RoundSummary,
 };
+use crate::write::Write;
 use crate::{normalise, Store};
 
 impl Store {
@@ -72,7 +73,7 @@ impl Store {
         // The whole thing is one transaction: the checks below are about rows another
         // writer could change, and a carry written against a pull request that has since
         // moved is a link to the wrong round.
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
 
         let from = self.get_review(from_review_id)?;
         let into = self.get_review(into_review_id)?;
@@ -117,9 +118,11 @@ impl Store {
                   inline_comment, why_it_matters, proof, proof_note, verification,
                   suggested_fix, introduced_by_commit, introduced_by_seq,
                   continues_review_id, round_status, round_status_by,
-                  round_status_checked, round_status_at, round_status_commit, created_at)
+                  round_status_checked, round_status_at, round_status_commit, created_at,
+                  rule_key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)
+                     ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29,
+                     ?30)
              ON CONFLICT (review_id, seq) DO UPDATE SET
                  continues_review_id  = ?23,
                  round_status         = ?24,
@@ -173,6 +176,7 @@ impl Store {
                 at,
                 commit,
                 at,
+                earlier.rule_key,
             ],
         )?;
 
@@ -203,7 +207,7 @@ impl Store {
         seq: i64,
         carry: &FindingCarry,
     ) -> Result<Finding> {
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
 
         // Checked first, so an unknown finding is NotFound rather than a no-op update.
         let finding = self.get_finding(review_id, seq)?;
@@ -331,7 +335,7 @@ impl Store {
             }
         }
 
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
         // Checked inside the transaction, so a review deleted under us is a refusal rather
         // than rows that cascade away a moment later.
         self.get_review(review_id)?;
@@ -797,7 +801,7 @@ pub(super) fn commit_sha_for(field: &'static str, sha: Option<&str>) -> Result<O
 /// did move, the agent replaces the hunk; nothing here can tell that it has, because the
 /// hunk is text rather than a reference to a commit.
 fn carry_evidence_tables(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     from_review_id: i64,
     into_review_id: i64,
     seq: i64,

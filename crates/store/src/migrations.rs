@@ -2199,6 +2199,23 @@ CREATE TABLE repository_settings (
 );
 "#,
     },
+    Migration {
+        version: 33,
+        name: "finding-rule-key-and-repeats",
+        sql: r#"
+-- **The rule a finding rests on, by the key the rulebook shows** -- DEV-1769. `rule_id` names a
+-- rule in this record and stays as it is; a rulebook rule has no number here, so it is kept by
+-- its key, `R7`. A finding has one or the other.
+--
+-- **What was given when the finding was added, as a hash** -- DEV-1708. A session that lost its
+-- answer sends the same finding again, and this is how that is seen. Null on every finding
+-- added before, which are therefore never taken for a repeat.
+--
+-- Two new columns, null in every row: no row changes.
+ALTER TABLE findings ADD COLUMN rule_key TEXT;
+ALTER TABLE findings ADD COLUMN given_sha256 TEXT;
+"#,
+    },
 ];
 
 /// The version a freshly created database lands on.

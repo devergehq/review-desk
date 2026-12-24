@@ -342,8 +342,8 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
             session,
             diff_unchanged,
         } => {
-            let store = Store::open_default()?;
-            let opened = store.open_review_with(
+            open(
+                &Store::open_default()?,
                 repo,
                 *pr,
                 head,
@@ -361,59 +361,12 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
                 } else {
                     DiffAtHead::Unsaid
                 },
-            )?;
-
-            // The ids go on after the facts, through the same call `review link` makes.
-            // A value given is written and an absent one leaves what is there, so
-            // recording the same request twice does not clear an id the first call set.
-            let review = if ledger.is_some() || session.is_some() {
-                store.set_review_links(
-                    opened.review.id,
-                    ReviewLinks {
-                        ledger_id: ledger.clone(),
-                        session_id: session.clone(),
-                        ..Default::default()
-                    },
-                )?
-            } else {
-                opened.review
-            };
-
-            let carryable = store.carryable(review.id)?;
-
-            Ok(Report::new(
-                json!({
-                    "review": review,
-                    "created": opened.created,
-                    // The commit this review was of before this call moved it, or null.
-                    // A dispatcher recording a request that the author has pushed to
-                    // reads this to learn that its request moved rather than that a
-                    // round was spent.
-                    "head_moved_from": opened.head_moved_from,
-                    // **Which of the four things happened, in one word.** `created` and
-                    // `head_moved_from` are kept exactly as they were, and together they
-                    // could not tell "this commit was already reviewed" from "these
-                    // commits changed nothing" — two different instructions for what a
-                    // dispatcher does next. DEV-962 asks for the answer to be explicit
-                    // enough to branch on, and this is it.
-                    "action": opened.action,
-                    // **Whether anybody has begun on the round this call hands back**, the
-                    // same question `review find`'s rows answer. It is here because of what
-                    // a caller does next: on `head_moved` a dispatcher either wakes the
-                    // session already at work or dispatches one, and that is this field —
-                    // without it the branch needs a second call, and a dispatcher that
-                    // skipped it would dispatch a second worker for a round somebody is
-                    // reading.
-                    "started": store.review_started(review.id)?,
-                    "carryable": carryable,
-                }),
-                // The id alone, so `ID=$(review-desk review open ...)` is the whole of
-                // what a shell caller has to do. Whether it was created is in the
-                // document for a caller that needs to know, and so are the findings
-                // waiting to be carried: a line of prose about them here would break
-                // every caller that reads this output as an id.
-                review.id.to_string(),
-            ))
+                ReviewLinks {
+                    ledger_id: ledger.clone(),
+                    session_id: session.clone(),
+                    ..Default::default()
+                },
+            )
         }
 
         ReviewCommand::Link {
@@ -448,61 +401,7 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
             ))
         }
 
-        ReviewCommand::Find { repo, pr } => {
-            let store = Store::open_default()?;
-            // The store lists rounds oldest first, which is right for reading a pull
-            // request's history. An agent recovering an id wants the round it is on,
-            // so the newest comes first here.
-            let mut reviews = store.list_reviews(repo, *pr)?;
-            reviews.reverse();
-
-            // **The stored spelling, not the one that was typed.** The record holds a
-            // repository canonically and the lookup now normalises to match — so echoing
-            // the argument back would show `Globex/portal` beside rows that are
-            // all `globex/portal`, which is the shape of the fault this answer
-            // hid: when the lookup missed, the empty answer repeated the caller's own
-            // words and the two spellings never appeared together. Taken from the rows
-            // where there are any, and from the same helper the store keys on where
-            // there are not.
-            let found = match reviews.first() {
-                Some(review) => review.repo.clone(),
-                None => review_desk_store::normalised_repo(repo),
-            };
-
-            let plain = if reviews.is_empty() {
-                format!("no reviews of {found}#{pr}")
-            } else {
-                reviews
-                    .iter()
-                    .map(found_line)
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            };
-
-            // **`started` goes on each row rather than into a wrapper**, so the rows are
-            // the same objects they have always been with one key more: a caller reading
-            // `reviews[0].round` keeps working, which is the rule every addition to this
-            // output has followed. Merged the way `review show` merges the provenance into
-            // its document, which is this file's own idiom for exactly this.
-            let rows = reviews
-                .iter()
-                .map(|review| -> Result<serde_json::Value> {
-                    let mut row = serde_json::to_value(review)?;
-                    if let Some(fields) = row.as_object_mut() {
-                        fields.insert(
-                            "started".to_string(),
-                            json!(store.review_started(review.id)?),
-                        );
-                    }
-                    Ok(row)
-                })
-                .collect::<Result<Vec<_>>>()?;
-
-            Ok(Report::new(
-                json!({ "repo": found, "pr": pr, "reviews": rows }),
-                plain,
-            ))
-        }
+        ReviewCommand::Find { repo, pr } => find(&Store::open_default()?, repo, *pr),
 
         ReviewCommand::Requested {
             repo,
@@ -606,6 +505,120 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
             Ok(Report::new(document, plain))
         }
     }
+}
+
+/// `review open`, on a store that is open.
+pub(crate) fn open(
+    store: &Store,
+    repo: &str,
+    pr: i64,
+    head: &str,
+    facts: &ReviewFacts,
+    diff: DiffAtHead,
+    links: ReviewLinks,
+) -> Result<Report> {
+    let opened = store.open_review_with(repo, pr, head, facts, diff)?;
+
+    // The ids go on after the facts, through the same call `review link` makes.
+    // A value given is written and an absent one leaves what is there, so
+    // recording the same request twice does not clear an id the first call set.
+    let review = if links.ledger_id.is_some() || links.session_id.is_some() {
+        store.set_review_links(opened.review.id, links)?
+    } else {
+        opened.review
+    };
+
+    let carryable = store.carryable(review.id)?;
+
+    Ok(Report::new(
+        json!({
+            "review": review,
+            "created": opened.created,
+            // The commit this review was of before this call moved it, or null.
+            // A dispatcher recording a request that the author has pushed to
+            // reads this to learn that its request moved rather than that a
+            // round was spent.
+            "head_moved_from": opened.head_moved_from,
+            // **Which of the four things happened, in one word.** `created` and
+            // `head_moved_from` are kept exactly as they were, and together they
+            // could not tell "this commit was already reviewed" from "these
+            // commits changed nothing" — two different instructions for what a
+            // dispatcher does next. DEV-962 asks for the answer to be explicit
+            // enough to branch on, and this is it.
+            "action": opened.action,
+            // **Whether anybody has begun on the round this call hands back**, the
+            // same question `review find`'s rows answer. It is here because of what
+            // a caller does next: on `head_moved` a dispatcher either wakes the
+            // session already at work or dispatches one, and that is this field —
+            // without it the branch needs a second call, and a dispatcher that
+            // skipped it would dispatch a second worker for a round somebody is
+            // reading.
+            "started": store.review_started(review.id)?,
+            "carryable": carryable,
+        }),
+        // The id alone, so `ID=$(review-desk review open ...)` is the whole of
+        // what a shell caller has to do. Whether it was created is in the
+        // document for a caller that needs to know, and so are the findings
+        // waiting to be carried: a line of prose about them here would break
+        // every caller that reads this output as an id.
+        review.id.to_string(),
+    ))
+}
+
+/// `review find`, on a store that is open.
+pub(crate) fn find(store: &Store, repo: &str, pr: i64) -> Result<Report> {
+    // The store lists rounds oldest first, which is right for reading a pull
+    // request's history. An agent recovering an id wants the round it is on,
+    // so the newest comes first here.
+    let mut reviews = store.list_reviews(repo, pr)?;
+    reviews.reverse();
+
+    // **The stored spelling, not the one that was typed.** The record holds a
+    // repository canonically and the lookup now normalises to match — so echoing
+    // the argument back would show `Globex/portal` beside rows that are
+    // all `globex/portal`, which is the shape of the fault this answer
+    // hid: when the lookup missed, the empty answer repeated the caller's own
+    // words and the two spellings never appeared together. Taken from the rows
+    // where there are any, and from the same helper the store keys on where
+    // there are not.
+    let found = match reviews.first() {
+        Some(review) => review.repo.clone(),
+        None => review_desk_store::normalised_repo(repo),
+    };
+
+    let plain = if reviews.is_empty() {
+        format!("no reviews of {found}#{pr}")
+    } else {
+        reviews
+            .iter()
+            .map(found_line)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+
+    // **`started` goes on each row rather than into a wrapper**, so the rows are
+    // the same objects they have always been with one key more: a caller reading
+    // `reviews[0].round` keeps working, which is the rule every addition to this
+    // output has followed. Merged the way `review show` merges the provenance into
+    // its document, which is this file's own idiom for exactly this.
+    let rows = reviews
+        .iter()
+        .map(|review| -> Result<serde_json::Value> {
+            let mut row = serde_json::to_value(review)?;
+            if let Some(fields) = row.as_object_mut() {
+                fields.insert(
+                    "started".to_string(),
+                    json!(store.review_started(review.id)?),
+                );
+            }
+            Ok(row)
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    Ok(Report::new(
+        json!({ "repo": found, "pr": pr, "reviews": rows }),
+        plain,
+    ))
 }
 
 /// The one answer both `review out-of-play` and `review in-play` give.

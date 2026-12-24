@@ -14,13 +14,14 @@
 //! and never stored: there is one copy of when each state was entered, so a total and the
 //! times it was computed from cannot come to disagree.
 
-use rusqlite::{params, OptionalExtension, Row, Transaction, TransactionBehavior};
+use rusqlite::{params, OptionalExtension, Row};
 
 use crate::error::{Result, StoreError};
 use crate::model::{
     LayerFact, NewLayerFact, ReviewLayer, ReviewLayerName, ReviewLayerRun, ReviewLayerState,
     Timestamp,
 };
+use crate::write::Write;
 use crate::{is_foreign_key_violation, Store};
 
 const COLUMNS: &str = "review_id, number, state, detail, updated_at";
@@ -223,7 +224,7 @@ impl Store {
             })
             .collect::<Result<Vec<_>>>()?;
 
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
 
         // **The parent is the step, not the review**, and it is checked here so the
         // refusal names it. Facts about a step nothing has written are facts about

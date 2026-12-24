@@ -49,6 +49,11 @@ impl Report {
         }
     }
 
+    /// The JSON document, for an answer that goes into a larger one.
+    pub fn into_document(self) -> Value {
+        self.document
+    }
+
     /// Write this answer to standard output, in one shape or the other.
     pub fn print(&self, json: bool) {
         if self.document.is_null() && self.plain.is_empty() {

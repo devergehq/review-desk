@@ -4068,8 +4068,10 @@ components:
             keeps a rule from going stale.
         rule_key:
           type: [string, 'null']
-          pattern: '^R-[0-9]{2,}$'
-          description: The cited rule's display key, for the link on the screen.
+          pattern: '^R-?[0-9]+$'
+          description: |
+            The cited rule's display key: `R7` for a rule in the rulebook, `R-09` for one in
+            this record, which `rule_id` names too.
         hunk:
           oneOf:
             - $ref: '#/components/schemas/FindingHunk'

@@ -139,7 +139,7 @@ pub fn run(command: &BriefCommand) -> Result<Report> {
             // A brief holds no closed set, so there is nothing to name.
             let new: NewBrief = read_json(file, None)?;
             let store = Store::open_default()?;
-            let brief = store.put_brief(*review, new)?;
+            let brief = store.put_brief_from_session(*review, new)?;
 
             Ok(Report::new(
                 json!({ "brief": brief }),

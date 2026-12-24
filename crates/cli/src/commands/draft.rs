@@ -182,7 +182,7 @@ pub fn run(command: &DraftCommand) -> Result<Report> {
 
             let store = Store::open_default()?;
             let blocks = sections.is_some();
-            let stored = store.put_draft(
+            let stored = store.put_draft_from_session(
                 *review,
                 NewDraft {
                     body,

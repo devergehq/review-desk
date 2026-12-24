@@ -13,6 +13,7 @@ use review_desk_store::{
 };
 use serde_json::json;
 
+use crate::commands::rules::Named;
 use crate::error::{CliError, Result};
 use crate::input::read_json;
 use crate::report::Report;
@@ -23,7 +24,7 @@ pub enum FindingCommand {
     ///
     /// The document is `{"lens": "...", "severity": "...", "claim": "...", "title":
     /// "...", "file": "...", "line": 12, "line_sha": "a1b2c3d", "evidence": "...",
-    /// "disposition": "...", "disposition_reason": "...", "rule_id": 9,
+    /// "disposition": "...", "disposition_reason": "...", "rule": "R7",
     /// "introduced_by_commit": "a41c9e2", "introduced_by_seq": 1}`. `lens`, `severity`
     /// and `claim` are required, the disposition defaults to `in_draft`, and a field that
     /// is not one of the names here is refused rather than quietly dropped.
@@ -37,6 +38,12 @@ pub enum FindingCommand {
     /// author pushes, and a commit derived from the head afterwards would be a confident
     /// wrong answer where the record can simply have none. It covers `flagged_line` and
     /// the hunk as well; all three are measured together.
+    ///
+    /// **`rule` is the rule it rests on, by what `rules list` shows**: `R7`, or the number of a
+    /// rule kept in this record. One that is not in force for this repository is refused.
+    ///
+    /// **Adding the same finding again adds nothing**, and prints the number it has: a session
+    /// that never got its answer can run the command again.
     ///
     /// `title` is the one line the code review page's row carries — "A retried delivery
     /// carries no idempotency key". It is optional and has no maximum length; a
@@ -204,6 +211,8 @@ pub enum FindingCommand {
     },
 
     /// Change what is to become of a finding in this round's draft.
+    ///
+    /// Refused once the developer has decided on it, as `became`, `edit` and carrying it again are.
     Set {
         /// The review's id.
         #[arg(long, value_name = "ID")]
@@ -248,7 +257,7 @@ pub fn run(command: &FindingCommand) -> Result<Report> {
                 new.evidence_ids = evidence.clone();
             }
             let store = Store::open_default()?;
-            let finding = store.add_finding(*review, new)?;
+            let (finding, _) = add(&store, *review, new)?;
 
             Ok(Report::new(
                 json!({ "finding": finding }),
@@ -265,7 +274,7 @@ pub fn run(command: &FindingCommand) -> Result<Report> {
             clear_evidence: _,
         } => {
             let store = Store::open_default()?;
-            let changed = store.set_finding_evidence_ids(*review, *finding, evidence)?;
+            let changed = store.cite_evidence_from_session(*review, *finding, evidence)?;
             let cites = if changed.evidence_ids.is_empty() {
                 "no evidence".to_string()
             } else {
@@ -310,7 +319,7 @@ pub fn run(command: &FindingCommand) -> Result<Report> {
         } => {
             let carry = read_carry(status, by, checked, commit)?;
             let store = Store::open_default()?;
-            let carried = store.carry_finding(*from, *review, *finding, &carry)?;
+            let carried = store.carry_finding_from_session(*from, *review, *finding, &carry)?;
             let rounds_open = store.rounds_open(*review, *finding)?;
 
             Ok(Report::new(
@@ -329,7 +338,7 @@ pub fn run(command: &FindingCommand) -> Result<Report> {
         } => {
             let carry = read_carry(status, by, checked, commit)?;
             let store = Store::open_default()?;
-            let changed = store.set_finding_round_status(*review, *finding, &carry)?;
+            let changed = store.finding_became_from_session(*review, *finding, &carry)?;
             let rounds_open = store.rounds_open(*review, *finding)?;
 
             Ok(Report::new(
@@ -350,7 +359,7 @@ pub fn run(command: &FindingCommand) -> Result<Report> {
 
             let store = Store::open_default()?;
             let changed =
-                store.set_finding_disposition(*review, *finding, disposition, reason.clone())?;
+                store.move_finding_from_session(*review, *finding, disposition, reason.clone())?;
 
             let mut plain = format!(
                 "finding {} of review {} is {}",
@@ -363,6 +372,32 @@ pub fn run(command: &FindingCommand) -> Result<Report> {
             Ok(Report::new(json!({ "finding": changed }), plain))
         }
     }
+}
+
+/// Add a finding once, resting on the rule it names. `false` when it was there already.
+pub(crate) fn add(store: &Store, review: i64, new: NewFinding) -> Result<(Finding, bool)> {
+    let new = with_its_rule(store, review, new)?;
+    Ok(store.add_finding_once(review, new)?)
+}
+
+/// Look up the rule a finding names. It must be in force for the review's repository.
+///
+/// Apart from [`add`], because it may ask the rulebook, and no write should wait for that.
+pub(crate) fn with_its_rule(store: &Store, review: i64, mut new: NewFinding) -> Result<NewFinding> {
+    if let Some(named) = new.rule.take() {
+        if new.rule_id.is_some() {
+            return Err(CliError::bad_input(
+                "rule and rule_id",
+                "give the rule one way, not both",
+            ));
+        }
+        let repo = store.get_review(review)?.repo;
+        match super::rules::in_force_by_name(store, &repo, &named)? {
+            Named::Here(id) => new.rule_id = Some(id),
+            Named::InTheRulebook(key) => new.rule = Some(key),
+        }
+    }
+    Ok(new)
 }
 
 /// The two closed sets and the two notes a carry records.

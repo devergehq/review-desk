@@ -22,6 +22,7 @@ mod commands;
 mod ends_with;
 mod error;
 mod input;
+mod mcp;
 mod report;
 
 use std::process::ExitCode;
@@ -51,7 +52,7 @@ fn main() -> ExitCode {
     // Before any program is started, so that none keeps Millryte's lock.
     review_desk_server::lock::keep();
 
-    if let Some(code) = commands::run_from_app(&cli) {
+    if let Some(code) = commands::run_apart(&cli) {
         return code;
     }
 

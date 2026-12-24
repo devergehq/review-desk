@@ -33,6 +33,18 @@ pub enum StoreError {
         wanted: &'static str,
     },
 
+    /// A session tried to change a finding the developer has decided on — DEV-1755.
+    #[error(
+        "the developer has decided on F{seq} of review {review_id} ({decision}), so a session \
+         cannot {act}. Ask them in a message on the review if it should change"
+    )]
+    DeveloperDecided {
+        review_id: i64,
+        seq: i64,
+        decision: String,
+        act: &'static str,
+    },
+
     /// A decision was made about a finding the draft is not composed of.
     ///
     /// Its own variant, because it is the one refusal a screen has something to say about:
@@ -311,6 +323,7 @@ impl StoreError {
             StoreError::DuplicateReview { .. } => "duplicate_review",
             StoreError::DuplicateGithubComment { .. } => "duplicate_github_comment",
             StoreError::DraftStatus { .. } => "draft_status",
+            StoreError::DeveloperDecided { .. } => "developer_decided",
             StoreError::NoDraftSection { .. } => "no_draft_section",
             StoreError::AlreadyDismissed { .. } => "already_dismissed",
             StoreError::SuggestionAnswered { .. } => "suggestion_answered",
@@ -349,6 +362,7 @@ impl StoreError {
             StoreError::DuplicateReview { .. }
                 | StoreError::DuplicateGithubComment { .. }
                 | StoreError::DraftStatus { .. }
+                | StoreError::DeveloperDecided { .. }
                 | StoreError::NoDraftSection { .. }
                 | StoreError::AlreadyDismissed { .. }
                 | StoreError::SuggestionAnswered { .. }

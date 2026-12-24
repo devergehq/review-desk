@@ -6,6 +6,7 @@ use crate::entities::brief_structure::{validate_brief_structure, FlowSide};
 use crate::entities::only_the_developer;
 use crate::error::{Result, StoreError};
 use crate::model::{Actor, Brief, BriefOption, NewBrief, ReviewLayerName, ReviewLayerState};
+use crate::write::Write;
 use crate::{is_foreign_key_violation, Store};
 
 /// What layer 2 says once the developer has confirmed the brief.
@@ -117,7 +118,7 @@ impl Store {
         // The brief and its options are one record, so they are written in one step. A
         // brief stored with the previous round's option cards still attached would be a
         // worse record than no brief at all.
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
 
         // **Read inside the transaction, because this is a read-then-write rule.** Two
         // callers racing on one review would otherwise both see a brief that required

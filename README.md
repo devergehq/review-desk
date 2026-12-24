@@ -471,9 +471,17 @@ it was waiting for a harvest however many had run. A session writes everything e
 
 `finding add` adds one finding and prints its sequence number within the review — the id
 a person quotes. `lens`, `severity` and `claim` are required; the disposition defaults to
-`in_draft`. `rule_id` names the rule the finding was raised under, which is the citation
-the whole feedback loop runs through: without it a rule cannot be said to be cited, or
-to have gone stale.
+`in_draft`. `rule` names the rule the finding was raised under by what `rules list` shows for
+it, `R7`, or the number of a rule kept in this record. It is the citation the whole feedback
+loop runs through: without it a rule cannot be said to be cited, or to have gone stale. A rule
+that is not in force for the repository is refused.
+
+**Adding the same finding again adds nothing** and prints the number it has, so a session that
+never got its answer can run the command again. The same holds for `message reply`.
+
+**A finding the developer has decided on is theirs.** `finding set`, `became` and `edit`, and
+carrying it into the same round again, are refused with `developer_decided`. `draft put` is
+refused when it leaves out a finding they kept or replaces the words they wrote for one.
 
 **`line_sha` is the commit you measured the line on, and it is worth saying every time.**
 A line number is an address only against the commit it was counted on, and the finding's
@@ -502,7 +510,7 @@ SEQ=$(review-desk finding add --review "$REVIEW" --file - <<'JSON'
   "line_sha": "d41c8e2",
   "claim": "a refused request exits 2, which pages whoever treats 2 as broken",
   "evidence": "clap's default exit code is 2 and nothing overrides it",
-  "rule_id": 9,
+  "rule": "R7",
 
   "hunk": {
     "file": "crates/cli/src/main.rs",
@@ -1184,8 +1192,8 @@ review-desk rules propose --statement "Fix every copy of a rule together" \
 ```
 
 `rules list` prints the rulebook's active rules for the review stage: the ones for everywhere
-and that repository's own. They are named by `key`, `R7`, and not by a number, because a
-finding's `rule_id` names a rule in *this* record. Record that a rulebook rule was used with
+and that repository's own. They are named by `key`, `R7`, which is what a finding's `rule`
+takes. (`rule_id` is the number of a rule in *this* record.) Record that a rulebook rule was used with
 `rulebook applied R7 --on owner/repo#12 --note "…"`.
 
 `rules propose` needs findings from at least two pull requests and turns them into the
@@ -1215,6 +1223,31 @@ review-desk harvest --review "$REVIEW"
 last harvest. `--repo OWNER/REPO` narrows it to one repository; `--review ID` names one
 review and reads it whatever state its pull request is in. What it records, and why
 running it twice records nothing twice, is [below](#harvesting).
+
+### The same, as MCP tools
+
+`review-desk mcp` answers an agent's MCP client on standard input and output. Eight tools do what
+a review's session does with the commands above, through the same functions, and take lists where
+the commands take one thing at a time:
+
+| Tool | Does what |
+| -- | -- |
+| `review_find` | `work list`, `review find` |
+| `review_open` | `review open`; findings to carry come in a line each |
+| `review_read` | a summary, or the parts it is asked for |
+| `review_brief` | `brief put`, `provenance sources`, `criteria`, `changes` and `lint` |
+| `review_progress` | `layer set`, for several steps |
+| `review_findings` | `finding add`, `carry`, `became`, `set` and `edit`, for several findings |
+| `review_draft` | `draft put` with its blocks |
+| `review_message` | `message read` and `reply` |
+
+A list is recorded whole or not at all, and the same call again records nothing twice. An
+argument a tool does not have is refused, however deep it is nested, and nothing is done.
+
+**No tool confirms, approves, decides, answers for the developer or posts.** An approved draft is
+posted with [`review-desk post`](#posting-through-review-desk). `crates/cli/tests/mcp.rs` holds
+that in two ways: it reads the tools' source for the functions that would, and it calls every
+tool on a review with sign-offs and decisions on it and compares them before and after.
 
 ### Input and output
 

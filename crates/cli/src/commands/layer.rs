@@ -1,7 +1,7 @@
 //! `layer set`: what one of a review's seven layers is doing.
 
 use clap::Subcommand;
-use review_desk_store::{NewLayerFact, ReviewLayerName, ReviewLayerState, Store};
+use review_desk_store::{NewLayerFact, ReviewLayer, ReviewLayerName, ReviewLayerState, Store};
 use serde_json::json;
 
 use crate::error::{CliError, Result};
@@ -95,16 +95,8 @@ pub fn run(command: &LayerCommand) -> Result<Report> {
                 .collect::<Result<Vec<_>>>()?;
 
             let store = Store::open_default()?;
-            let written = store.set_review_layer(*review, *layer, state, detail.as_deref())?;
-
-            // **Written after the state, and only when this call says something about
-            // them.** The step has to exist before its facts can hang off it, which the
-            // line above guarantees.
-            let facts = if *clear_facts || !given.is_empty() {
-                store.put_review_layer_facts(*review, *layer, given)?
-            } else {
-                written.facts.clone()
-            };
+            let given = (*clear_facts || !given.is_empty()).then_some(given);
+            let written = set(&store, *review, *layer, state, detail.as_deref(), given)?;
 
             let mut plain = format!(
                 "review {} layer {} ({}) is {}",
@@ -113,24 +105,41 @@ pub fn run(command: &LayerCommand) -> Result<Report> {
             if let Some(detail) = &written.detail {
                 plain.push_str(&format!(": {detail}"));
             }
-            if !facts.is_empty() {
-                plain.push_str(&format!(" ({})", counted(facts.len(), "fact", "facts")));
+            if !written.facts.is_empty() {
+                plain.push_str(&format!(
+                    " ({})",
+                    counted(written.facts.len(), "fact", "facts")
+                ));
             }
 
-            // The layer as it now stands, facts included: the write above left the state
-            // and this write left the facts, and a caller reading one answer should not
-            // have to know that it took two statements.
-            let answer = review_desk_store::ReviewLayer {
-                facts: facts.clone(),
-                ..written
-            };
-
             Ok(Report::new(
-                json!({ "layer": answer, "layers_total": ReviewLayerName::COUNT }),
+                json!({ "layer": written, "layers_total": ReviewLayerName::COUNT }),
                 plain,
             ))
         }
     }
+}
+
+/// Record a step's state, and its facts when there is something to say about them.
+///
+/// The step as it now stands, facts included. The state goes first: a step has to exist
+/// before its facts can hang off it.
+pub(crate) fn set(
+    store: &Store,
+    review: i64,
+    layer: i64,
+    state: ReviewLayerState,
+    detail: Option<&str>,
+    facts: Option<Vec<NewLayerFact>>,
+) -> Result<ReviewLayer> {
+    let written = store.set_review_layer(review, layer, state, detail)?;
+    Ok(match facts {
+        Some(facts) => ReviewLayer {
+            facts: store.put_review_layer_facts(review, layer, facts)?,
+            ..written
+        },
+        None => written,
+    })
 }
 
 /// "1 fact", "3 facts". The same shape `provenance` prints its lists in.

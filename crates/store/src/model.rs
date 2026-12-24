@@ -1350,6 +1350,9 @@ pub struct Finding {
     /// The rule this finding was raised under, if any. The citation the whole feedback
     /// loop runs through: without it a rule cannot be said to be cited or stale.
     pub rule_id: Option<i64>,
+    /// The rulebook's rule it was raised under, by its key, `R7`. Never beside a `rule_id`,
+    /// which names a rule in this record.
+    pub rule_key: Option<String>,
     /// The GitHub review comment this finding was posted as, set by
     /// `review-desk finding link`. Without it the harvester cannot find the finding's
     /// thread, so it is skipped for replies and resolution.
@@ -1497,6 +1500,10 @@ pub struct NewFinding {
     /// The rule this finding was raised under, if any.
     #[serde(default)]
     pub rule_id: Option<i64>,
+    /// The rule by what `rules list` shows for it: `R7` from the rulebook. The command line
+    /// checks that it is in force before it gets here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
     /// The lines around the finding, as the pull request changed them.
     #[serde(default)]
     pub hunk: Option<FindingHunk>,
@@ -1573,6 +1580,7 @@ impl Default for NewFinding {
             disposition: default_disposition(),
             disposition_reason: None,
             rule_id: None,
+            rule: None,
             hunk: None,
             flagged_line: None,
             inline_comment: None,

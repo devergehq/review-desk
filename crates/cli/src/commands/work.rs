@@ -114,7 +114,7 @@ pub fn run(command: &WorkCommand) -> Result<Report> {
 /// Times are the integer seconds the store holds, as every other command's `--json` emits
 /// them. Formatting belongs to whatever displays a record, and the one surface that
 /// displays these is the HTTP API, which converts at its own boundary.
-fn document(item: &WorkItem) -> Value {
+pub(crate) fn document(item: &WorkItem) -> Value {
     json!({
         "kind": item.kind.as_str(),
         "review_id": item.review.id,

@@ -32,6 +32,7 @@ pub mod normalise;
 pub mod path;
 mod safe_mode;
 pub mod tag;
+mod write;
 
 use std::path::{Path, PathBuf};
 
@@ -61,6 +62,7 @@ pub use crate::entities::provenance::{
     FileCheck, NewAcceptanceCriterion, NewDescriptionLintResult, NewFileChange, NewReviewSource,
     ReviewProvenance, ReviewSource, SourceKind,
 };
+pub use crate::entities::session::SessionReply;
 pub use crate::entities::shown::{brief_hash, sha256_hex, shown_of};
 pub use crate::error::{Result, StoreError};
 pub use crate::migrations::newest_version;
