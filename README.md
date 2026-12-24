@@ -702,8 +702,9 @@ a finding that changed. `draft versions` lists them and `draft show --version` p
 its blocks. No command changes, deletes or brings back a version.
 
 The developer does that on the Draft page: "Earlier versions" lists them, and "Bring back" makes
-one the draft again. The draft that was there stays in the list, and decisions about findings stay
-as they are. A version brought back counts as their edit. After a send-back it waits for the
+one the draft again. The draft that was there stays in the list. A finding that was cut since stays
+out, except in a version the developer typed: that is one text and comes back as it was, so the list
+says at that version which finding would post again, or has an old grade. A version brought back counts as their edit. After a send-back it waits for the
 session, as a save does: the session finishes the draft, and then it can be signed off. Once the
 draft is signed off, nothing is brought back.
 

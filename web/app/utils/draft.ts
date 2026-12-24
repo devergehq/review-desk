@@ -781,6 +781,20 @@ export function savedLine(edits: { finding_seq: number }[]): string {
   return `Saved. Your edits to ${findings === 1 ? 'a finding' : `${findings} findings`} count as feedback.`
 }
 
+/**
+ * What bringing a version back would undo, said at the version — DEV-1776. A version that is one
+ * text comes back as it was, with a finding that was taken out since, or with its old grade.
+ */
+export function versionNotes(one: DraftVersion): string[] {
+  return one.changed_since.map(({ finding_key, change, was, now }) => {
+    if (change === 'regraded') {
+      return `This text still says ${SEVERITY_LABELS[was!]} for ${finding_key}. You changed it to ${SEVERITY_LABELS[now!]} later.`
+    }
+    const taken = change === 'taken_out_by_developer' ? 'you took it out' : 'it was taken out'
+    return `${finding_key} is in this text, although ${taken} later. It would post again.`
+  })
+}
+
 /** What made a version, in a few words. */
 export function versionBy(one: DraftVersion): string {
   switch (one.written_by) {

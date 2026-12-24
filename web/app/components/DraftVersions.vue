@@ -62,8 +62,8 @@ defineExpose({ show })
       v-else
       class="rd-meta help"
     >
-      Bringing a version back keeps the draft you have now in this list. Your decisions about
-      findings stay as they are.
+      Bringing a version back keeps the draft you have now in this list. You get the text as it
+      was then.
     </p>
 
     <ol class="list">
@@ -72,37 +72,45 @@ defineExpose({ show })
         :key="one.version"
         class="version"
       >
-        <details
-          class="fold"
-          @toggle="opened.add(one.version)"
-        >
-          <summary class="row">
-            <span class="number">Version {{ one.version }}</span>
-            <span class="rd-meta">{{ versionBy(one) }}</span>
-            <span class="rd-meta when">{{ dayAndTime(one.written_at) }}</span>
-          </summary>
-          <div
-            v-if="opened.has(one.version)"
-            class="text"
-          >
-            <MarkdownView :source="one.body" />
-            <template v-if="one.comments.length > 0">
-              <p class="rd-label">
-                On the code
-              </p>
-              <div
-                v-for="comment in one.comments"
-                :key="comment.finding_key"
-                class="comment"
-              >
-                <p class="comment-title">
-                  {{ [comment.finding_key, comment.title].filter(Boolean).join(' · ') }}
+        <div class="what">
+          <details @toggle="opened.add(one.version)">
+            <summary class="row">
+              <span class="number">Version {{ one.version }}</span>
+              <span class="rd-meta">{{ versionBy(one) }}</span>
+              <span class="rd-meta when">{{ dayAndTime(one.written_at) }}</span>
+            </summary>
+            <div
+              v-if="opened.has(one.version)"
+              class="text"
+            >
+              <MarkdownView :source="one.body" />
+              <template v-if="one.comments.length > 0">
+                <p class="rd-label">
+                  On the code
                 </p>
-                <MarkdownView :source="comment.text" />
-              </div>
-            </template>
-          </div>
-        </details>
+                <div
+                  v-for="comment in one.comments"
+                  :key="comment.finding_key"
+                  class="comment"
+                >
+                  <p class="comment-title">
+                    {{ [comment.finding_key, comment.title].filter(Boolean).join(' · ') }}
+                  </p>
+                  <MarkdownView :source="comment.text" />
+                </div>
+              </template>
+            </div>
+          </details>
+          <template v-if="!settled">
+            <p
+              v-for="note in versionNotes(one)"
+              :key="note"
+              class="note"
+            >
+              {{ note }}
+            </p>
+          </template>
+        </div>
         <button
           v-if="!settled"
           type="button"
@@ -159,7 +167,7 @@ defineExpose({ show })
   border-bottom: 1px solid var(--rd-line);
 }
 
-.fold {
+.what {
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -174,6 +182,11 @@ defineExpose({ show })
 .number {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.note {
+  margin: 2px 0 6px;
+  max-width: var(--rd-measure);
 }
 
 .when {

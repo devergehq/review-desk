@@ -9,8 +9,8 @@ use std::thread;
 use common::{db_path, new_review, posted, shown, temp_store};
 use review_desk_store::{
     Actor, DecidedBy, Decision, Disposition, DraftStatus, DraftStory, DraftWriter, FindingCarry,
-    FindingDecision, FindingHunk, HunkLine, HunkLineMarker, NewDraft, NewDraftSection, NewFinding,
-    ReviewEvent, RoundStatus, Severity, Store, StoreError,
+    FindingChange, FindingDecision, FindingHunk, HunkLine, HunkLineMarker, NewDraft,
+    NewDraftSection, NewFinding, ReviewEvent, RoundStatus, Severity, Store, StoreError,
 };
 
 const AGENTS: &str = "The approach fits the ticket.\n\nOne thing is not checked yet.";
@@ -1172,4 +1172,191 @@ fn an_approved_or_posted_draft_is_as_closed_as_before() {
             posted(&store, id);
         }
     }
+}
+
+// -- what bringing a version back would undo ----
+
+fn changes(store: &Store, id: i64) -> Vec<(i64, i64, FindingChange)> {
+    store
+        .draft_history(id)
+        .unwrap()
+        .changed_since
+        .into_iter()
+        .map(|one| (one.version, one.finding_seq, one.change))
+        .collect()
+}
+
+const THEY_TOOK_IT_OUT: FindingChange = FindingChange::TakenOut { by_developer: true };
+const TAKEN_OUT: FindingChange = FindingChange::TakenOut {
+    by_developer: false,
+};
+
+const MINE: &str = "I like the approach.\n\nOne thing is not checked yet.";
+
+/// Version 1 with blocks, version 2 typed, version 3 with their changes in blocks, then `act`.
+fn typed_and_then(act: impl FnOnce(&Store, i64)) -> (tempfile::TempDir, Store, i64) {
+    let (dir, store) = temp_store();
+    let id = a_review(&store);
+    an_edited_draft(&store, id);
+    store
+        .put_draft_from_session(id, blocks(MINE, BOTH), Some(2))
+        .unwrap();
+    assert_eq!(changes(&store, id), []);
+    act(&store, id);
+    (dir, store, id)
+}
+
+fn decide(store: &Store, id: i64, decision: FindingDecision) {
+    let decision = Decision {
+        note: Some("Checked it.".to_string()),
+        ..Decision::of(decision)
+    };
+    store
+        .decide_finding(id, 2, &decision, Actor::Developer)
+        .unwrap();
+}
+
+#[test]
+fn a_typed_version_says_which_finding_they_took_out_since() {
+    let ways: [(&str, fn(&Store, i64)); 4] = [
+        ("cut", |store, id| decide(store, id, FindingDecision::Cut)),
+        ("withdrawn", |store, id| {
+            decide(store, id, FindingDecision::Withdraw)
+        }),
+        ("ticketed", |store, id| {
+            decide(store, id, FindingDecision::ToTicket)
+        }),
+        ("moved on the page", |store, id| {
+            store
+                .set_finding_disposition(id, 2, Disposition::HeldBack, None)
+                .unwrap();
+        }),
+    ];
+    for (what, act) in ways {
+        let (_dir, store, id) = typed_and_then(act);
+        // Not version 1: its blocks are composed again, so F2 stays out.
+        assert_eq!(changes(&store, id), [(2, 2, THEY_TOOK_IT_OUT)], "{what}");
+        // It is true: the text comes back as it was, with the finding in it.
+        let typed = store.draft_version(id, 2).unwrap().body;
+        assert!(!store.get_draft(id).unwrap().body.contains("· F2"));
+        assert_eq!(store.bring_back_draft(id, 2).unwrap().body, typed, "{what}");
+        assert!(typed.contains("### Should · F2"), "{what}");
+        // It is in the draft now, so bringing another version back adds nothing.
+        assert_eq!(changes(&store, id), [], "{what}");
+    }
+}
+
+#[test]
+fn a_typed_version_does_not_say_they_did_what_a_session_did() {
+    let (_dir, store, id) = typed_and_then(|store, id| {
+        store
+            .move_finding_from_session(id, 2, Disposition::HeldBack, None)
+            .unwrap();
+    });
+    assert_eq!(changes(&store, id), [(2, 2, TAKEN_OUT)]);
+    // Raised again, it posts anyway.
+    decide(&store, id, FindingDecision::Keep);
+    assert_eq!(changes(&store, id), []);
+}
+
+#[test]
+fn a_typed_version_says_which_grade_they_changed_since() {
+    let regrade = |store: &Store, id, severity| {
+        let decision = Decision {
+            severity: Some(severity),
+            ..Decision::of(FindingDecision::Regrade)
+        };
+        store
+            .decide_finding(id, 2, &decision, Actor::Developer)
+            .unwrap();
+    };
+    let (_dir, store, id) = typed_and_then(|store, id| regrade(store, id, Severity::Nit));
+    let change = FindingChange::Regraded {
+        was: Severity::Should,
+        now: Severity::Nit,
+    };
+    assert_eq!(changes(&store, id), [(2, 2, change)]);
+    assert!(store.get_draft(id).unwrap().body.contains("### Nit · F2"));
+    regrade(&store, id, Severity::Should);
+    assert_eq!(changes(&store, id), []);
+
+    // A grade they typed into a heading themselves is no change of the finding.
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let draft = store.put_draft(id, blocks(AGENTS, BOTH)).unwrap();
+    let text = draft.body.replace("### Should · F2", "### Nit · F2");
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), Some(2))
+        .unwrap();
+    assert_eq!(changes(&store, id), []);
+}
+
+#[test]
+fn a_row_of_the_index_is_the_finding_too_and_a_title_that_names_one_is_not() {
+    let row = "| 🟠 Should · F2 | here | Like · F1 · before | Open · on the code |";
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    store
+        .put_draft(id, typed(format!("Look.\n\n{row}")))
+        .unwrap();
+    store
+        .save_edited_draft(id, typed("Nothing."), None)
+        .unwrap();
+    for seq in [1, 2] {
+        store
+            .set_finding_disposition(id, seq, Disposition::HeldBack, None)
+            .unwrap();
+    }
+    assert_eq!(changes(&store, id), [(1, 2, THEY_TOOK_IT_OUT)]);
+}
+
+#[test]
+fn a_cut_after_a_send_back_is_theirs_too() {
+    // The rewrite after a send-back ends the edit, so only the decision says who it was.
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    an_edited_draft(&store, id);
+    store
+        .send_back_draft(id, "Shorter", &shown(&store, id))
+        .unwrap();
+    store
+        .put_draft_from_session(id, blocks("Short.", BOTH), Some(2))
+        .unwrap();
+    assert_eq!(store.draft_edit(id).unwrap(), None);
+    decide(&store, id, FindingDecision::Cut);
+    assert_eq!(changes(&store, id), [(2, 2, THEY_TOOK_IT_OUT)]);
+}
+
+#[test]
+fn a_grade_is_said_only_when_it_changed_after_that_version() {
+    let regrade = Decision {
+        severity: Some(Severity::Nit),
+        ..Decision::of(FindingDecision::Regrade)
+    };
+    let (dir, store, id) = typed_and_then(|store, id| {
+        store
+            .decide_finding(id, 2, &regrade, Actor::Developer)
+            .unwrap();
+    });
+    let decided_at = |seconds: i64| {
+        rusqlite::Connection::open(db_path(&dir))
+            .unwrap()
+            .execute(
+                "UPDATE outcomes SET occurred_at = ?2 WHERE review_id = ?1",
+                rusqlite::params![id, store.get_draft(id).unwrap().updated_at + seconds],
+            )
+            .unwrap();
+    };
+    let change = FindingChange::Regraded {
+        was: Severity::Should,
+        now: Severity::Nit,
+    };
+    // Said at the earlier version, and not of the draft that it became.
+    store.bring_back_draft(id, 2).unwrap();
+    decided_at(1000);
+    assert_eq!(changes(&store, id), [(2, 2, change)]);
+    // Typed after the decision, the old grade is their own word and no change since.
+    decided_at(-1000);
+    assert_eq!(changes(&store, id), []);
 }

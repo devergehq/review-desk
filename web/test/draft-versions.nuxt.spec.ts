@@ -3,7 +3,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 
 import DraftVersions from '../app/components/DraftVersions.vue'
 import type { DraftHistory, DraftVersion } from '../app/types/desk'
-import { draftStory, savedLine, versionBy } from '../app/utils/draft'
+import { draftStory, savedLine, versionBy, versionNotes } from '../app/utils/draft'
 import { dayAndTime } from '../app/utils/format'
 
 /* DEV-1776: the line above the draft, and the way back to an earlier version. */
@@ -11,7 +11,7 @@ import { dayAndTime } from '../app/utils/format'
 const AT = '2026-10-08T03:20:00Z'
 
 function version(number: number, written_by: DraftVersion['written_by']): DraftVersion {
-  return { version: number, written_by, written_at: AT, body: `Text of version ${number}.`, comments: [] }
+  return { version: number, written_by, written_at: AT, body: `Text of version ${number}.`, comments: [], changed_since: [] }
 }
 
 const history: DraftHistory = {
@@ -69,7 +69,7 @@ describe('the earlier versions', () => {
   it('shows the text of one, with what it said on the code', async () => {
     const list = await mountSuspended(DraftVersions, { props: { history, ...quiet } })
     expect(list.text()).not.toContain('Text of version 1.')
-    await list.findAll('.fold')[1]!.trigger('toggle')
+    await list.findAll('.version details')[1]!.trigger('toggle')
     expect(list.text()).toContain('Text of version 1.')
     expect(list.text()).toContain('F2 · Two bills')
     expect(list.text()).toContain('On the line.')
@@ -79,6 +79,35 @@ describe('the earlier versions', () => {
     const list = await mountSuspended(DraftVersions, { props: { history, ...quiet } })
     await list.findAll('button')[1]!.trigger('click')
     expect(list.emitted('bringBack')).toEqual([[1]])
+  })
+
+  it('says before the press what a version would undo', async () => {
+    const since = [
+      { finding_key: 'F2', change: 'taken_out_by_developer' as const, was: null, now: null },
+      { finding_key: 'F3', change: 'taken_out' as const, was: null, now: null },
+      { finding_key: 'F4', change: 'regraded' as const, was: 'should' as const, now: 'nit' as const },
+    ]
+    const notes = [
+      'F2 is in this text, although you took it out later. It would post again.',
+      'F3 is in this text, although it was taken out later. It would post again.',
+      'This text still says Should for F4. You changed it to Nit later.',
+    ]
+    const [first, ...rest] = history.versions
+    const told = { ...history, versions: [{ ...first!, changed_since: since }, ...rest] }
+    expect(versionNotes(told.versions[0]!)).toEqual(notes)
+
+    const list = await mountSuspended(DraftVersions, { props: { history: told, ...quiet } })
+    const [second, one] = list.findAll('.version')
+    expect(one!.findAll('.note').map(note => note.text())).toEqual(notes)
+    expect(one!.find('details').attributes('open')).toBeUndefined()
+    expect(second!.findAll('.note')).toHaveLength(0)
+    expect(list.find('.help').text().replace(/\s+/g, ' ')).toBe(
+      'Bringing a version back keeps the draft you have now in this list. You get the text as it was then.',
+    )
+
+    /* Nothing comes back into a draft that is signed off, so nothing would post again. */
+    const settled = await mountSuspended(DraftVersions, { props: { history: told, ...quiet, settled: true } })
+    expect(settled.findAll('.note')).toHaveLength(0)
   })
 
   it('waits while there is unsaved typing, and offers nothing once it is signed off', async () => {

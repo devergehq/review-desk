@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, StoreError};
 use crate::model::{
-    DecidedBy, Draft, DraftSection, DraftSectionKind, DraftStatus, DraftWriter, NewDraft,
-    NewDraftSection, Timestamp,
+    Actor, DecidedBy, Draft, DraftSection, DraftSectionKind, DraftStatus, DraftWriter, NewDraft,
+    NewDraftSection, OutcomeKind, Severity, Timestamp,
 };
 use crate::write::Write;
 use crate::Store;
@@ -105,6 +105,29 @@ pub struct DraftHistory {
     pub at: Option<Timestamp>,
     /// The version a session wrote while the developer typed the draft that is there now.
     pub meanwhile: Option<i64>,
+    /// What bringing an earlier version back would undo, by version and finding.
+    pub changed_since: Vec<ChangedSince>,
+}
+
+/// A finding that an earlier version still has in its text the way it was then.
+///
+/// Only a version that is one text can say so, as the editor saves it: a version with blocks is
+/// composed again from the findings as they are now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChangedSince {
+    pub version: i64,
+    pub finding_seq: i64,
+    pub change: FindingChange,
+}
+
+/// What happened to a finding after a version was written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FindingChange {
+    /// It does not post any more. `by_developer` only when the record says that it was them.
+    TakenOut { by_developer: bool },
+    /// The developer gave it another grade.
+    Regraded { was: Severity, now: Severity },
 }
 
 impl DraftEdit {
@@ -410,7 +433,9 @@ impl Store {
     ///
     /// The draft that was there stays as a version, and so does the one brought back. What it
     /// changes counts as the developer's edit, so a session has to respect it like one they
-    /// typed. A decision about a finding stays as it is: one that was cut since does not post.
+    /// typed. In a version with blocks, a finding that was cut since does not post. A version that
+    /// is one text comes back as it was, and [`DraftHistory::changed_since`] says beforehand which
+    /// findings that concerns.
     pub fn bring_back_draft(&self, review_id: i64, version: i64) -> Result<Draft> {
         let write = Write::begin(&self.conn)?;
         let held = self.get_draft(review_id)?;
@@ -506,8 +531,65 @@ impl Store {
             meanwhile: edit.filter(|_| edited).and_then(|edit| edit.meanwhile),
             story: told.map(|(story, _)| story),
             at: told.map(|(_, at)| at),
+            changed_since: self.changed_since(&draft, &versions)?,
             versions,
         })
+    }
+
+    /// What bringing each earlier version back would undo.
+    fn changed_since(&self, draft: &Draft, versions: &[DraftVersion]) -> Result<Vec<ChangedSince>> {
+        let findings = self.list_findings(draft.review_id)?;
+        let decided = self.list_outcomes(draft.review_id)?;
+        let taken_out = self
+            .held_edit(draft.review_id)?
+            .map(|edit| edit.findings_out)
+            .unwrap_or_default();
+        let theirs = |seq: i64, kinds: &[OutcomeKind], since: Timestamp| {
+            decided.iter().any(|one| {
+                one.finding_seq == seq
+                    && one.actor == Actor::Developer
+                    && kinds.contains(&one.kind)
+                    && one.occurred_at >= since
+            })
+        };
+        let in_it_now = named_in(&draft.body);
+        let mut found = Vec::new();
+        for one in versions.iter().rev().skip(1).rev() {
+            let named = named_in(&one.own_text());
+            for finding in &findings {
+                let seq = finding.seq;
+                let Some(grades) = named.get(&seq) else {
+                    continue;
+                };
+                let was = grades.iter().find(|was| **was != finding.severity);
+                let change = if !finding.is_posted() {
+                    // A draft that still has it posts it either way.
+                    if in_it_now.contains_key(&seq) {
+                        continue;
+                    }
+                    FindingChange::TakenOut {
+                        by_developer: taken_out.contains(&seq)
+                            || finding.round_status_by == Some(DecidedBy::Developer)
+                            || theirs(seq, TAKES_IT_OUT, Timestamp::MIN),
+                    }
+                } else if let Some(was) =
+                    was.filter(|_| theirs(seq, &[OutcomeKind::Regraded], one.written_at))
+                {
+                    FindingChange::Regraded {
+                        was: *was,
+                        now: finding.severity,
+                    }
+                } else {
+                    continue;
+                };
+                found.push(ChangedSince {
+                    version: one.version,
+                    finding_seq: seq,
+                    change,
+                });
+            }
+        }
+        Ok(found)
     }
 
     /// What a new change of the developer is added to.
@@ -922,6 +1004,35 @@ fn headed(body: &str) -> BTreeSet<i64> {
         .collect()
 }
 
+/// The developer's decisions after which a finding does not post.
+const TAKES_IT_OUT: &[OutcomeKind] = &[
+    OutcomeKind::Cut,
+    OutcomeKind::Ticketed,
+    OutcomeKind::Rejected,
+    OutcomeKind::Withdrawn,
+];
+
+/// The findings a text names in a heading or a row of the index, with the grades it gives them.
+fn named_in(text: &str) -> BTreeMap<i64, Vec<Severity>> {
+    let mut found: BTreeMap<i64, Vec<Severity>> = BTreeMap::new();
+    for line in lines(text) {
+        // Of a row, the first cell: the title in another one may name a finding too.
+        let named = match line.strip_prefix('|') {
+            Some(row) => format!("## {}", row.split('|').next().unwrap_or_default()),
+            None => line,
+        };
+        for seq in headed(&named) {
+            let grade = named.split('·').next().unwrap_or_default().trim();
+            found.entry(seq).or_default().extend(
+                Severity::ALL
+                    .iter()
+                    .filter(|one| grade.ends_with(one.label())),
+            );
+        }
+    }
+    found
+}
+
 /// The finding and the title of a heading as Review Desk writes it: `### Should · F1 · Title`.
 fn heading(line: &str) -> Option<(i64, &str)> {
     let mut parts = line.strip_prefix("##")?.splitn(3, '·').skip(1);
@@ -1000,6 +1111,19 @@ impl From<DraftSection> for KeptSection {
 }
 
 impl DraftVersion {
+    /// The text that comes back as it was. What is in a finding's block is composed again.
+    fn own_text(&self) -> String {
+        if self.sections.is_empty() {
+            return self.body.clone();
+        }
+        self.sections
+            .iter()
+            .filter(|block| block.finding_seq.is_none())
+            .map(|block| block.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     /// The findings whose text goes on the code: posted, and not in the body.
     pub fn comments(&self) -> Vec<&KeptSection> {
         let headed = headed(&self.body);

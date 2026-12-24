@@ -20,11 +20,11 @@ use review_desk_store::{
     BriefFlowBox, BriefFlowRow, BriefOpenChoice, BriefOption, BriefOptionVerdict, BriefPart,
     BriefPartFile, BriefProblem, BriefSupportTable, DescriptionLintResult, Disposition, Draft,
     DraftHistory, DraftLint, DraftSection, DraftThread, DuplicateRounds, ExtraRound, FileChange,
-    Finding, FindingHunk, FindingInRound, HeadUpdate, HeadUpdates, LayerFact, LeftTheDesk,
-    NitTicket, NotForSigning, Outcome, PostedReview, ProblemStatement, RepoSummary, Review,
-    ReviewAtStep, ReviewLayer, ReviewLayerName, ReviewLayerRun, ReviewProvenance, ReviewSource,
-    ReviewTimings, RoundCommit, RoundRef, RoundStatusCounts, RoundSummary, Rule, RuleCounts,
-    RuleScope, RuleStage, RulesSummary, Severity, Timestamp,
+    Finding, FindingChange, FindingHunk, FindingInRound, HeadUpdate, HeadUpdates, LayerFact,
+    LeftTheDesk, NitTicket, NotForSigning, Outcome, PostedReview, ProblemStatement, RepoSummary,
+    Review, ReviewAtStep, ReviewLayer, ReviewLayerName, ReviewLayerRun, ReviewProvenance,
+    ReviewSource, ReviewTimings, RoundCommit, RoundRef, RoundStatusCounts, RoundSummary, Rule,
+    RuleCounts, RuleScope, RuleStage, RulesSummary, Severity, Timestamp,
 };
 use serde_json::{json, Value};
 
@@ -1061,12 +1061,33 @@ pub fn draft_history(history: &DraftHistory) -> Value {
                     })
                 })
                 .collect();
+            let since: Vec<Value> = history
+                .changed_since
+                .iter()
+                .filter(|since| since.version == one.version)
+                .map(|since| {
+                    let (change, was, now) = match since.change {
+                        FindingChange::TakenOut { by_developer: true } => {
+                            ("taken_out_by_developer", None, None)
+                        }
+                        FindingChange::TakenOut { .. } => ("taken_out", None, None),
+                        FindingChange::Regraded { was, now } => ("regraded", Some(was), Some(now)),
+                    };
+                    json!({
+                        "finding_key": finding_key(since.finding_seq),
+                        "change": change,
+                        "was": was,
+                        "now": now,
+                    })
+                })
+                .collect();
             json!({
                 "version": one.version,
                 "written_by": one.written_by,
                 "written_at": rfc3339(one.written_at),
                 "body": one.body,
                 "comments": comments,
+                "changed_since": since,
             })
         })
         .collect();

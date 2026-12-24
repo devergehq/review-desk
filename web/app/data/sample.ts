@@ -474,7 +474,7 @@ function historyOf(detail: DraftDetail): DraftHistory {
     story: null,
     at: null,
     meanwhile: null,
-    versions: [{ version: 1, written_by: 'session', written_at: updated_at, body, comments: [] }],
+    versions: [{ version: 1, written_by: 'session', written_at: updated_at, body, comments: [], changed_since: [] }],
   }
   kept.set(detail, first)
   return first
@@ -492,7 +492,7 @@ function asEdited(
   detail.draft.updated_at = at
   if (history.versions.at(-1)!.body === body) return
   const version = history.versions.length + 1
-  history.versions.push({ version, written_by: by, written_at: at, body, comments: [] })
+  history.versions.push({ version, written_by: by, written_at: at, body, comments: [], changed_since: [] })
   history.story = by === 'developer' ? 'edited' : 'brought_back'
   history.at = at
 }

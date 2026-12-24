@@ -5300,7 +5300,7 @@ components:
     DraftVersion:
       type: object
       additionalProperties: false
-      required: [version, written_by, written_at, body, comments]
+      required: [version, written_by, written_at, body, comments, changed_since]
       properties:
         version: { type: integer, format: int64, minimum: 1 }
         written_by:
@@ -5325,6 +5325,35 @@ components:
               finding_key: { type: string }
               title: { type: [string, 'null'] }
               text: { type: string }
+        changed_since:
+          type: array
+          description: |
+            What bringing this version back would undo. Empty for the draft as it is, and for a
+            version with blocks, which is composed from the findings as they are now.
+          items:
+            type: object
+            additionalProperties: false
+            required: [finding_key, change, was, now]
+            properties:
+              finding_key: { type: string }
+              change:
+                type: string
+                enum: [taken_out_by_developer, taken_out, regraded]
+                description: |
+                  `taken_out_by_developer` and `taken_out`: this text has the finding, and the
+                  draft does not post it now. The second is for an agent, and for a finding whose
+                  record does not say who it was. `regraded`: this text has the grade it had
+                  before the developer changed it.
+              was:
+                description: The grade in this text. Null unless `change` is `regraded`.
+                oneOf:
+                  - { $ref: '#/components/schemas/Severity' }
+                  - type: 'null'
+              now:
+                description: The grade it has now. Null unless `change` is `regraded`.
+                oneOf:
+                  - { $ref: '#/components/schemas/Severity' }
+                  - type: 'null'
 
     SendBackDraftRequest:
       type: object
