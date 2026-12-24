@@ -2247,8 +2247,14 @@ INSERT INTO draft_versions (review_id, version, body, sections, written_at)
 SELECT d.review_id, 1, d.body,
        (SELECT json_group_array(json_object(
             'kind', kind, 'finding_seq', finding_seq, 'title', title, 'text', text,
-            'agent_title', agent_title, 'agent_text', agent_text))
-          FROM (SELECT * FROM draft_sections WHERE review_id = d.review_id ORDER BY position)),
+            'agent_title', agent_title, 'agent_text', agent_text,
+            'posted', json(CASE WHEN kind = 'prose' OR (disposition = 'in_draft'
+                                     AND round_status IN ('new', 'still_open'))
+                                THEN 'true' ELSE 'false' END)))
+          FROM (SELECT s.*, f.disposition, f.round_status
+                  FROM draft_sections s
+                  LEFT JOIN findings f ON f.review_id = s.review_id AND f.seq = s.finding_seq
+                 WHERE s.review_id = d.review_id ORDER BY s.position)),
        d.updated_at
   FROM drafts d;
 "#,

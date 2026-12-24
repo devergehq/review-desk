@@ -32,6 +32,22 @@ pub enum SessionReply<'a> {
     Contract(&'a str),
 }
 
+/// Refuse a change that took a finding out of the draft with words of the developer in it.
+///
+/// Asked after the change and before it is committed, so what counts as posted is said once, by
+/// [`Finding::is_posted`].
+fn refuse_if_lost(finding: &Finding, theirs: bool, act: &'static str) -> Result<()> {
+    if finding.is_posted() || !theirs {
+        return Ok(());
+    }
+    Err(StoreError::DeveloperDecided {
+        review_id: finding.review_id,
+        seq: finding.seq,
+        decision: "edited its text".to_string(),
+        act,
+    })
+}
+
 impl Store {
     /// Do several writes as one: all of them land, or none.
     pub fn all_or_nothing<T, E: From<StoreError>>(
@@ -123,7 +139,9 @@ impl Store {
     ) -> Result<Finding> {
         let write = Write::begin(&self.conn)?;
         self.refuse_if_decided(review_id, seq, "move it")?;
+        let theirs = self.has_their_words(review_id, seq)?;
         let moved = self.set_finding_disposition(review_id, seq, disposition, reason)?;
+        refuse_if_lost(&moved, theirs, "move it")?;
         write.commit()?;
         Ok(moved)
     }
@@ -137,7 +155,9 @@ impl Store {
     ) -> Result<Finding> {
         let write = Write::begin(&self.conn)?;
         self.refuse_if_decided(review_id, seq, "say what became of it in this round")?;
+        let theirs = self.has_their_words(review_id, seq)?;
         let changed = self.set_finding_round_status(review_id, seq, carry)?;
+        refuse_if_lost(&changed, theirs, "say that it is not open any more")?;
         write.commit()?;
         Ok(changed)
     }
@@ -153,10 +173,13 @@ impl Store {
         carry: &FindingCarry,
     ) -> Result<Finding> {
         let write = Write::begin(&self.conn)?;
+        let mut theirs = false;
         if self.find_finding(into_review_id, seq)?.is_some() {
             self.refuse_if_decided(into_review_id, seq, "carry it into this round again")?;
+            theirs = self.has_their_words(into_review_id, seq)?;
         }
         let carried = self.carry_finding(from_review_id, into_review_id, seq, carry)?;
+        refuse_if_lost(&carried, theirs, "carry it into this round again")?;
         write.commit()?;
         Ok(carried)
     }

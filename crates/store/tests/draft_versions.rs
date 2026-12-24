@@ -8,9 +8,9 @@ use std::thread;
 
 use common::{db_path, new_review, posted, shown, temp_store};
 use review_desk_store::{
-    Actor, Decision, Disposition, DraftStatus, DraftWriter, FindingDecision, FindingHunk, HunkLine,
-    HunkLineMarker, NewDraft, NewDraftSection, NewFinding, ReviewEvent, Severity, Store,
-    StoreError,
+    Actor, DecidedBy, Decision, Disposition, DraftStatus, DraftWriter, FindingCarry,
+    FindingDecision, FindingHunk, HunkLine, HunkLineMarker, NewDraft, NewDraftSection, NewFinding,
+    ReviewEvent, RoundStatus, Severity, Store, StoreError,
 };
 
 const AGENTS: &str = "The approach fits the ticket.\n\nOne thing is not checked yet.";
@@ -414,6 +414,233 @@ fn rewritten_words_that_sit_on_a_code_line_outlive_a_save_in_the_editor() {
         .unwrap();
     // It is a comment on the line again.
     assert_eq!(store.draft_threads(id).unwrap().len(), 1);
+}
+
+/// The developer edits the text of F2, and a session takes that in with its blocks.
+fn their_words_in_f2(store: &Store, id: i64) -> (i64, NewDraft) {
+    let draft = store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), None)
+        .unwrap()
+        .draft;
+    let text = draft.body.replace(BOTH[1].1, THEIRS);
+    assert_ne!(text, draft.body);
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    let edit = store.draft_edit(id).unwrap().unwrap().version;
+    let taken_in = blocks(AGENTS, &[BOTH[0], (2, THEIRS)]);
+    store
+        .put_draft_from_session(id, taken_in.clone(), Some(edit))
+        .unwrap();
+    (edit, taken_in)
+}
+
+const THEIRS: &str = "My own words on the name.";
+
+#[test]
+fn a_session_cannot_take_their_words_out_with_the_finding() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let (edit, taken_in) = their_words_in_f2(&store, id);
+    let before = store.get_draft(id).unwrap();
+    let fixed = FindingCarry {
+        status: RoundStatus::Fixed,
+        by: DecidedBy::Agent,
+        checked: None,
+        commit: None,
+    };
+    for error in [
+        store
+            .move_finding_from_session(id, 2, Disposition::HeldBack, None)
+            .unwrap_err(),
+        store
+            .finding_became_from_session(id, 2, &fixed)
+            .unwrap_err(),
+    ] {
+        assert!(
+            matches!(error, StoreError::DeveloperDecided { seq: 2, .. }),
+            "{error}"
+        );
+    }
+    assert_eq!(store.get_draft(id).unwrap(), before);
+    assert_eq!(store.draft_versions(id).unwrap().len(), 3);
+
+    // A finding without a word of theirs is still the session's to move.
+    store
+        .move_finding_from_session(id, 1, Disposition::HeldBack, None)
+        .unwrap();
+    store
+        .move_finding_from_session(id, 1, Disposition::InDraft, None)
+        .unwrap();
+    store
+        .put_draft_from_session(id, taken_in, Some(edit))
+        .unwrap();
+
+    // Sent back, the draft is the session's to change.
+    store
+        .send_back_draft(id, "Without F2", &shown(&store, id))
+        .unwrap();
+    store
+        .move_finding_from_session(id, 2, Disposition::HeldBack, None)
+        .unwrap();
+}
+
+#[test]
+fn a_finding_they_cut_later_takes_its_words_out_of_what_is_asked_for() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let (edit, _) = their_words_in_f2(&store, id);
+    let cut = Decision::of(FindingDecision::Cut);
+    store.decide_finding(id, 2, &cut, Actor::Developer).unwrap();
+    store
+        .put_draft_from_session(id, blocks(AGENTS, &BOTH[..1]), Some(edit))
+        .unwrap();
+
+    // The same when the draft is still the text they typed. It has no block to cut, so they
+    // hold the finding back.
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let draft = store.put_draft(id, blocks(AGENTS, BOTH)).unwrap();
+    let text = draft
+        .body
+        .replace(BOTH[1].1, THEIRS)
+        .replace("The approach fits the ticket.", "I like the approach.");
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    store
+        .set_finding_disposition(id, 2, Disposition::HeldBack, Some("Not sure".to_string()))
+        .unwrap();
+    // What they typed outside the finding is asked for as before.
+    let said = refused(store.put_draft_from_session(id, blocks(AGENTS, &BOTH[..1]), Some(2)));
+    assert!(said.contains("“I like the approach.”"), "{said}");
+    assert!(!said.contains(THEIRS), "{said}");
+    let prose = AGENTS.replace("The approach fits the ticket.", "I like the approach.");
+    store
+        .put_draft_from_session(id, blocks(&prose, &BOTH[..1]), Some(2))
+        .unwrap();
+
+    // A line they wrote in the finding and in the text around it still has its place there.
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let draft = store.put_draft(id, blocks(AGENTS, BOTH)).unwrap();
+    let text = draft
+        .body
+        .replace(BOTH[1].1, THEIRS)
+        .replace("The approach fits the ticket.", THEIRS);
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    let prose = AGENTS.replace("The approach fits the ticket.", THEIRS);
+    let both = blocks(&prose, &[BOTH[0], (2, THEIRS)]);
+    store.put_draft_from_session(id, both, Some(2)).unwrap();
+    store.decide_finding(id, 2, &cut, Actor::Developer).unwrap();
+    let said = refused(store.put_draft_from_session(id, blocks(AGENTS, &BOTH[..1]), Some(2)));
+    assert!(said.contains(THEIRS), "{said}");
+
+    // Raised again, it has its place back, and so do their words.
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let (edit, taken_in_again) = their_words_in_f2(&store, id);
+    store.decide_finding(id, 2, &cut, Actor::Developer).unwrap();
+    store
+        .decide_finding(
+            id,
+            2,
+            &Decision::of(FindingDecision::RaiseAgain),
+            Actor::Developer,
+        )
+        .unwrap();
+    let said = refused(store.put_draft_from_session(id, blocks(AGENTS, BOTH), Some(edit)));
+    assert!(said.contains(THEIRS), "{said}");
+    store
+        .put_draft_from_session(id, taken_in_again, Some(edit))
+        .unwrap();
+}
+
+#[test]
+fn words_they_gave_a_finding_later_are_the_ones_that_count() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let (edit, older) = their_words_in_f2(&store, id);
+    // One of the new words is a line they had taken out before.
+    let newest = format!("{}\n\nAnd it is in the export too.", BOTH[1].1);
+    let rewrite = Decision {
+        text: Some(newest.clone()),
+        ..Decision::of(FindingDecision::Rewrite)
+    };
+    store
+        .decide_finding(id, 2, &rewrite, Actor::Developer)
+        .unwrap();
+    let error = store
+        .put_draft_from_session(id, older, Some(edit))
+        .unwrap_err();
+    assert!(
+        matches!(error, StoreError::DeveloperDecided { seq: 2, .. }),
+        "{error}"
+    );
+    store
+        .put_draft_from_session(id, blocks(AGENTS, &[BOTH[0], (2, &newest)]), Some(edit))
+        .unwrap();
+
+    // They stay after an edit somewhere else in the text, which drops the blocks.
+    let body = store.get_draft(id).unwrap().body;
+    let text = body.replace("One thing is not checked yet.", "All of it is checked.");
+    assert_ne!(text, body);
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    let edit = store.draft_edit(id).unwrap().unwrap();
+    assert!(!edit.added.contains(&THEIRS.to_string()), "{edit:?}");
+    let prose = AGENTS.replace("One thing is not checked yet.", "All of it is checked.");
+    let said = refused(store.put_draft_from_session(
+        id,
+        blocks(&prose, &[BOTH[0], (2, "The agent's.")]),
+        Some(edit.version),
+    ));
+    assert!(said.contains("And it is in the export too."), "{said}");
+    store
+        .put_draft_from_session(
+            id,
+            blocks(&prose, &[BOTH[0], (2, &newest)]),
+            Some(edit.version),
+        )
+        .unwrap();
+}
+
+/// Review Desk writes the heading from the finding's grade, so a session cannot write another
+/// one. The title is its to write.
+#[test]
+fn a_grade_changed_in_a_heading_is_named_and_a_title_is_asked_for() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let draft = store.put_draft(id, blocks(AGENTS, BOTH)).unwrap();
+    let text = draft.body.replace(
+        "### Should · F2 · Title 2",
+        "### Nit · F2 · Names look alike",
+    );
+    assert_ne!(text, draft.body);
+    store.save_edited_draft(id, typed(text), None).unwrap();
+
+    let said = refused(store.put_draft_from_session(id, blocks(AGENTS, BOTH), Some(2)));
+    assert!(
+        said.contains("Give the block about F2 the title “Names look alike”"),
+        "{said}"
+    );
+    let mut titled = blocks(AGENTS, BOTH);
+    titled.sections.as_mut().unwrap()[2].title = Some("Names look alike".to_string());
+    let written = store.put_draft_from_session(id, titled, Some(2)).unwrap();
+    assert_eq!(written.not_in, ["### Nit · F2 · Names look alike"]);
+    assert_eq!(written.draft.body.matches("Names look alike").count(), 2);
+}
+
+#[test]
+fn a_kept_version_says_which_of_its_findings_posted() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    store.put_draft(id, blocks(AGENTS, BOTH)).unwrap();
+    store
+        .move_finding_from_session(id, 2, Disposition::HeldBack, None)
+        .unwrap();
+    let posted = |version: i64| {
+        let kept = store.draft_version(id, version).unwrap();
+        let of = |block: &review_desk_store::KeptSection| (block.finding_seq, block.posted);
+        kept.sections.iter().map(of).collect::<Vec<_>>()
+    };
+    assert_eq!(posted(1), [(None, true), (Some(1), true), (Some(2), true)]);
+    assert_eq!(posted(2), [(None, true), (Some(1), true), (Some(2), false)]);
 }
 
 // -- two writers -------------------------------------------------------------------

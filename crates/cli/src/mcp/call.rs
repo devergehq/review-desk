@@ -589,6 +589,9 @@ fn draft(store: &Store, given: &Value) -> Result<Value> {
     if !written.came_back.is_empty() {
         answer["user_had_removed"] = json!(written.came_back);
     }
+    if !written.not_in.is_empty() {
+        answer["user_changes_not_in"] = json!(written.not_in);
+    }
     Ok(answer)
 }
 

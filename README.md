@@ -712,7 +712,11 @@ review-desk draft put --review "$REVIEW" --sections blocks.json --after-edit 3
 The new draft has to hold every line they added, word for word, and no finding they took out. A
 line they removed may not come back in what the session writes. The refusal quotes the line. A
 line that Review Desk writes itself, such as a row of the index, or one of only a word or two is
-let through and listed as `came_back`.
+let through and listed as `came_back`. The grade in a heading comes from the finding: one the
+developer changed there is let through too, and listed under `not_in`.
+
+A session cannot take a finding with their words in it out of the draft. If the developer cuts or
+rewrites the finding afterwards, that counts, and the older words are not asked for any more.
 
 This holds for every later draft of the round too, until the developer sends the draft back. Then
 their words may change, because their note may ask for that, and their version is still kept.

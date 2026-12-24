@@ -222,15 +222,27 @@ pub fn run(command: &DraftCommand) -> Result<Report> {
             let held = store.draft_sections(*review)?;
 
             Ok(Report::new(
-                json!({ "draft": stored, "sections": held, "came_back": written.came_back }),
+                json!({
+                    "draft": stored,
+                    "sections": held,
+                    "came_back": written.came_back,
+                    "not_in": written.not_in,
+                }),
                 format!(
-                    "draft of review {} is {} ({} characters, {} {}){}",
+                    "draft of review {} is {} ({} characters, {} {}){}{}",
                     stored.review_id,
                     stored.status,
                     stored.body.len(),
                     held.len(),
                     if blocks { "blocks" } else { "block of prose" },
-                    came_back(&written.came_back)
+                    let_through(
+                        "the developer had removed these, and they are in it again",
+                        &written.came_back
+                    ),
+                    let_through(
+                        "the developer wrote these, and Review Desk writes them another way",
+                        &written.not_in
+                    )
                 ),
             ))
         }
@@ -332,15 +344,12 @@ pub fn run(command: &DraftCommand) -> Result<Report> {
     }
 }
 
-/// The lines the developer had removed that a new draft holds again.
-fn came_back(lines: &[String]) -> String {
+/// Lines of the developer's edit that a new draft was accepted without.
+fn let_through(what: &str, lines: &[String]) -> String {
     if lines.is_empty() {
         return String::new();
     }
-    format!(
-        "\nthe developer had removed these, and they are in it again: {}",
-        lines.join(" · ")
-    )
+    format!("\n{what}: {}", lines.join(" · "))
 }
 
 /// A version as it was: the body, then the text of each finding, which may be a comment on the
@@ -353,8 +362,13 @@ fn version_lines(kept: &DraftVersion) -> String {
     for block in &kept.sections {
         if let Some(seq) = block.finding_seq {
             out.push_str(&format!(
-                "\nF{seq} · {}\n{}\n",
+                "\nF{seq} · {}{}\n{}\n",
                 block.title.as_deref().unwrap_or_default(),
+                if block.posted {
+                    ""
+                } else {
+                    " (not in this draft)"
+                },
                 block.text
             ));
         }
