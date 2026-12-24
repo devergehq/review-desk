@@ -30,6 +30,7 @@ pub(crate) mod shown;
 pub(crate) mod suggestion;
 mod tidy;
 mod timings;
+pub(crate) mod versions;
 mod work;
 
 use crate::error::{Result, StoreError};

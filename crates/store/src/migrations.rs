@@ -2216,6 +2216,49 @@ ALTER TABLE findings ADD COLUMN rule_key TEXT;
 ALTER TABLE findings ADD COLUMN given_sha256 TEXT;
 "#,
     },
+    Migration {
+        version: 34,
+        name: "draft-versions",
+        sql: r#"
+-- **Every version of a draft** -- DEV-1776. A draft is replaced in place, so what was in it
+-- was gone. The newest version is the draft as it is; the ones before are what it was.
+--
+-- The blocks are kept with the body, because the text of a finding that sits on a line is not
+-- in the body. They are JSON and not rows: a version is read whole and never changed.
+--
+-- `written_by` is null on the versions this migration writes: nobody recorded who wrote those.
+CREATE TABLE draft_versions (
+    review_id  INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
+    version    INTEGER NOT NULL CHECK (version >= 1),
+    body       TEXT    NOT NULL,
+    sections   TEXT    NOT NULL CHECK (json_valid(sections)),
+    written_by TEXT CHECK (written_by IN ('session', 'developer', 'brought_back', 'decision', 'finding')),
+    written_at INTEGER NOT NULL,
+    PRIMARY KEY (review_id, version)
+);
+
+-- What the developer changed in the draft by hand, as JSON, while a new draft has to respect
+-- it. Null in every row that is there: nothing recorded who typed what.
+ALTER TABLE drafts ADD COLUMN user_edit TEXT;
+
+-- Each draft that is there becomes its own version 1. No row that is there changes. To undo
+-- it: drop the table and the column.
+INSERT INTO draft_versions (review_id, version, body, sections, written_at)
+SELECT d.review_id, 1, d.body,
+       (SELECT json_group_array(json_object(
+            'kind', kind, 'finding_seq', finding_seq, 'title', title, 'text', text,
+            'agent_title', agent_title, 'agent_text', agent_text,
+            'posted', json(CASE WHEN kind = 'prose' OR (disposition = 'in_draft'
+                                     AND round_status IN ('new', 'still_open'))
+                                THEN 'true' ELSE 'false' END)))
+          FROM (SELECT s.*, f.disposition, f.round_status
+                  FROM draft_sections s
+                  LEFT JOIN findings f ON f.review_id = s.review_id AND f.seq = s.finding_seq
+                 WHERE s.review_id = d.review_id ORDER BY s.position)),
+       d.updated_at
+  FROM drafts d;
+"#,
+    },
 ];
 
 /// The version a freshly created database lands on.

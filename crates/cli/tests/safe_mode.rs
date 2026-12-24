@@ -146,6 +146,7 @@ const COMMANDS: &[&str] = &[
     "layer set --review 1 --layer 1 --state done",
     "draft put --review 1 --file -",
     "draft show --review 1",
+    "draft versions --review 1",
     "draft handover --review 1",
     "draft posted --review 1 --github-review 5",
     "repo pr-assets --repo acme/portal",

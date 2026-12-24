@@ -250,6 +250,65 @@ fn a_decision_on_a_draft_written_as_one_block_says_so() {
 }
 
 #[test]
+fn a_save_in_the_editor_keeps_the_draft_a_session_wrote_meanwhile() {
+    let harness = common::start_with_no_github();
+    let id = common::seed(&harness.store).review_id;
+    let draft = format!("/reviews/{id}/draft");
+    let opened = harness.api("GET", &draft, None).json();
+    let began = opened["version"].as_i64().expect("a version");
+
+    // While the developer types, a session writes the draft.
+    let mut sections: Vec<review_desk_store::NewDraftSection> = harness
+        .store
+        .draft_sections(id)
+        .unwrap()
+        .into_iter()
+        .map(|block| review_desk_store::NewDraftSection {
+            kind: block.kind,
+            finding_seq: block.finding_seq,
+            title: block.title,
+            text: block.text,
+        })
+        .collect();
+    sections.push(review_desk_store::NewDraftSection::prose(
+        "The session found out more.",
+    ));
+    let theirs = harness
+        .store
+        .put_draft_from_session(
+            id,
+            review_desk_store::NewDraft {
+                body: String::new(),
+                status: review_desk_store::DraftStatus::Ready,
+                lint: None,
+                sections: Some(sections),
+            },
+            None,
+        )
+        .expect("nobody has edited it yet")
+        .draft;
+
+    let typed = format!(
+        "{}\nMy own last line.\n",
+        opened["draft"]["body"].as_str().unwrap()
+    );
+    let request = serde_json::json!({ "body": typed, "started_from": began });
+    let saved = harness.api("PUT", &draft, Some(&request.to_string()));
+    assert_eq!(saved.status, 200, "{}", saved.text());
+
+    // The answer is the draft that is there, and the session's text is kept.
+    let now = harness.api("GET", &draft, None).json();
+    assert_eq!(saved.json()["draft"]["body"], now["draft"]["body"]);
+    assert_eq!(saved.json()["version"], now["version"]);
+    let kept = harness.store.draft_versions(id).unwrap();
+    assert!(kept.iter().any(|one| one.body == theirs.body));
+    // What counts as the developer's is what they typed, not what the session added.
+    let edit = harness.store.draft_edit(id).unwrap().expect("an edit");
+    assert_eq!(edit.added, ["My own last line."]);
+    assert!(edit.removed.is_empty(), "{:?}", edit.removed);
+}
+
+#[test]
 fn a_decision_after_the_sign_off_is_refused() {
     let harness = common::start_with_no_github();
     let seeded = common::seed(&harness.store);

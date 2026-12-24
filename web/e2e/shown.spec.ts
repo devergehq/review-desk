@@ -29,6 +29,8 @@ let anotherId: number
 let redrawnId: number
 /* A fourth, with a nit held back, for the write that does not move the draft. */
 let ticketedId: number
+/* A fifth, which the developer edits while a session writes it. */
+let editedId: number
 
 function putDraft(text: string, review: number = reviewId) {
   const path = join(directory, `shown-body-${review}-${Date.now()}.json`)
@@ -70,6 +72,8 @@ test.beforeAll(async () => {
   cli(database, ['finding', 'add', '--review', String(redrawnId), '--file', nit])
   putDraft('The draft as it was when the page opened.', redrawnId)
   putDraft('The draft before the nit ticket was asked for.', ticketedId)
+  editedId = openReview('738', 'e1f2a34')
+  putDraft('The first line.\n\nThe second line.', editedId)
   serving = await serve(database)
 })
 
@@ -163,4 +167,38 @@ test('a rewrite that arrives with the nit ticket\'s re-read says so too', async 
   await expect(
     page.getByText('The draft changed while you were reading it · review the change.'),
   ).toBeVisible()
+})
+
+/*
+ * **Two writers at once** — DEV-1776. The developer types while a session writes the draft. What
+ * they typed is saved, the session's text is kept, and the page shows what is on the record.
+ */
+test('an edit is saved over a draft that a session wrote meanwhile, and both are kept', async ({ page }) => {
+  const draft = (...more: string[]) =>
+    JSON.parse(cli(database, ['draft', ...more, '--review', String(editedId), '--json']))
+
+  await page.goto(`${serving.url}reviews/${editedId}/draft`)
+  await expect(page.getByText('The second line.')).toBeVisible()
+  await page.getByRole('tab', { name: 'Edit' }).click()
+  const field = page.locator('textarea#draft-body')
+  await field.fill((await field.inputValue()).replace('The first line.', 'My first line.'))
+
+  putDraft('Written by the session meanwhile.', editedId)
+  await page.getByRole('button', { name: 'Save the draft' }).click()
+
+  await expect(page.getByText('My first line.')).toBeVisible()
+  await expect(page.getByText('Written by the session meanwhile.')).toHaveCount(0)
+  const now = draft('show')
+  expect(now.draft.body).toContain('My first line.')
+  /* Judged against what they had in front of them, not against the session's newer text. */
+  expect(now.user_edit).toMatchObject({
+    version: 3,
+    added: ['My first line.'],
+    removed: ['The first line.'],
+  })
+  const bodies = draft('versions').versions.map((one: { body: string }) => one.body.trim())
+  expect(bodies[1]).toBe('Written by the session meanwhile.')
+
+  /* And the session cannot write over it without having read it. */
+  expect(() => putDraft('Written over it.', editedId)).toThrow()
 })

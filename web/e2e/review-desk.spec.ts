@@ -554,10 +554,12 @@ test.describe('the whole path, on a seeded database', () => {
       'show',
       '--review',
       String(reviewId),
-    ]) as unknown as { draft: { body: string } }
+    ]) as unknown as { draft: { body: string }, user_edit: { version: number } }
     const revised = resolve('e2e/.revised-draft.md')
     writeFileSync(revised, shown.draft.body)
-    cli(seededDatabase, ['draft', 'put', '--review', String(reviewId), '--file', revised])
+    /* The developer edited the draft in the test before, so the session names that edit. */
+    cli(seededDatabase, ['draft', 'put', '--review', String(reviewId), '--file', revised,
+      '--after-edit', String(shown.user_edit.version)])
     rmSync(revised, { force: true })
 
     expect(workList().some(item => item.review_id === reviewId)).toBe(false)

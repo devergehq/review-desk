@@ -193,6 +193,7 @@ impl From<StoreError> for ApiError {
             StoreError::DuplicateReview { .. }
             | StoreError::DuplicateGithubComment { .. }
             | StoreError::DraftStatus { .. }
+            | StoreError::DraftEdited { .. }
             | StoreError::NoDraftSection { .. }
             | StoreError::AlreadyDismissed { .. }
             | StoreError::SuggestionAnswered { .. }

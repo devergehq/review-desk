@@ -9,6 +9,8 @@
 //! - **A call that is made again records nothing twice** (DEV-1708). A session that never got
 //!   its answer calls again with the same words, so the words are what is compared.
 //!
+//! A session's draft is in [`super::versions`], with what the developer typed in it.
+//!
 //! None of these signs anything off.
 
 use rusqlite::{params, OptionalExtension};
@@ -17,8 +19,8 @@ use crate::entities::decision::DEVELOPER_DECISIONS;
 use crate::entities::shown::{brief_hash, sha256_hex};
 use crate::error::{Result, StoreError};
 use crate::model::{
-    Actor, Brief, DecidedBy, Disposition, Draft, Finding, FindingCarry, NewBrief, NewDraft,
-    NewFinding, ReviewLayerName, ReviewMessage,
+    Actor, Brief, DecidedBy, Disposition, Finding, FindingCarry, NewBrief, NewFinding,
+    ReviewLayerName, ReviewMessage,
 };
 use crate::write::Write;
 use crate::Store;
@@ -28,6 +30,22 @@ use crate::Store;
 pub enum SessionReply<'a> {
     Prose(&'a str),
     Contract(&'a str),
+}
+
+/// Refuse a change that took a finding out of the draft with words of the developer in it.
+///
+/// Asked after the change and before it is committed, so what counts as posted is said once, by
+/// [`Finding::is_posted`].
+fn refuse_if_lost(finding: &Finding, theirs: bool, act: &'static str) -> Result<()> {
+    if finding.is_posted() || !theirs {
+        return Ok(());
+    }
+    Err(StoreError::DeveloperDecided {
+        review_id: finding.review_id,
+        seq: finding.seq,
+        decision: "edited its text".to_string(),
+        act,
+    })
 }
 
 impl Store {
@@ -121,7 +139,9 @@ impl Store {
     ) -> Result<Finding> {
         let write = Write::begin(&self.conn)?;
         self.refuse_if_decided(review_id, seq, "move it")?;
-        let moved = self.set_finding_disposition(review_id, seq, disposition, reason)?;
+        let theirs = self.has_their_words(review_id, seq)?;
+        let moved = self.move_finding(review_id, seq, disposition, reason, DecidedBy::Agent)?;
+        refuse_if_lost(&moved, theirs, "move it")?;
         write.commit()?;
         Ok(moved)
     }
@@ -135,7 +155,10 @@ impl Store {
     ) -> Result<Finding> {
         let write = Write::begin(&self.conn)?;
         self.refuse_if_decided(review_id, seq, "say what became of it in this round")?;
+        let theirs = self.has_their_words(review_id, seq)?;
         let changed = self.set_finding_round_status(review_id, seq, carry)?;
+        self.finding_moved(review_id, seq, DecidedBy::Agent)?;
+        refuse_if_lost(&changed, theirs, "say that it is not open any more")?;
         write.commit()?;
         Ok(changed)
     }
@@ -151,10 +174,14 @@ impl Store {
         carry: &FindingCarry,
     ) -> Result<Finding> {
         let write = Write::begin(&self.conn)?;
+        let mut theirs = false;
         if self.find_finding(into_review_id, seq)?.is_some() {
             self.refuse_if_decided(into_review_id, seq, "carry it into this round again")?;
+            theirs = self.has_their_words(into_review_id, seq)?;
         }
         let carried = self.carry_finding(from_review_id, into_review_id, seq, carry)?;
+        self.finding_moved(into_review_id, seq, DecidedBy::Agent)?;
+        refuse_if_lost(&carried, theirs, "carry it into this round again")?;
         write.commit()?;
         Ok(carried)
     }
@@ -195,45 +222,6 @@ impl Store {
                 Ok(written)
             }
         }
-    }
-
-    /// [`Store::put_draft`], which keeps what the developer decided on the draft there is.
-    ///
-    /// A finding they kept stays in it, and the words they wrote for one stay as they are.
-    pub fn put_draft_from_session(&self, review_id: i64, new: NewDraft) -> Result<Draft> {
-        let write = Write::begin(&self.conn)?;
-        for block in self.draft_sections(review_id)? {
-            let Some(seq) = block.finding_seq.filter(|_| block.posted) else {
-                continue;
-            };
-            let Some(decision) = self.developer_decided(review_id, seq)? else {
-                continue;
-            };
-            let given = new
-                .sections
-                .iter()
-                .flatten()
-                .find(|section| section.finding_seq == Some(seq));
-            let act = match given {
-                None => "leave it out of the draft",
-                Some(given)
-                    if block.rewritten()
-                        && (given.title != block.title || given.text != block.text) =>
-                {
-                    "replace the title or text they wrote for it"
-                }
-                Some(_) => continue,
-            };
-            return Err(StoreError::DeveloperDecided {
-                review_id,
-                seq,
-                decision,
-                act,
-            });
-        }
-        let draft = self.put_draft(review_id, new)?;
-        write.commit()?;
-        Ok(draft)
     }
 
     /// A session's reply, once. `false` when this very reply is there already.

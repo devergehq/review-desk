@@ -519,13 +519,16 @@ export function dismissSuggestion(
  * The edits are stated rather than inferred from a text diff: "regraded F3 from Blocker to
  * Should" is not recoverable from the characters that changed, and the developer's own
  * edits are the strongest signal in the feedback loop.
+ *
+ * `startedFrom` is the version that was in the editor when they began (DEV-1776).
  */
 export function saveDraft(
   reviewId: number,
   body: string,
   edits: DraftEditToRecord[],
+  startedFrom: number | null,
 ): Promise<DraftDetail> {
-  const request: SaveDraftRequest = { body, edits }
+  const request: SaveDraftRequest = { body, edits, started_from: startedFrom }
   return send<DraftDetail>('PUT', `/reviews/${reviewId}/draft`, request)
 }
 

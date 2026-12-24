@@ -64,24 +64,25 @@ pub use crate::entities::provenance::{
 };
 pub use crate::entities::session::SessionReply;
 pub use crate::entities::shown::{brief_hash, sha256_hex, shown_of};
+pub use crate::entities::versions::{DraftEdit, DraftVersion, KeptSection, WrittenDraft};
 pub use crate::error::{Result, StoreError};
 pub use crate::migrations::newest_version;
 pub use crate::model::{
     now, Actor, AuthorResponse, Brief, BriefOption, Carryable, DecidedBy, Decision, DecisionMade,
     DeveloperFinding, DiffAtHead, Disposition, Draft, DraftHandover, DraftLint, DraftSection,
-    DraftSectionKind, DraftShown, DraftStatus, DraftThread, DuplicateRounds, ExtraRound, Finding,
-    FindingAnchor, FindingCarry, FindingDecision, FindingHunk, FindingInRound, FindingRef,
-    FoldedRound, FreshSessionRequest, FullReview, HeadUpdate, HeadUpdateKind, HeadUpdates,
-    HunkLine, HunkLineMarker, LayerFact, LeftTheDesk, MessageAuthor, MessageKind, NewBrief,
-    NewDraft, NewDraftSection, NewFinding, NewLayerFact, NewOutcome, NewReview, NewRoundCommit,
-    NewRule, NitTicket, NitTicketStatus, NotForSigning, OpenedAction, OpenedReview, OutOfPlay,
-    Outcome, OutcomeKind, PostBasis, PostedReview, PostedTag, PostedTagStatus, PrState, PromptedBy,
-    RepoSummary, Review, ReviewAtLayer, ReviewAtStep, ReviewEvent, ReviewFacts, ReviewLayer,
-    ReviewLayerName, ReviewLayerRun, ReviewLayerState, ReviewLinks, ReviewMessage, ReviewRequest,
-    ReviewStep, ReviewTimings, ReviewWork, ReviewsShown, RoundCommit, RoundRef, RoundStatus,
-    RoundStatusCounts, RoundSummary, Rule, RuleCounts, RuleException, RuleScope, RuleStage,
-    RulesSummary, Severity, SignOff, SuggestionAnswer, SuggestionVerdict, TagReading, TidyAct,
-    Timestamp, Verification, WorkFilter, WorkItem, WorkKind, ACTIVE_RULES_CAP,
+    DraftSectionKind, DraftShown, DraftStatus, DraftThread, DraftWriter, DuplicateRounds,
+    ExtraRound, Finding, FindingAnchor, FindingCarry, FindingDecision, FindingHunk, FindingInRound,
+    FindingRef, FoldedRound, FreshSessionRequest, FullReview, HeadUpdate, HeadUpdateKind,
+    HeadUpdates, HunkLine, HunkLineMarker, LayerFact, LeftTheDesk, MessageAuthor, MessageKind,
+    NewBrief, NewDraft, NewDraftSection, NewFinding, NewLayerFact, NewOutcome, NewReview,
+    NewRoundCommit, NewRule, NitTicket, NitTicketStatus, NotForSigning, OpenedAction, OpenedReview,
+    OutOfPlay, Outcome, OutcomeKind, PostBasis, PostedReview, PostedTag, PostedTagStatus, PrState,
+    PromptedBy, RepoSummary, Review, ReviewAtLayer, ReviewAtStep, ReviewEvent, ReviewFacts,
+    ReviewLayer, ReviewLayerName, ReviewLayerRun, ReviewLayerState, ReviewLinks, ReviewMessage,
+    ReviewRequest, ReviewStep, ReviewTimings, ReviewWork, ReviewsShown, RoundCommit, RoundRef,
+    RoundStatus, RoundStatusCounts, RoundSummary, Rule, RuleCounts, RuleException, RuleScope,
+    RuleStage, RulesSummary, Severity, SignOff, SuggestionAnswer, SuggestionVerdict, TagReading,
+    TidyAct, Timestamp, Verification, WorkFilter, WorkItem, WorkKind, ACTIVE_RULES_CAP,
 };
 /// Whether a string is a repository name — the one copy of that rule. See
 /// [`normalise::is_repo_name`].

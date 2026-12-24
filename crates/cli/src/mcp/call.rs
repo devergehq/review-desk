@@ -144,6 +144,7 @@ fn read(store: &Store, given: &Value) -> Result<Value> {
             "draft" => json!({
                 "draft": store.find_draft(id)?,
                 "blocks": store.draft_sections(id)?,
+                "user_edit": edit_in_full(store, id)?,
             }),
             // Refused until the user has approved the draft.
             "handover" => {
@@ -172,6 +173,16 @@ fn read(store: &Store, given: &Value) -> Result<Value> {
         };
     }
     Ok(answer)
+}
+
+/// What the user changed in the draft, with their text, for a session that writes it again.
+fn edit_in_full(store: &Store, id: i64) -> Result<Value> {
+    let Some(edit) = store.draft_edit(id)? else {
+        return Ok(Value::Null);
+    };
+    let mut full = serde_json::to_value(&edit)?;
+    full["text"] = json!(store.draft_version(id, edit.version)?.body);
+    Ok(full)
 }
 
 fn in_full(store: &Store, id: i64, only: Option<i64>) -> Result<Value> {
@@ -229,8 +240,10 @@ fn summary(store: &Store, review: &Review) -> Result<Value> {
         Some(brief) if brief.is_settled() => "needs no confirmation",
         Some(_) => "waits for the user to confirm it",
     };
+    let edited = store.draft_edit(id)?.map(|edit| edit.version);
     let draft = store.find_draft(id)?.map(|draft| {
         json!({
+            "user_edited_version": edited,
             "status": draft.status,
             "event": draft.event,
             "sent_back_note": draft.sent_back_note,
@@ -566,12 +579,20 @@ fn draft(store: &Store, given: &Value) -> Result<Value> {
             lint,
             sections: Some(blocks),
         },
+        given["after_edit"].as_i64(),
     )?;
-    Ok(json!({
+    let mut answer = json!({
         "review": id,
-        "status": written.status,
-        "body": written.body,
-    }))
+        "status": written.draft.status,
+        "body": written.draft.body,
+    });
+    if !written.came_back.is_empty() {
+        answer["user_had_removed"] = json!(written.came_back);
+    }
+    if !written.not_in.is_empty() {
+        answer["user_changes_not_in"] = json!(written.not_in);
+    }
+    Ok(answer)
 }
 
 fn reply(store: &Store, given: &Value) -> Result<Value> {

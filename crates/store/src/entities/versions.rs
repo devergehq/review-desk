@@ -1,0 +1,821 @@
+//! Every version of a draft, and what the developer changed in it by hand (DEV-1776).
+//!
+//! **Nothing that was in a draft is overwritten without a copy.** Everything that changes a
+//! draft ends in [`super::composition::recompose`], and that records what it made here, as the
+//! next version. So the newest version is the draft as it is, and the ones before it are what
+//! it was.
+//!
+//! **What the developer typed stays in the draft, too.** When they save the editor, the lines
+//! they added and removed are kept beside the draft. A session that writes the draft again has
+//! to name the version it read and to have taken those lines in. That lasts until the
+//! developer sends the draft back: then the session is asked to change it, and their words may
+//! change with it. [`check`] is the one place that decides whether a draft has taken them in.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Result, StoreError};
+use crate::model::{
+    DecidedBy, Draft, DraftSection, DraftSectionKind, DraftStatus, DraftWriter, NewDraft,
+    NewDraftSection, Timestamp,
+};
+use crate::write::Write;
+use crate::Store;
+
+/// One version of a draft.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DraftVersion {
+    pub review_id: i64,
+    /// From 1 within the review.
+    pub version: i64,
+    pub body: String,
+    /// The blocks, because the text of a finding that sits on a line is not in the body.
+    pub sections: Vec<KeptSection>,
+    /// `None` for the one that was there when versions began to be kept.
+    pub written_by: Option<DraftWriter>,
+    pub written_at: Timestamp,
+}
+
+/// A block as a version keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptSection {
+    pub kind: DraftSectionKind,
+    pub finding_seq: Option<i64>,
+    pub title: Option<String>,
+    pub text: String,
+    pub agent_title: Option<String>,
+    pub agent_text: String,
+    /// Whether it was in what the draft posted. A finding that is held back or cut keeps its
+    /// block.
+    pub posted: bool,
+}
+
+/// What the developer changed in the draft by hand, and a new draft has to respect.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftEdit {
+    /// The version that is their text.
+    pub version: i64,
+    /// Lines they wrote, as they wrote them.
+    pub added: Vec<String>,
+    /// Lines they took out.
+    pub removed: Vec<String>,
+    /// Findings they took out of the text.
+    pub findings_removed: Vec<i64>,
+    /// Findings they had decided on that were in the draft, and stay in it.
+    pub findings_kept: Vec<i64>,
+    /// Findings they took out with the page's buttons since. Only in the record:
+    /// [`Store::draft_edit`] has worked them in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) findings_out: Vec<i64>,
+}
+
+impl DraftEdit {
+    fn is_empty(&self) -> bool {
+        self.added.is_empty()
+            && self.removed.is_empty()
+            && self.findings_removed.is_empty()
+            && self.findings_kept.is_empty()
+    }
+}
+
+/// A draft a session wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrittenDraft {
+    pub draft: Draft,
+    /// Lines the developer had removed that are in the draft again and were let through,
+    /// because Review Desk writes such lines itself or they are too short to be sure of.
+    pub came_back: Vec<String>,
+    /// Lines the developer had changed that are not in the draft, because Review Desk writes
+    /// them itself: a heading with another grade, or a row of the index.
+    pub not_in: Vec<String>,
+}
+
+/// The blocks of a draft as JSON. Migration 34 spells the same expression.
+const BLOCKS: &str = "(SELECT json_group_array(json_object(
+        'kind', kind, 'finding_seq', finding_seq, 'title', title, 'text', text,
+        'agent_title', agent_title, 'agent_text', agent_text,
+        'posted', json(CASE WHEN kind = 'prose' OR (disposition = 'in_draft'
+                                 AND round_status IN ('new', 'still_open'))
+                            THEN 'true' ELSE 'false' END)))
+   FROM (SELECT s.*, f.disposition, f.round_status
+           FROM draft_sections s
+           LEFT JOIN findings f ON f.review_id = s.review_id AND f.seq = s.finding_seq
+          WHERE s.review_id = d.review_id ORDER BY s.position))";
+
+/// Record the draft as it is now as its next version, unless it is the newest one already.
+pub(crate) fn record(
+    tx: &Connection,
+    review_id: i64,
+    by: DraftWriter,
+    at: Timestamp,
+) -> Result<()> {
+    tx.execute(
+        &format!(
+            "INSERT INTO draft_versions (review_id, version, body, sections, written_by, written_at)
+             SELECT now.review_id, COALESCE(last.version, 0) + 1, now.body, now.sections, ?2, ?3
+               FROM (SELECT d.review_id, d.body, {BLOCKS} AS sections
+                       FROM drafts d WHERE d.review_id = ?1) now
+               LEFT JOIN draft_versions last
+                 ON last.review_id = now.review_id
+                AND last.version = (SELECT MAX(version) FROM draft_versions WHERE review_id = ?1)
+              WHERE last.body IS NOT now.body OR last.sections IS NOT now.sections"
+        ),
+        params![review_id, by, at],
+    )?;
+    Ok(())
+}
+
+impl Store {
+    /// Every version of the review's draft, oldest first. The last one is the draft as it is.
+    pub fn draft_versions(&self, review_id: i64) -> Result<Vec<DraftVersion>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT * FROM draft_versions WHERE review_id = ?1 ORDER BY version")?;
+        let found = statement
+            .query_map(params![review_id], row_to_version)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(found)
+    }
+
+    /// One version of the review's draft.
+    pub fn draft_version(&self, review_id: i64, version: i64) -> Result<DraftVersion> {
+        self.conn
+            .query_row(
+                "SELECT * FROM draft_versions WHERE review_id = ?1 AND version = ?2",
+                params![review_id, version],
+                row_to_version,
+            )
+            .optional()?
+            .ok_or(StoreError::NotFound {
+                entity: "draft version",
+                id: format!("{version} of review {review_id}"),
+            })
+    }
+
+    /// The number of the draft as it is now, or `None` when there is no draft.
+    fn newest_draft_version(&self, review_id: i64) -> Result<Option<i64>> {
+        Ok(self.conn.query_row(
+            "SELECT MAX(version) FROM draft_versions WHERE review_id = ?1",
+            params![review_id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Which version this draft is, or `None` when it is none that was kept.
+    ///
+    /// Found by its text, not taken as the newest: a session may have written since `draft` was
+    /// read, and a page that showed one text with the other's number would lose track of what
+    /// the developer changed.
+    pub fn version_of(&self, draft: &Draft) -> Result<Option<i64>> {
+        Ok(self.conn.query_row(
+            "SELECT MAX(version) FROM draft_versions WHERE review_id = ?1 AND body = ?2",
+            params![draft.review_id, draft.body],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// What the developer changed in the draft by hand and a new draft has to respect.
+    ///
+    /// What they decided about a finding since is newer than what they typed, so it counts:
+    /// the words of a finding they cut are not asked for, and of one they rewrote the new ones
+    /// are. That is worked out here each time and not taken out of the record, so raising the
+    /// finding again brings its words back.
+    pub fn draft_edit(&self, review_id: i64) -> Result<Option<DraftEdit>> {
+        let Some(mut edit) = self.held_edit(review_id)? else {
+            return Ok(None);
+        };
+        let versions = self.draft_versions(review_id)?;
+        let Some(typed) = versions.iter().find(|one| one.version == edit.version) else {
+            return Ok(Some(edit));
+        };
+
+        // Only what they took out themselves. A session can hold a finding back after it moved
+        // their words elsewhere, and those are still asked for.
+        let mut settled = BTreeSet::new();
+        for seq in std::mem::take(&mut edit.findings_out) {
+            if !self.get_finding(review_id, seq)?.is_posted() {
+                settled.insert(seq);
+            }
+        }
+        for block in self.draft_sections(review_id)? {
+            let Some(seq) = block.finding_seq.filter(|_| block.posted) else {
+                continue;
+            };
+            let again = edit.findings_removed.contains(&seq);
+            edit.findings_removed.retain(|gone| *gone != seq);
+            if block.rewritten() {
+                settled.insert(seq);
+            }
+            if block.rewritten() || again {
+                let newest = lines(&block.text);
+                replace(&mut edit.removed, &newest, Vec::new());
+            }
+        }
+
+        let elsewhere = split(&typed.body, &typed.sections, &settled).outside;
+        let mut theirs: BTreeSet<String> = versions
+            .iter()
+            .filter(|one| one.version <= edit.version)
+            .flat_map(|one| split(&one.body, &one.sections, &settled).inside)
+            .collect();
+        // A paragraph under a heading they put into a finding may be the finding's or not. The
+        // block that was last in the draft says which.
+        for seq in &settled {
+            let last = versions.iter().rev().find_map(|one| {
+                one.sections
+                    .iter()
+                    .find(|block| block.posted && block.finding_seq == Some(*seq))
+            });
+            theirs.extend(
+                last.iter()
+                    .flat_map(|block| {
+                        lines(&block.text)
+                            .into_iter()
+                            .chain(lines(&block.agent_text))
+                    })
+                    .map(|line| same(&line)),
+            );
+        }
+        edit.added.retain(|line| {
+            let line = same(line);
+            !theirs.contains(&line) || elsewhere.contains(&line)
+        });
+        Ok(Some(edit).filter(|edit| !edit.is_empty()))
+    }
+
+    /// Whether taking this finding out of the draft takes out something the developer typed.
+    pub(crate) fn has_their_words(&self, review_id: i64, seq: i64) -> Result<bool> {
+        let Some(draft) = self.find_draft(review_id)? else {
+            return Ok(false);
+        };
+        // After a send-back the draft is the session's to change.
+        if !draft.status.is_writable() || draft.status == DraftStatus::SentBack {
+            return Ok(false);
+        }
+        let Some(edit) = self.draft_edit(review_id)? else {
+            return Ok(false);
+        };
+        let blocks: Vec<KeptSection> = self
+            .draft_sections(review_id)?
+            .into_iter()
+            .map(KeptSection::from)
+            .collect();
+        let found = split(&draft.body, &blocks, &BTreeSet::from([seq]));
+        Ok(edit
+            .added
+            .iter()
+            .map(|line| same(line))
+            .any(|line| found.inside.contains(&line) && !found.outside.contains(&line)))
+    }
+
+    /// Remember that the developer took a finding out of the draft, or that it is in it again.
+    ///
+    /// Called with every change to whether a finding posts, in its transaction. `by` is what
+    /// tells the developer's own move from a session's: nothing else in the record does.
+    pub(crate) fn finding_moved(&self, review_id: i64, seq: i64, by: DecidedBy) -> Result<()> {
+        let Some(mut edit) = self.held_edit(review_id)? else {
+            return Ok(());
+        };
+        if self.get_finding(review_id, seq)?.is_posted() {
+            edit.findings_out.retain(|gone| *gone != seq);
+        } else if by == DecidedBy::Developer && !edit.findings_out.contains(&seq) {
+            edit.findings_out.push(seq);
+        }
+        self.keep_edit(review_id, Some(&edit))
+    }
+
+    /// The edit as it was recorded.
+    fn held_edit(&self, review_id: i64) -> Result<Option<DraftEdit>> {
+        let held: Option<Option<String>> = self
+            .conn
+            .query_row(
+                "SELECT user_edit FROM drafts WHERE review_id = ?1",
+                params![review_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        held.flatten()
+            .map(|text| {
+                // Refused rather than taken for "no edit": that would let their words go.
+                serde_json::from_str(&text).map_err(|error| StoreError::InvalidValue {
+                    field: "user_edit",
+                    value: error.to_string(),
+                    expected: "the developer's edit of this draft, as Review Desk wrote it"
+                        .to_string(),
+                })
+            })
+            .transpose()
+    }
+
+    fn keep_edit(&self, review_id: i64, edit: Option<&DraftEdit>) -> Result<()> {
+        let text = edit
+            .filter(|edit| !edit.is_empty())
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|error| StoreError::InvalidValue {
+                field: "user_edit",
+                value: error.to_string(),
+                expected: "an edit that can be written as JSON".to_string(),
+            })?;
+        self.conn.execute(
+            "UPDATE drafts SET user_edit = ?2 WHERE review_id = ?1",
+            params![review_id, text],
+        )?;
+        Ok(())
+    }
+
+    /// Save the draft as the developer edited it on the page.
+    ///
+    /// `started_from` is the version that was in the editor when they began. A session may have
+    /// written the draft since: their text is saved all the same, the session's stays as a
+    /// version, and what they changed is judged against the text they had in front of them.
+    pub fn save_edited_draft(
+        &self,
+        review_id: i64,
+        new: NewDraft,
+        started_from: Option<i64>,
+    ) -> Result<Draft> {
+        let write = Write::begin(&self.conn)?;
+        let held = self.get_draft(review_id)?;
+        let from = match started_from.or(self.newest_draft_version(review_id)?) {
+            Some(version) => self.draft_version(review_id, version)?.body,
+            None => held.body.clone(),
+        };
+        let blocks = self.draft_sections(review_id)?;
+        let edit = self.draft_edit(review_id)?;
+        let in_blocks = new.sections.is_some();
+        let draft = self.write_draft(review_id, new, DraftWriter::Developer)?;
+
+        let (was, is) = (lines(&from), lines(&draft.body));
+        let added = missing_from(&was, &is);
+        let removed = missing_from(&is, &was);
+        let (named_before, named_now) = (headed(&from), headed(&draft.body));
+
+        // A draft that was sent back is the session's to change. What they type after that
+        // counts from there.
+        let mut edit = match held.status {
+            DraftStatus::SentBack => DraftEdit::default(),
+            _ => edit.unwrap_or_default(),
+        };
+        replace(&mut edit.added, &removed, added);
+        let again: Vec<String> = edit.added.clone();
+        replace(&mut edit.removed, &again, removed);
+        edit.findings_removed.retain(|seq| !named_now.contains(seq));
+        edit.findings_removed
+            .extend(named_before.difference(&named_now));
+        edit.findings_removed.sort_unstable();
+        edit.findings_removed.dedup();
+
+        // The editor saves the draft as one text, without the blocks. What the developer said
+        // about a finding with the page's buttons is only in the blocks, so it is kept here.
+        if !in_blocks {
+            for block in blocks.iter().filter(|block| block.posted) {
+                let Some(seq) = block.finding_seq else {
+                    continue;
+                };
+                if edit.findings_removed.contains(&seq)
+                    || self.developer_decided(review_id, seq)?.is_none()
+                {
+                    continue;
+                }
+                if !edit.findings_kept.contains(&seq) {
+                    edit.findings_kept.push(seq);
+                }
+                if block.rewritten() {
+                    let theirs = block.title.iter().map(String::as_str);
+                    let theirs = theirs.chain(block.text.lines()).collect::<Vec<_>>();
+                    let mut theirs = lines(&theirs.join("\n"));
+                    if named_before.contains(&seq) {
+                        // They were in the text, so what they left there is what counts.
+                        theirs.retain(|line| is.contains(line));
+                        if block.title != block.agent_title {
+                            theirs.extend(is.iter().filter(|line| names(line, seq)).cloned());
+                        }
+                    }
+                    replace(&mut edit.added, &[], theirs);
+                }
+            }
+        }
+        let gone = edit.findings_removed.clone();
+        edit.findings_kept.retain(|seq| !gone.contains(seq));
+        edit.version = self
+            .newest_draft_version(review_id)?
+            .expect("the draft was just written");
+        self.keep_edit(review_id, Some(&edit))?;
+        write.commit()?;
+        Ok(draft)
+    }
+
+    /// [`Store::put_draft`], for a session: what the developer decided and typed stays.
+    ///
+    /// A finding they kept stays in the draft, and the words they gave one with Rewrite stay as
+    /// they are. After an edit in the editor, `after_edit` names the version the session read,
+    /// and the new draft has to have taken the edit in.
+    pub fn put_draft_from_session(
+        &self,
+        review_id: i64,
+        new: NewDraft,
+        after_edit: Option<i64>,
+    ) -> Result<WrittenDraft> {
+        let write = Write::begin(&self.conn)?;
+        let held = self.find_draft(review_id)?;
+        let edit = self.draft_edit(review_id)?;
+        if let Some(edit) = &edit {
+            // The status first: on an approved draft the edit is not what is in the way.
+            if held
+                .as_ref()
+                .is_some_and(|draft| draft.status.is_writable())
+                && after_edit != Some(edit.version)
+            {
+                return Err(refusal(review_id, edit, not_read(edit)));
+            }
+        }
+        self.refuse_to_undo_decisions(review_id, new.sections.as_deref(), edit.as_ref())?;
+
+        let own = match &new.sections {
+            Some(sections) => sections
+                .iter()
+                .flat_map(|section| lines(&section.text))
+                .collect(),
+            None => lines(&new.body),
+        };
+        let draft = self.write_draft(review_id, new, DraftWriter::Session)?;
+        let mut let_through = LetThrough::default();
+        if held.is_some_and(|draft| draft.status == DraftStatus::SentBack) {
+            self.keep_edit(review_id, None)?;
+        } else if let Some(edit) = &edit {
+            let posts = Posts::of(&draft, &self.draft_sections(review_id)?);
+            let_through =
+                check(edit, &posts, &own).map_err(|problem| refusal(review_id, edit, problem))?;
+        }
+        write.commit()?;
+        Ok(WrittenDraft {
+            draft,
+            came_back: let_through.came_back,
+            not_in: let_through.not_in,
+        })
+    }
+
+    /// Refuse a draft that leaves out a finding the developer kept or replaces words they gave
+    /// one with Rewrite.
+    fn refuse_to_undo_decisions(
+        &self,
+        review_id: i64,
+        sections: Option<&[NewDraftSection]>,
+        edit: Option<&DraftEdit>,
+    ) -> Result<()> {
+        let given = |seq: i64| {
+            sections
+                .into_iter()
+                .flatten()
+                .find(|section| section.finding_seq == Some(seq))
+        };
+        let refuse = |seq: i64, act: &'static str| -> Result<()> {
+            match self.developer_decided(review_id, seq)? {
+                Some(decision) => Err(StoreError::DeveloperDecided {
+                    review_id,
+                    seq,
+                    decision,
+                    act,
+                }),
+                None => Ok(()),
+            }
+        };
+        for block in self.draft_sections(review_id)? {
+            let Some(seq) = block.finding_seq.filter(|_| block.posted) else {
+                continue;
+            };
+            match given(seq) {
+                None => refuse(seq, "leave it out of the draft")?,
+                Some(given)
+                    if block.rewritten()
+                        && (given.title != block.title || given.text != block.text) =>
+                {
+                    refuse(seq, "replace the title or text they wrote for it")?;
+                }
+                Some(_) => {}
+            }
+        }
+        for &seq in edit.iter().flat_map(|edit| &edit.findings_kept) {
+            if given(seq).is_none() && self.get_finding(review_id, seq)?.is_posted() {
+                refuse(seq, "leave it out of the draft")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What a draft posts, as lines: its body, and the comments that go on the code.
+struct Posts {
+    lines: BTreeSet<String>,
+    findings: BTreeSet<i64>,
+    /// The title of each finding that is a block of its own.
+    titles: BTreeMap<i64, String>,
+}
+
+impl Posts {
+    fn of(draft: &Draft, blocks: &[DraftSection]) -> Self {
+        let mut text = vec![draft.body.clone()];
+        let mut findings = headed(&draft.body);
+        let mut titles = BTreeMap::new();
+        for block in blocks.iter().filter(|block| block.posted) {
+            text.extend(block.title.clone());
+            text.push(block.text.clone());
+            findings.extend(block.finding_seq);
+            if let (Some(seq), Some(title)) = (block.finding_seq, &block.title) {
+                titles.insert(seq, same(title));
+            }
+        }
+        Posts {
+            lines: lines(&text.join("\n"))
+                .iter()
+                .map(|line| same(line))
+                .collect(),
+            findings,
+            titles,
+        }
+    }
+}
+
+/// Whether a session's new draft has taken the developer's edit in, and if not, why.
+///
+/// **The one place that decides it**, so that how strict it is can be changed here:
+///
+/// - every line they added is in it, word for word;
+/// - a finding they removed is not in it;
+/// - a line they removed is not in what the session wrote.
+///
+/// This cannot be held for every line. Review Desk writes some itself from the finding: a row
+/// of the index, and the grade in a heading. And a line of one or two words that is back may be
+/// there for another reason. Those are let through and handed back, so that the session and the
+/// developer can see them.
+fn check(
+    edit: &DraftEdit,
+    posts: &Posts,
+    own: &[String],
+) -> std::result::Result<LetThrough, String> {
+    let mut absent: Vec<&String> = Vec::new();
+    let mut not_in: Vec<String> = Vec::new();
+    for line in &edit.added {
+        if posts.lines.contains(&same(line)) {
+            continue;
+        }
+        let heading =
+            heading(line).and_then(|(seq, title)| Some((seq, title, posts.titles.get(&seq)?)));
+        match heading {
+            Some((seq, title, now)) if same(title) != *now => {
+                return Err(format!("Give the block about F{seq} the title “{title}”"));
+            }
+            Some(_) => not_in.push(line.clone()),
+            None if posts.titles.keys().any(|seq| in_the_index(line, *seq)) => {
+                not_in.push(line.clone());
+            }
+            None => absent.push(line),
+        }
+    }
+    if !absent.is_empty() {
+        return Err(format!(
+            "This draft lacks {} they wrote. Put {} in word for word, each on a line of its \
+             own: {}",
+            counted(absent.len()),
+            if absent.len() == 1 { "it" } else { "them" },
+            quoted(&absent)
+        ));
+    }
+    if let Some(seq) = edit
+        .findings_removed
+        .iter()
+        .find(|seq| posts.findings.contains(seq))
+    {
+        return Err(format!(
+            "They took F{seq} out of the draft. Leave out the block about it"
+        ));
+    }
+    let own: BTreeSet<String> = own.iter().map(|line| same(line)).collect();
+    let (back, let_through): (Vec<&String>, Vec<&String>) = edit
+        .removed
+        .iter()
+        .filter(|line| posts.lines.contains(&same(line)))
+        .partition(|line| own.contains(&same(line)) && words(line) >= 3);
+    if !back.is_empty() {
+        return Err(format!(
+            "This draft brings back {} they removed. Leave {} out: {}",
+            counted(back.len()),
+            if back.len() == 1 { "it" } else { "them" },
+            quoted(&back)
+        ));
+    }
+    Ok(LetThrough {
+        came_back: let_through.into_iter().cloned().collect(),
+        not_in,
+    })
+}
+
+/// What a draft was accepted with, though it is not what the developer left.
+#[derive(Debug, Default)]
+struct LetThrough {
+    came_back: Vec<String>,
+    not_in: Vec<String>,
+}
+
+fn not_read(edit: &DraftEdit) -> String {
+    format!(
+        "Take their changes in: {} added, {} removed{}",
+        counted(edit.added.len()),
+        edit.removed.len(),
+        match edit.findings_removed.as_slice() {
+            [] => String::new(),
+            gone => format!(
+                ", and without {}",
+                gone.iter()
+                    .map(|seq| format!("F{seq}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    )
+}
+
+fn refusal(review_id: i64, edit: &DraftEdit, problem: String) -> StoreError {
+    StoreError::DraftEdited {
+        review_id,
+        version: edit.version,
+        problem,
+    }
+}
+
+fn counted(lines: usize) -> String {
+    match lines {
+        1 => "1 line".to_string(),
+        more => format!("{more} lines"),
+    }
+}
+
+/// The first few lines whole, because they have to be copied word for word.
+fn quoted(lines: &[&String]) -> String {
+    let shown: Vec<String> = lines
+        .iter()
+        .take(5)
+        .map(|line| format!("“{line}”"))
+        .collect();
+    match lines.len().saturating_sub(5) {
+        0 => shown.join(" · "),
+        more => format!("{} · and {more} more", shown.join(" · ")),
+    }
+}
+
+/// The lines of a text that say something, without the space around them.
+fn lines(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// A line as it is compared: without quote marks in front, and one space between words.
+///
+/// A finding's text moves between the body and a comment, and the comment puts it in a quote.
+fn same(line: &str) -> String {
+    line.trim_start_matches(['>', ' '])
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn words(line: &str) -> usize {
+    line.split_whitespace()
+        .filter(|word| word.chars().any(char::is_alphanumeric))
+        .count()
+}
+
+/// The lines of `these` that are not in `those`.
+fn missing_from(those: &[String], these: &[String]) -> Vec<String> {
+    let those: BTreeSet<String> = those.iter().map(|line| same(line)).collect();
+    let mut missing: Vec<String> = Vec::new();
+    for line in these {
+        if !those.contains(&same(line)) && !missing.contains(line) {
+            missing.push(line.clone());
+        }
+    }
+    missing
+}
+
+/// Take `out` out of `kept`, and put `new` in.
+fn replace(kept: &mut Vec<String>, out: &[String], new: Vec<String>) {
+    let out: BTreeSet<String> = out.iter().map(|line| same(line)).collect();
+    kept.retain(|line| !out.contains(&same(line)));
+    for line in new {
+        if !kept.contains(&line) {
+            kept.push(line);
+        }
+    }
+}
+
+/// The findings that have a section of their own in a body: `### Blocker · F1 · …`.
+fn headed(body: &str) -> BTreeSet<i64> {
+    body.lines()
+        .filter(|line| line.starts_with("##"))
+        .filter_map(|line| {
+            line.split('·')
+                .find_map(|part| part.trim().strip_prefix('F')?.parse().ok())
+        })
+        .collect()
+}
+
+/// The finding and the title of a heading as Review Desk writes it: `### Should · F1 · Title`.
+fn heading(line: &str) -> Option<(i64, &str)> {
+    let mut parts = line.strip_prefix("##")?.splitn(3, '·').skip(1);
+    let seq = parts.next()?.trim().strip_prefix('F')?.parse().ok()?;
+    Some((seq, parts.next()?.trim()))
+}
+
+fn names(line: &str, seq: i64) -> bool {
+    heading(line).is_some_and(|(named, _)| named == seq)
+}
+
+/// Whether a line is this finding's row of the index: `| Should · F1 | … |`.
+fn in_the_index(line: &str, seq: i64) -> bool {
+    line.starts_with('|') && line.contains(&format!("· F{seq} |"))
+}
+
+/// The lines of a draft, by whether they are about some findings.
+#[derive(Default)]
+struct Split {
+    inside: BTreeSet<String>,
+    outside: BTreeSet<String>,
+}
+
+/// The lines of a draft that are about these findings, and the other ones.
+///
+/// In a text without blocks nothing says whether a heading after a finding is a part of it or
+/// the next section. The lines under such a heading are in neither set.
+fn split(body: &str, blocks: &[KeptSection], about: &BTreeSet<i64>) -> Split {
+    let Split {
+        mut inside,
+        mut outside,
+    } = Split::default();
+    let (mut theirs, mut unsure, mut code) = (false, false, false);
+    for line in lines(body) {
+        if line.starts_with("```") {
+            code = !code;
+        }
+        let level = line.chars().take_while(|c| *c == '#').count();
+        if !code && (1..=3).contains(&level) {
+            let named = headed(&line);
+            unsure = named.is_empty() && (theirs || unsure);
+            theirs = named.iter().any(|seq| about.contains(seq));
+        }
+        if theirs || about.iter().any(|seq| in_the_index(&line, *seq)) {
+            inside.insert(same(&line));
+        } else if !unsure {
+            outside.insert(same(&line));
+        }
+    }
+    for block in blocks.iter().filter(|block| block.finding_seq.is_some()) {
+        let theirs = block.finding_seq.is_some_and(|seq| about.contains(&seq));
+        let text = block.title.iter().chain([&block.text]);
+        for line in text.flat_map(|text| lines(text)) {
+            if theirs {
+                inside.insert(same(&line));
+            } else if block.posted {
+                outside.insert(same(&line));
+            }
+        }
+    }
+    Split { inside, outside }
+}
+
+impl From<DraftSection> for KeptSection {
+    fn from(block: DraftSection) -> Self {
+        KeptSection {
+            kind: block.kind,
+            finding_seq: block.finding_seq,
+            title: block.title,
+            text: block.text,
+            agent_title: block.agent_title,
+            agent_text: block.agent_text,
+            posted: block.posted,
+        }
+    }
+}
+
+fn row_to_version(row: &Row<'_>) -> rusqlite::Result<DraftVersion> {
+    let sections: String = row.get("sections")?;
+    Ok(DraftVersion {
+        review_id: row.get("review_id")?,
+        version: row.get("version")?,
+        body: row.get("body")?,
+        sections: serde_json::from_str(&sections).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })?,
+        written_by: row.get("written_by")?,
+        written_at: row.get("written_at")?,
+    })
+}

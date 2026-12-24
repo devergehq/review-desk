@@ -292,6 +292,23 @@ string_enum! {
 }
 
 string_enum! {
+    /// What made a version of a draft.
+    DraftWriter as "written_by" {
+        /// A session wrote the draft.
+        Session => "session",
+        /// The developer, in the editor.
+        Developer => "developer",
+        /// The developer made an earlier version the draft again. Nothing writes it yet: the
+        /// page's part of DEV-1776 does, and the store's table is made once.
+        BroughtBack => "brought_back",
+        /// The developer decided about a finding, and the draft changed with it.
+        Decision => "decision",
+        /// A session changed a finding, and the draft with it.
+        Finding => "finding",
+    }
+}
+
+string_enum! {
     /// How far a rule has graduated.
     RuleStage as "stage" {
         Proposed => "proposed",

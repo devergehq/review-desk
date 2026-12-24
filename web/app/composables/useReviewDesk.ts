@@ -821,11 +821,19 @@ export function useReviewDesk() {
    * changed — and they are the strongest signal in the feedback loop, so they are worth
    * getting from the text rather than asking the developer to label them.
    *
+   * `before` and `startedFrom` are the text the developer began with and its version. It is
+   * not always the newest: a session may write the draft while they type (DEV-1776).
+   *
    * Which findings an edit could be about comes from the old body's own headings, not from
    * a second read of the review: the draft screen is one GET and that GET does not carry
    * the findings. Every finding a body can have been edited away from has a section in it.
    */
-  async function saveDraft(id: number, before: string, body: string): Promise<WriteResult> {
+  async function saveDraft(
+    id: number,
+    before: string,
+    body: string,
+    startedFrom: number | null = null,
+  ): Promise<WriteResult> {
     const edits: DraftEditToRecord[] = detectEdits(
       before,
       body,
@@ -837,7 +845,7 @@ export function useReviewDesk() {
     }))
 
     return write(
-      to => to.saveDraft(id, body, edits),
+      to => to.saveDraft(id, body, edits, startedFrom),
       () =>
         edits.length > 0
           ? `Saved. ${count(edits.length, 'edit')} recorded for the harvester.`

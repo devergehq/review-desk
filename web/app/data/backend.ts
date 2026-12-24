@@ -118,6 +118,7 @@ export interface DeskBackend {
     reviewId: number,
     body: string,
     edits: DraftEditToRecord[],
+    startedFrom: number | null,
   ) => Promise<DraftDetail>
   /** `shown` is the `shown` of the draft document the page rendered — DEV-1346. */
   approveDraft: (reviewId: number, event: ReviewEvent, shown: ShownDraft) => Promise<DraftDetail>
