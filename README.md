@@ -2020,12 +2020,20 @@ nothing. So every request to `/api/v1` passes `crates/server/src/guard.rs` first
 | `Origin`, when present, is this server's own | A page on another origin driving `fetch`, or submitting a form |
 | `Content-Type` is `application/json` on a write | A plain HTML form, which cannot send one |
 
-**Every response also carries `X-Frame-Options: DENY` and
-`Content-Security-Policy: frame-ancestors 'none'`.** The guard stops another origin
+**Every response also carries `X-Frame-Options: DENY` and a content policy with
+`frame-ancestors 'none'`.** The guard stops another origin
 *talking* to the API; it cannot stop one *embedding* the dashboard, and a click stolen
 through a transparent iframe produces a request that genuinely comes from the dashboard's
 own origin — every check passes, because nothing is wrong with the request. One stolen
 click on a draft at `ready` publishes a review the developer never read, under their name.
+
+**The same policy says which scripts a page may run**: the files this server serves, and the
+inline scripts of the built page, each by its hash. The binary works the hashes out from the
+page embedded in it, so nothing has to be updated after a build. `object-src` and `base-uri`
+are `'none'`, and every response carries `X-Content-Type-Options: nosniff`. An evidence file
+has a stricter policy of its own. A library that needs `'unsafe-inline'` or `'unsafe-eval'`
+for scripts does not work here, and every browser test fails if the page asks for something
+that the policy blocks.
 
 **No CORS headers are sent**, by omission and on purpose; a test asserts none ever appear.
 `localhost:<port>` is accepted beside the literal address, which is safe rather than a

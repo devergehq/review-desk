@@ -1705,9 +1705,12 @@ fn a_named_file_is_served_and_nothing_else_is() {
     let shot = harness.api("GET", &format!("{base}/shots/f1-apply-code-01.png"), None);
     assert_eq!(shot.status, 200, "{}", shot.text());
     assert_eq!(shot.header("content-type"), Some("image/png"));
-    assert!(shot
-        .header("content-security-policy")
-        .is_some_and(|csp| csp.contains("sandbox")));
+    // Its own policy, in place of the pages'.
+    assert_eq!(
+        shot.header("content-security-policy"),
+        Some("sandbox; default-src 'none'")
+    );
+    assert_eq!(shot.header("x-content-type-options"), Some("nosniff"));
 
     // A file in the directory the document does not name.
     std::fs::write(dir.path().join("secret.txt"), "not evidence").unwrap();
