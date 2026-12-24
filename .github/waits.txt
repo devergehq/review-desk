@@ -1,0 +1,68 @@
+# A change to one of these files waits for the maintainer's yes, however small it is. Other fixes go out once they are reviewed.
+# Approved by the maintainer on 24 December 2026. A change to this list waits, too.
+#
+# A line is one file, or a folder if it ends with a slash. "*/" in front means: in any folder. "!" in front takes it out again: the last
+# line that fits decides. New files count, too. In a Cargo.toml and a Cargo.lock the program's own version number does not count.
+# Millryte's scripts/waits.pl reads this: here for a pull request, and there when Millryte takes a new version of this program.
+
+# 1. Building, the checks of libraries, libraries, and this list, which is in .github/. In web/, what is not the page itself
+*/Cargo.toml
+Cargo.lock
+*/build.rs
+*/.cargo/
+.github/
+tools/
+dependency-allowlist.toml
+web/
+!web/app/
+!web/test/
+!web/e2e/
+
+# 2. Who is the developer, and what a request has to prove
+crates/server/src/developer.rs
+crates/server/src/guard.rs
+crates/server/src/hostname.rs
+crates/server/src/route.rs
+crates/server/src/api.rs
+crates/server/src/lib.rs
+crates/server/src/shared.rs
+
+# 3. Signing off: only the developer, and only what was on the screen
+crates/store/src/entities/mod.rs
+crates/store/src/entities/shown.rs
+crates/store/src/entities/brief.rs
+crates/store/src/entities/draft.rs
+crates/store/src/entities/decision.rs
+crates/store/src/entities/suggestion.rs
+crates/server/src/store.rs
+
+# 4. The test that keeps the commands from saying that they are the developer
+crates/cli/tests/signoff.rs
+
+# 5. What it does outside itself: writing to GitHub, and typing into a session
+crates/cli/src/commands/post.rs
+crates/cli/src/assets.rs
+crates/store/src/entities/posted.rs
+crates/store/src/entities/pr_assets.rs
+crates/store/src/entities/message.rs
+crates/harvest/src/gh.rs
+crates/server/src/handover.rs
+crates/server/src/allele.rs
+
+# 6. Signing in and signing off, on the page
+web/app/composables/useReviewDesk.ts
+web/app/plugins/sign-in.client.ts
+web/app/utils/signInLink.ts
+web/app/data/api.ts
+
+# 7. Making agents' text safe before the page shows it
+web/app/components/MarkdownView.vue
+web/app/components/MermaidFigure.vue
+
+# 8. The sign-in link, and being run by Millryte
+crates/server/src/link.rs
+crates/server/src/from_app.rs
+crates/server/src/lock.rs
+crates/cli/src/commands/serve.rs
+crates/store/src/safe_mode.rs
+crates/store/src/path.rs
