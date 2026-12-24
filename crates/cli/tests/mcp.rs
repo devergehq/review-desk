@@ -381,6 +381,15 @@ fn a_step_the_developer_ends_is_not_done_before_there_is_anything_to_end() {
     let step = desk.store().find_review_layer(id, 2).unwrap();
     assert!(step.is_none_or(|step| step.state != ReviewLayerState::Done));
 
+    // Nor is a step over while a draft waits for the user.
+    let draft = json!({ "review": id, "blocks": [{ "kind": "prose", "text": "Fine." }] });
+    done(&desk, "review_draft", draft);
+    for state in ["done", "skipped"] {
+        let over = json!({ "review": id, "steps": [{ "step": 6, "state": state }] });
+        let said = refused(&desk, "review_progress", over);
+        assert!(said.contains("has not approved the draft"), "{said}");
+    }
+
     // Leaving a step out is something a session may say.
     let other: i64 = open_review(&desk, "acme/portal", "8", "aaaa111")
         .parse()
@@ -597,6 +606,32 @@ fn a_finding_of_an_earlier_round_is_carried_by_saying_what_became_of_it() {
         .unwrap()
         .iter()
         .all(|outcome| outcome.kind != OutcomeKind::Kept));
+}
+
+/// By the command, because the tool never carries a finding that is in the round already.
+#[test]
+fn a_finding_the_developer_decided_on_is_not_carried_into_the_same_round_again() {
+    let desk = Desk::new();
+    let first = a_review(&desk).to_string();
+    post_round(&desk, &first);
+    let second = open_review(&desk, "acme/portal", "7", "bbbb222");
+    let mut carry = vec!["finding", "carry", "--review", &second, "--from", &first];
+    carry.extend(["--finding", "1", "--by", "agent", "--checked", "Read it."]);
+    desk.run(&[&carry[..], &["--status", "still_open"]].concat());
+
+    let id: i64 = second.parse().unwrap();
+    let block = json!([{ "kind": "finding", "finding": 1, "text": "Still there." }]);
+    done(
+        &desk,
+        "review_draft",
+        json!({ "review": id, "blocks": block }),
+    );
+    decide(&desk, id, 1, FindingDecision::Keep, None);
+    let before = desk.store().get_finding(id, 1).unwrap();
+
+    let said = desk.refused_json(&[&carry[..], &["--status", "withdrawn"]].concat());
+    assert_eq!(said["error"]["code"], "developer_decided", "{said}");
+    assert_eq!(desk.store().get_finding(id, 1).unwrap(), before);
 }
 
 // -- a rule by the key that is shown -----------------------------------------------
