@@ -126,7 +126,7 @@ test('a page runs only the scripts its policy names', async ({ page, blocked }) 
   const policy = answer!.headers()['content-security-policy']!
   expect(policy).toMatch(/^script-src 'self'( 'sha256-[A-Za-z0-9+/]{43}=')+; object-src 'none'; base-uri 'none'; frame-ancestors 'none'$/)
 
-  await expect(page.getByRole('textbox', { name: 'Start a review' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Pull requests', level: 1 })).toBeVisible()
   expect(blocked).toEqual([])
 
   await page.evaluate(() => {
