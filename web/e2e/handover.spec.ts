@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
 
 import { fakeAllele, type FakeAllele } from './fakeAllele'
 import { fresh, scratch, seedReadyDraft, serve, signedIn, stop, type Serving } from './harness'

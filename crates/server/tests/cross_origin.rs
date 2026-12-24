@@ -513,10 +513,68 @@ fn nothing_may_frame_this_server() {
             Some("DENY"),
             "{path} can be framed: no X-Frame-Options"
         );
+        let policy = answer.header("Content-Security-Policy").unwrap_or_default();
+        assert!(
+            policy.ends_with("; frame-ancestors 'none'"),
+            "{path} can be framed: {policy}"
+        );
+    }
+}
+
+/// **Whatever the build, a page runs only this server's own scripts** — DEV-1729. The hashes
+/// are the inline scripts of the page that was embedded, so a build without a front end has
+/// none. That the built page works under this is `web/e2e/script-rule.spec.ts`.
+#[test]
+fn every_answer_says_which_scripts_may_run_and_not_to_guess_its_type() {
+    let harness = common::start_with_no_github();
+    let seeded = common::seed(&harness.store);
+
+    let mut asked: Vec<String> = vec![
+        "/".into(),
+        "/rules".into(),
+        format!("/reviews/{}/draft", seeded.review_id),
+        "/api/v1/inbox".into(),
+        "/api/v1/does-not-exist".into(),
+        "/does-not-exist.js".into(),
+    ];
+    let script = review_desk_server::assets::embedded_routes()
+        .into_iter()
+        .find(|route| route.ends_with(".js"));
+    asked.extend(script.map(|route| format!("/{route}")));
+
+    let mut answers: Vec<_> = asked
+        .into_iter()
+        .map(|path| (harness.request("GET", &path, None), path))
+        .collect();
+    // And one the guard refuses.
+    let foreign = harness.raw("GET", "/", &[("Host", "evil.example")], None);
+    assert!(foreign.status >= 400);
+    answers.push((foreign, "a foreign host".into()));
+
+    for (answer, path) in answers {
         assert_eq!(
-            answer.header("Content-Security-Policy"),
-            Some("frame-ancestors 'none'"),
-            "{path} can be framed: no frame-ancestors"
+            answer.header("X-Content-Type-Options"),
+            Some("nosniff"),
+            "{path}"
+        );
+        let policy = answer.header("Content-Security-Policy").unwrap_or_default();
+        let (scripts, rest) = policy.split_once("; ").unwrap_or_default();
+        assert_eq!(
+            rest, "object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+            "{path}"
+        );
+        let mut allowed = scripts.split(' ');
+        assert_eq!(allowed.next(), Some("script-src"), "{path}: {policy}");
+        assert_eq!(allowed.next(), Some("'self'"), "{path}: {policy}");
+        let hashes: Vec<_> = allowed.collect();
+        assert!(
+            hashes.iter().all(|h| h.starts_with("'sha256-")),
+            "{path}: {policy}"
+        );
+        assert_eq!(
+            hashes.is_empty(),
+            !review_desk_server::assets::embedded(),
+            "{path}: {policy}"
         );
     }
 }

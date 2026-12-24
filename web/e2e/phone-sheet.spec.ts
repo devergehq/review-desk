@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './test'
 
 import { fakeAllele, type FakeAllele } from './fakeAllele'
 import { cli, cliJson, fresh, scratch, seedReadyDraft, serve, signedIn, stop, type Serving } from './harness'

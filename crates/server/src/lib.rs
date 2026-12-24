@@ -84,6 +84,7 @@ pub mod wire;
 
 use std::future::IntoFuture;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -578,8 +579,8 @@ async fn answer(State(desk): State<Desk>, request: Request) -> Response {
                 ..
             }) => {
                 let mut response = respond(200, bytes, mime);
-                // An evidence file is a picture or a recording, and is never run: it gets
-                // no sniffing and a sandbox if anything opens it as a page.
+                // An evidence file is a picture or a recording, and is never run: a policy
+                // of its own, stricter than the pages', if anything opens it as a page.
                 response.headers_mut().insert(
                     header::CONTENT_SECURITY_POLICY,
                     HeaderValue::from_static("sandbox; default-src 'none'"),
@@ -711,19 +712,38 @@ async fn read_body(parts: &axum::http::request::Parts, body: Body) -> Result<Vec
 /// Both headers, not one: `X-Frame-Options` is what older browsers honour and
 /// `frame-ancestors` is what the CSP-aware ones prefer. Neither costs anything here —
 /// this server has no reason to be embedded anywhere, ever.
-fn framing_headers() -> [(HeaderName, HeaderValue); 2] {
+///
+/// **The same policy says which scripts a page may run** (DEV-1729): the files this server
+/// serves, and the inline scripts of the built page, each by its hash. There is no
+/// `'unsafe-inline'` and no `'unsafe-eval'`, and a library that wants one is the wrong
+/// library. Styles, pictures and fonts are not restricted: mermaid writes styles into its
+/// drawings, and a draft may show a picture from GitHub.
+///
+/// `nosniff` holds a browser to the content type that was sent.
+fn headers_on_everything() -> [(HeaderName, HeaderValue); 3] {
+    static POLICY: OnceLock<HeaderValue> = OnceLock::new();
+    let policy = POLICY.get_or_init(|| {
+        let mut scripts = vec!["'self'".to_string()];
+        scripts.extend(assets::script_hashes());
+        HeaderValue::from_str(&format!(
+            "script-src {}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+            scripts.join(" ")
+        ))
+        .expect("a hash is plain text")
+    });
     [
         (header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY")),
+        (header::CONTENT_SECURITY_POLICY, policy.clone()),
         (
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static("frame-ancestors 'none'"),
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
         ),
     ]
 }
 
 /// One response, with the content type it was given and the headers everything carries.
 ///
-/// Every response this server sends is built here, which is what makes "the framing
+/// Every response this server sends is built here, which is what makes "these
 /// headers are on everything" one line rather than a rule to remember at each `return`.
 fn respond(status: u16, body: Vec<u8>, mime: &str) -> Response {
     let mut response = Response::new(Body::from(body));
@@ -739,7 +759,7 @@ fn respond(status: u16, body: Vec<u8>, mime: &str) -> Response {
     {
         headers.insert(header::CONTENT_TYPE, value);
     }
-    for (name, value) in framing_headers() {
+    for (name, value) in headers_on_everything() {
         headers.insert(name, value);
     }
 
