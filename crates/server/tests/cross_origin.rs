@@ -529,22 +529,22 @@ fn every_answer_says_which_scripts_may_run_and_not_to_guess_its_type() {
     let harness = common::start_with_no_github();
     let seeded = common::seed(&harness.store);
 
-    let mut asked: Vec<(&str, String, Option<serde_json::Value>)> = vec![
-        ("GET", "/".into(), None),
-        ("GET", "/rules".into(), None),
-        ("GET", format!("/reviews/{}/draft", seeded.review_id), None),
-        ("GET", "/api/v1/inbox".into(), None),
-        ("GET", "/api/v1/does-not-exist".into(), None),
-        ("GET", "/does-not-exist.js".into(), None),
+    let mut asked: Vec<String> = vec![
+        "/".into(),
+        "/rules".into(),
+        format!("/reviews/{}/draft", seeded.review_id),
+        "/api/v1/inbox".into(),
+        "/api/v1/does-not-exist".into(),
+        "/does-not-exist.js".into(),
     ];
     let script = review_desk_server::assets::embedded_routes()
         .into_iter()
         .find(|route| route.ends_with(".js"));
-    asked.extend(script.map(|route| ("GET", format!("/{route}"), None)));
+    asked.extend(script.map(|route| format!("/{route}")));
 
     let mut answers: Vec<_> = asked
         .into_iter()
-        .map(|(method, path, body)| (harness.request(method, &path, body), path))
+        .map(|path| (harness.request("GET", &path, None), path))
         .collect();
     // And one the guard refuses.
     let foreign = harness.raw("GET", "/", &[("Host", "evil.example")], None);

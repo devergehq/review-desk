@@ -67,7 +67,7 @@ test.beforeAll(async () => {
 
   const sections = join(run, 'sections.json')
   writeFileSync(sections, JSON.stringify([
-    { kind: 'prose', text: BODY },
+    { kind: 'prose', text: BODY.trim() },
     { kind: 'finding', finding_seq: seq, text: 'The total moves when the discount arrives.' },
   ]))
   cli(database, ['draft', 'put', '--review', String(reviewId), '--sections', sections])
