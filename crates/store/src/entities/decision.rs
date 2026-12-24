@@ -262,6 +262,10 @@ impl Store {
             )?;
         }
 
+        if settled.disposition.is_some() || settled.round_status.is_some() {
+            self.finding_moved(review_id, seq, DecidedBy::Developer)?;
+        }
+
         match (decision.decision, &words) {
             (FindingDecision::Rewrite, _) => {
                 let rewritten = composition::rewrite_finding_block(
@@ -405,6 +409,7 @@ impl Store {
                     at,
                 ],
             )?;
+            self.finding_moved(review_id, finding.seq, DecidedBy::Developer)?;
 
             write_outcome(
                 &tx,

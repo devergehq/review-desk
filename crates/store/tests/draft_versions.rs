@@ -643,6 +643,131 @@ fn a_kept_version_says_which_of_its_findings_posted() {
     assert_eq!(posted(2), [(None, true), (Some(1), true), (Some(2), false)]);
 }
 
+#[test]
+fn their_words_moved_out_of_a_finding_are_asked_for_when_a_session_holds_it_back() {
+    let prose = format!("{AGENTS}\n\n{THEIRS}");
+    for f2 in [Some("Other words."), Some(THEIRS), None] {
+        let (_dir, store) = temp_store();
+        let id = a_review(&store);
+        let (edit, _) = their_words_in_f2(&store, id);
+        let findings: Vec<_> = [BOTH[0]]
+            .into_iter()
+            .chain(f2.map(|text| (2, text)))
+            .collect();
+        store
+            .put_draft_from_session(id, blocks(&prose, &findings), Some(edit))
+            .unwrap();
+        store
+            .move_finding_from_session(id, 2, Disposition::HeldBack, None)
+            .unwrap();
+        let without = || blocks(AGENTS, &BOTH[..1]);
+        let said = refused(store.put_draft_from_session(id, without(), Some(edit)));
+        assert!(said.contains(THEIRS), "{f2:?}: {said}");
+
+        // The developer holding it back themselves is another matter.
+        store
+            .set_finding_disposition(id, 2, Disposition::HeldBack, Some("Not sure".to_string()))
+            .unwrap();
+        store
+            .put_draft_from_session(id, without(), Some(edit))
+            .unwrap();
+
+        // That move is over once the finding is in the draft again: the next one is new.
+        store
+            .move_finding_from_session(id, 2, Disposition::InDraft, None)
+            .unwrap();
+        let with_both = blocks(&prose, &[BOTH[0], (2, THEIRS)]);
+        store
+            .put_draft_from_session(id, with_both, Some(edit))
+            .unwrap();
+        store
+            .move_finding_from_session(id, 2, Disposition::HeldBack, None)
+            .unwrap();
+        refused(store.put_draft_from_session(id, without(), Some(edit)));
+    }
+}
+
+#[test]
+fn findings_the_developer_tickets_take_their_words_with_them() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    their_words_in_f2(&store, id);
+    store
+        .ticket_rest_and_approve(id, None, Actor::Developer, &common::shown(&store, id))
+        .unwrap();
+    let edit = store.draft_edit(id).unwrap().unwrap();
+    assert!(edit.added.is_empty(), "{edit:?}");
+}
+
+/// A finding a session held back before the developer typed in its text: their words are newer.
+#[test]
+fn words_typed_into_a_finding_that_was_out_already_are_asked_for() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let text = store.put_draft(id, blocks(AGENTS, BOTH)).unwrap().body;
+    store
+        .put_draft_from_session(id, typed(text.clone()), None)
+        .unwrap();
+    store
+        .move_finding_from_session(id, 2, Disposition::HeldBack, None)
+        .unwrap();
+    store
+        .save_edited_draft(id, typed(text.replace(BOTH[1].1, THEIRS)), None)
+        .unwrap();
+    let edit = store.draft_edit(id).unwrap().unwrap().version;
+    let said = refused(store.put_draft_from_session(id, blocks(AGENTS, &BOTH[..1]), Some(edit)));
+    assert!(said.contains(THEIRS), "{said}");
+}
+
+#[test]
+fn a_heading_inside_a_finding_does_not_end_it() {
+    let own = "### Why this matters\n\nThe name is on every bill.";
+    let agents = "Two people look the same.\n\n### Seen in\n\nThe export.";
+    // One heading is the developer's, the other one stood in the block the session wrote.
+    for (before, after) in [
+        (BOTH[1].1.to_string(), format!("{}\n\n{own}", BOTH[1].1)),
+        (agents.to_string(), agents.replace("The export.", THEIRS)),
+    ] {
+        let end = "### Not checked\n\nThe old invoices.";
+        let with_end = |findings: &[(i64, &str)]| {
+            let mut new = blocks(AGENTS, findings);
+            let sections = new.sections.as_mut().unwrap();
+            sections.push(NewDraftSection::prose(end));
+            new
+        };
+        let (_dir, store) = temp_store();
+        let id = a_review(&store);
+        let draft = store
+            .put_draft(id, with_end(&[BOTH[0], (2, &before)]))
+            .unwrap();
+        let text = draft
+            .body
+            .replace(&before, &after)
+            .replace("The old invoices.", "The invoices of last year.");
+        store.save_edited_draft(id, typed(text), None).unwrap();
+        let mut taken_in = with_end(&[BOTH[0], (2, &after)]);
+        taken_in.sections.as_mut().unwrap()[3].text =
+            end.replace("The old invoices.", "The invoices of last year.");
+        store.put_draft_from_session(id, taken_in, Some(2)).unwrap();
+        assert!(store
+            .move_finding_from_session(id, 2, Disposition::HeldBack, None)
+            .is_err());
+        store
+            .decide_finding(id, 2, &Decision::of(FindingDecision::Cut), Actor::Developer)
+            .unwrap();
+        // What they typed after the finding is not the finding's.
+        let edit = store.draft_edit(id).unwrap().unwrap();
+        assert_eq!(edit.added, ["The invoices of last year."]);
+        // Not even after the session wrote it without the block, twice.
+        for _ in 0..2 {
+            let mut without = with_end(&BOTH[..1]);
+            without.sections.as_mut().unwrap()[2].text =
+                end.replace("The old invoices.", "The invoices of last year.");
+            store.put_draft_from_session(id, without, Some(2)).unwrap();
+        }
+    }
+}
+
 // -- two writers -------------------------------------------------------------------
 
 #[test]

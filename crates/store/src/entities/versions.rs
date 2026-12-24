@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, StoreError};
 use crate::model::{
-    Draft, DraftSection, DraftSectionKind, DraftStatus, DraftWriter, NewDraft, NewDraftSection,
-    Timestamp,
+    DecidedBy, Draft, DraftSection, DraftSectionKind, DraftStatus, DraftWriter, NewDraft,
+    NewDraftSection, Timestamp,
 };
 use crate::write::Write;
 use crate::Store;
@@ -65,6 +65,10 @@ pub struct DraftEdit {
     pub findings_removed: Vec<i64>,
     /// Findings they had decided on that were in the draft, and stay in it.
     pub findings_kept: Vec<i64>,
+    /// Findings they took out with the page's buttons since. Only in the record:
+    /// [`Store::draft_edit`] has worked them in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) findings_out: Vec<i64>,
 }
 
 impl DraftEdit {
@@ -182,25 +186,17 @@ impl Store {
         let Some(mut edit) = self.held_edit(review_id)? else {
             return Ok(None);
         };
-        let mut versions = self.draft_versions(review_id)?;
-        versions.retain(|one| one.version <= edit.version);
-        let Some(typed) = versions.last() else {
+        let versions = self.draft_versions(review_id)?;
+        let Some(typed) = versions.iter().find(|one| one.version == edit.version) else {
             return Ok(Some(edit));
         };
-        let had = |seq: i64| {
-            headed(&typed.body).contains(&seq)
-                || typed
-                    .sections
-                    .iter()
-                    .any(|block| block.posted && block.finding_seq == Some(seq))
-        };
 
-        // A session cannot take out a finding that has their words in it, so one that is gone
-        // was taken out by them.
+        // Only what they took out themselves. A session can hold a finding back after it moved
+        // their words elsewhere, and those are still asked for.
         let mut settled = BTreeSet::new();
-        for finding in self.list_findings(review_id)? {
-            if !finding.is_posted() && had(finding.seq) {
-                settled.insert(finding.seq);
+        for seq in std::mem::take(&mut edit.findings_out) {
+            if !self.get_finding(review_id, seq)?.is_posted() {
+                settled.insert(seq);
             }
         }
         for block in self.draft_sections(review_id)? {
@@ -218,11 +214,30 @@ impl Store {
             }
         }
 
-        let elsewhere = split(&typed.body, &typed.sections, &settled).1;
-        let theirs: BTreeSet<String> = versions
+        let elsewhere = split(&typed.body, &typed.sections, &settled).outside;
+        let mut theirs: BTreeSet<String> = versions
             .iter()
-            .flat_map(|one| split(&one.body, &one.sections, &settled).0)
+            .filter(|one| one.version <= edit.version)
+            .flat_map(|one| split(&one.body, &one.sections, &settled).inside)
             .collect();
+        // A paragraph under a heading they put into a finding may be the finding's or not. The
+        // block that was last in the draft says which.
+        for seq in &settled {
+            let last = versions.iter().rev().find_map(|one| {
+                one.sections
+                    .iter()
+                    .find(|block| block.posted && block.finding_seq == Some(*seq))
+            });
+            theirs.extend(
+                last.iter()
+                    .flat_map(|block| {
+                        lines(&block.text)
+                            .into_iter()
+                            .chain(lines(&block.agent_text))
+                    })
+                    .map(|line| same(&line)),
+            );
+        }
         edit.added.retain(|line| {
             let line = same(line);
             !theirs.contains(&line) || elsewhere.contains(&line)
@@ -247,12 +262,28 @@ impl Store {
             .into_iter()
             .map(KeptSection::from)
             .collect();
-        let (inside, outside) = split(&draft.body, &blocks, &BTreeSet::from([seq]));
+        let found = split(&draft.body, &blocks, &BTreeSet::from([seq]));
         Ok(edit
             .added
             .iter()
             .map(|line| same(line))
-            .any(|line| inside.contains(&line) && !outside.contains(&line)))
+            .any(|line| found.inside.contains(&line) && !found.outside.contains(&line)))
+    }
+
+    /// Remember that the developer took a finding out of the draft, or that it is in it again.
+    ///
+    /// Called with every change to whether a finding posts, in its transaction. `by` is what
+    /// tells the developer's own move from a session's: nothing else in the record does.
+    pub(crate) fn finding_moved(&self, review_id: i64, seq: i64, by: DecidedBy) -> Result<()> {
+        let Some(mut edit) = self.held_edit(review_id)? else {
+            return Ok(());
+        };
+        if self.get_finding(review_id, seq)?.is_posted() {
+            edit.findings_out.retain(|gone| *gone != seq);
+        } else if by == DecidedBy::Developer && !edit.findings_out.contains(&seq) {
+            edit.findings_out.push(seq);
+        }
+        self.keep_edit(review_id, Some(&edit))
     }
 
     /// The edit as it was recorded.
@@ -710,25 +741,36 @@ fn in_the_index(line: &str, seq: i64) -> bool {
     line.starts_with('|') && line.contains(&format!("· F{seq} |"))
 }
 
+/// The lines of a draft, by whether they are about some findings.
+#[derive(Default)]
+struct Split {
+    inside: BTreeSet<String>,
+    outside: BTreeSet<String>,
+}
+
 /// The lines of a draft that are about these findings, and the other ones.
-fn split(
-    body: &str,
-    blocks: &[KeptSection],
-    about: &BTreeSet<i64>,
-) -> (BTreeSet<String>, BTreeSet<String>) {
-    let (mut inside, mut outside) = (BTreeSet::new(), BTreeSet::new());
-    let (mut theirs, mut code) = (false, false);
+///
+/// In a text without blocks nothing says whether a heading after a finding is a part of it or
+/// the next section. The lines under such a heading are in neither set.
+fn split(body: &str, blocks: &[KeptSection], about: &BTreeSet<i64>) -> Split {
+    let Split {
+        mut inside,
+        mut outside,
+    } = Split::default();
+    let (mut theirs, mut unsure, mut code) = (false, false, false);
     for line in lines(body) {
         if line.starts_with("```") {
             code = !code;
         }
         let level = line.chars().take_while(|c| *c == '#').count();
         if !code && (1..=3).contains(&level) {
-            theirs = headed(&line).iter().any(|seq| about.contains(seq));
+            let named = headed(&line);
+            unsure = named.is_empty() && (theirs || unsure);
+            theirs = named.iter().any(|seq| about.contains(seq));
         }
         if theirs || about.iter().any(|seq| in_the_index(&line, *seq)) {
             inside.insert(same(&line));
-        } else {
+        } else if !unsure {
             outside.insert(same(&line));
         }
     }
@@ -743,7 +785,7 @@ fn split(
             }
         }
     }
-    (inside, outside)
+    Split { inside, outside }
 }
 
 impl From<DraftSection> for KeptSection {

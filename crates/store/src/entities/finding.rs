@@ -8,7 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use crate::entities::{composition, finding_evidence};
 use crate::error::{Result, StoreError};
-use crate::model::{Disposition, DraftStatus, DraftWriter, Finding, NewFinding};
+use crate::model::{DecidedBy, Disposition, DraftStatus, DraftWriter, Finding, NewFinding};
 use crate::write::Write;
 use crate::{is_foreign_key_violation, Store};
 
@@ -277,12 +277,26 @@ impl Store {
     ///
     /// A review with no draft is the ordinary case of a session holding a finding back before
     /// it has written one, and nothing is recomposed there.
+    ///
+    /// This is the developer's own move, on the page. A session's is
+    /// [`Store::move_finding_from_session`].
     pub fn set_finding_disposition(
         &self,
         review_id: i64,
         seq: i64,
         disposition: Disposition,
         reason: Option<String>,
+    ) -> Result<Finding> {
+        self.move_finding(review_id, seq, disposition, reason, DecidedBy::Developer)
+    }
+
+    pub(crate) fn move_finding(
+        &self,
+        review_id: i64,
+        seq: i64,
+        disposition: Disposition,
+        reason: Option<String>,
+        by: DecidedBy,
     ) -> Result<Finding> {
         let tx = Write::begin(&self.conn)?;
 
@@ -316,6 +330,7 @@ impl Store {
              WHERE review_id = ?1 AND seq = ?2",
             params![review_id, seq, disposition, reason],
         )?;
+        self.finding_moved(review_id, seq, by)?;
 
         // **Recomposed when the move changes what posts, and not otherwise.** Two reasons,
         // and the second is the one that is easy to miss. On an approved draft the move that

@@ -140,7 +140,7 @@ impl Store {
         let write = Write::begin(&self.conn)?;
         self.refuse_if_decided(review_id, seq, "move it")?;
         let theirs = self.has_their_words(review_id, seq)?;
-        let moved = self.set_finding_disposition(review_id, seq, disposition, reason)?;
+        let moved = self.move_finding(review_id, seq, disposition, reason, DecidedBy::Agent)?;
         refuse_if_lost(&moved, theirs, "move it")?;
         write.commit()?;
         Ok(moved)
@@ -157,6 +157,7 @@ impl Store {
         self.refuse_if_decided(review_id, seq, "say what became of it in this round")?;
         let theirs = self.has_their_words(review_id, seq)?;
         let changed = self.set_finding_round_status(review_id, seq, carry)?;
+        self.finding_moved(review_id, seq, DecidedBy::Agent)?;
         refuse_if_lost(&changed, theirs, "say that it is not open any more")?;
         write.commit()?;
         Ok(changed)
@@ -179,6 +180,7 @@ impl Store {
             theirs = self.has_their_words(into_review_id, seq)?;
         }
         let carried = self.carry_finding(from_review_id, into_review_id, seq, carry)?;
+        self.finding_moved(into_review_id, seq, DecidedBy::Agent)?;
         refuse_if_lost(&carried, theirs, "carry it into this round again")?;
         write.commit()?;
         Ok(carried)

@@ -716,7 +716,8 @@ let through and listed as `came_back`. The grade in a heading comes from the fin
 developer changed there is let through too, and listed under `not_in`.
 
 A session cannot take a finding with their words in it out of the draft. If the developer cuts or
-rewrites the finding afterwards, that counts, and the older words are not asked for any more.
+rewrites the finding afterwards, that counts, and the older words are not asked for any more. When a
+session moved their words elsewhere first and then holds the finding back, they are still asked for.
 
 This holds for every later draft of the round too, until the developer sends the draft back. Then
 their words may change, because their note may ask for that, and their version is still kept.
