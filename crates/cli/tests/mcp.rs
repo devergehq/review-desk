@@ -11,7 +11,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use common::{brief_shown, open_review, post_round, shown, Desk};
-use review_desk_store::{Actor, Decision, FindingDecision, OutcomeKind, ReviewEvent};
+use review_desk_store::{
+    Actor, Decision, FindingDecision, OutcomeKind, ReviewEvent, ReviewLayerState,
+};
 use serde_json::{json, Value};
 
 /// Send these messages to one `review-desk mcp`, and hand back its answers.
@@ -356,6 +358,35 @@ fn a_new_brief_takes_the_confirmation_off_and_never_puts_one_on() {
     let over = json!({ "review": id, "steps": [{ "step": 2, "state": "done" }] });
     let said = refused(&desk, "review_progress", over);
     assert!(said.contains("has not confirmed the brief"), "{said}");
+}
+
+#[test]
+fn a_step_the_developer_ends_is_not_done_before_there_is_anything_to_end() {
+    let desk = Desk::new();
+    let id: i64 = open_review(&desk, "acme/portal", "7", "aaaa111")
+        .parse()
+        .unwrap();
+    for (step, missing) in [(2, "there is no brief"), (6, "there is no draft")] {
+        let over = json!({ "review": id, "steps": [{ "step": step, "state": "done" }] });
+        let said = refused(&desk, "review_progress", over);
+        assert!(said.contains(missing), "{said}");
+    }
+
+    // The brief written afterwards waits, and no step says otherwise.
+    let brief = json!({ "review": id, "brief": { "problem": "Bills go out twice." } });
+    assert_eq!(
+        done(&desk, "review_brief", brief)["waits_for_the_user"],
+        true
+    );
+    let step = desk.store().find_review_layer(id, 2).unwrap();
+    assert!(step.is_none_or(|step| step.state != ReviewLayerState::Done));
+
+    // Leaving a step out is something a session may say.
+    let other: i64 = open_review(&desk, "acme/portal", "8", "aaaa111")
+        .parse()
+        .unwrap();
+    let skipped = json!({ "review": other, "steps": [{ "step": 2, "state": "skipped" }] });
+    done(&desk, "review_progress", skipped);
 }
 
 // -- what the developer decided on -------------------------------------------------

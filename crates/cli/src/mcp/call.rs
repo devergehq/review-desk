@@ -371,18 +371,25 @@ fn one_step(store: &Store, id: i64, given: &Value) -> Result<Value> {
         .transpose()?;
 
     // Two steps end with the user's own act, and saying that they are over would say that
-    // the user has acted.
+    // the user has acted. Without a brief or a draft there is nothing they can have done: such
+    // a step can be skipped, not done.
     if matches!(state, ReviewLayerState::Done | ReviewLayerState::Skipped) {
+        let done = state == ReviewLayerState::Done;
         let waits = if step == ReviewLayerName::Understand.number() {
-            store
-                .find_brief(id)?
-                .is_some_and(|brief| !brief.is_settled())
-                .then_some("the user has not confirmed the brief")
+            match store.find_brief(id)? {
+                None => done.then_some("there is no brief that the user could have confirmed"),
+                Some(brief) => {
+                    (!brief.is_settled()).then_some("the user has not confirmed the brief")
+                }
+            }
         } else if step == ReviewLayerName::Draft.number() {
-            store
-                .find_draft(id)?
-                .is_some_and(|draft| draft.status.is_writable())
-                .then_some("the user has not approved the draft")
+            match store.find_draft(id)? {
+                None => done.then_some("there is no draft that the user could have approved"),
+                Some(draft) => draft
+                    .status
+                    .is_writable()
+                    .then_some("the user has not approved the draft"),
+            }
         } else {
             None
         };
