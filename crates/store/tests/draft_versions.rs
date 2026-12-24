@@ -1218,7 +1218,8 @@ fn decide(store: &Store, id: i64, decision: FindingDecision) {
 
 #[test]
 fn a_typed_version_says_which_finding_they_took_out_since() {
-    let ways: [(&str, fn(&Store, i64)); 4] = [
+    type Act = fn(&Store, i64);
+    let ways: [(&str, Act); 4] = [
         ("cut", |store, id| decide(store, id, FindingDecision::Cut)),
         ("withdrawn", |store, id| {
             decide(store, id, FindingDecision::Withdraw)
