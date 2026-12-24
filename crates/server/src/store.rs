@@ -14,13 +14,13 @@
 use std::sync::{Arc, Mutex};
 
 use review_desk_store::{
-    Actor, Brief, Decision, DecisionMade, DiffAtHead, Disposition, Draft, DraftSection, DraftShown,
-    DraftThread, DuplicateRounds, Finding, FindingInRound, FoldedRound, FreshSessionRequest,
-    FullReview, HeadUpdates, NewDraft, NewOutcome, NitTicket, NotForSigning, OpenedReview, Outcome,
-    PostedReview, ProblemStatement, RepoSummary, Review, ReviewAtLayer, ReviewAtStep, ReviewEvent,
-    ReviewFacts, ReviewLayer, ReviewLayerName, ReviewMessage, ReviewProvenance, ReviewRequest,
-    ReviewTimings, ReviewsShown, RoundCommit, RoundSummary, Rule, RuleCounts, RuleStage,
-    RulesSummary, Store, StoreError, TicketedAndApproved, Timestamp,
+    Actor, Brief, Decision, DecisionMade, DiffAtHead, Disposition, Draft, DraftHistory,
+    DraftSection, DraftShown, DraftThread, DuplicateRounds, Finding, FindingInRound, FoldedRound,
+    FreshSessionRequest, FullReview, HeadUpdates, NewDraft, NewOutcome, NitTicket, NotForSigning,
+    OpenedReview, Outcome, PostedReview, ProblemStatement, RepoSummary, Review, ReviewAtLayer,
+    ReviewAtStep, ReviewEvent, ReviewFacts, ReviewLayer, ReviewLayerName, ReviewMessage,
+    ReviewProvenance, ReviewRequest, ReviewTimings, ReviewsShown, RoundCommit, RoundSummary, Rule,
+    RuleCounts, RuleStage, RulesSummary, Store, StoreError, TicketedAndApproved, Timestamp,
 };
 
 use serde_json::{json, Map, Value};
@@ -563,6 +563,16 @@ impl Records {
         started_from: Option<i64>,
     ) -> Result<Draft, ApiError> {
         self.with(|store| store.save_edited_draft(review_id, new, started_from))
+    }
+
+    /// Every version of the draft, and what the page says about whose text it is.
+    pub fn draft_history(&self, review_id: i64) -> Result<DraftHistory, ApiError> {
+        self.with(|store| store.draft_history(review_id))
+    }
+
+    /// Make an earlier version the draft again. The developer's act, like a save.
+    pub fn bring_back_draft(&self, review_id: i64, version: i64) -> Result<Draft, ApiError> {
+        self.with(|store| store.bring_back_draft(review_id, version))
     }
 
     /// Which version a draft is that was read before.

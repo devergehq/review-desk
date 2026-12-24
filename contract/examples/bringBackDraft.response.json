@@ -1,0 +1,188 @@
+{
+  "draft": {
+    "review_id": 17,
+    "body": "The queue-with-backoff approach fits the ticket: deliveries are stored, retried for 24 hours and visible to the customer. One thing blocks the merge and two should be fixed with it.\n\n### Open \u2014 needs a decision\n\n| | Where | Finding | Status |\n| -- | -- | -- | -- |\n| \ud83d\udd34 Blocker \u00b7 F1 | [`DeliverWebhook.php:58`](https://github.com/acme/portal/blob/3f9c2ab/jobs/DeliverWebhook.php#L58) | A retried delivery is sent without an idempotency key | Open \u00b7 on the code |\n| \ud83d\udfe0 Should \u00b7 F2 | [the pull request](https://github.com/acme/portal/pull/412) | No way to replay a delivery after the window closes | Open \u00b7 in the body |\n| \ud83d\udfe0 Should \u00b7 F3 | [`WebhookRetryTest.php:31`](https://github.com/acme/portal/blob/3f9c2ab/tests/WebhookRetryTest.php#L31) | The failure test passes with the retry code reverted | Open \u00b7 in the body |\n\n### Should \u00b7 F2 \u00b7 No way to replay a delivery after the window closes\n\nAfter 24 hours a failed delivery is marked dead and nothing can send it again. Acceptance criterion 3 on ABC-231 asks for the customer to recover from a long outage.\n\n### Should \u00b7 F3 \u00b7 The failure test passes with the retry code reverted\n\nI reverted the retry and `tests/WebhookRetryTest.php:31` still passed, so it does not pin the behaviour.\n\n**Not checked:** worker behaviour across a deploy restart; production delivery volumes.\n",
+    "status": "ready",
+    "event": null,
+    "approved_at": null,
+    "sent_back_note": null,
+    "sent_back_at": null,
+    "posted_at": null,
+    "signoff_withdrawn_at": null,
+    "signoff_withdrawn_head": null,
+    "updated_at": "2026-10-08T11:26:00Z"
+  },
+  "shown": {
+    "body_sha256": "272ccb9c49db135c67e6a241299f0857f02333819aee6c81d87429182ac33d5b",
+    "threads_sha256": "199830d7ddbf02889bb9feb167c5a73b0c363f5bcd9e67854707ac12170cabee",
+    "draft_rev": 3
+  },
+  "review": {
+    "id": 17,
+    "repo": "acme/portal",
+    "pr": 412,
+    "head_sha": "3f9c2ab",
+    "round": 1,
+    "title": "Retry failed webhook deliveries",
+    "ticket_id": "ABC-231",
+    "ticket_url": "https://linear.app/acme/issue/ABC-231",
+    "changed_lines": 214,
+    "session_id": "ses_c81f40ad",
+    "ledger_id": "ledger-2026-10-08-412",
+    "github_review_id": null,
+    "created_at": "2026-10-08T10:31:00Z",
+    "pr_state": null,
+    "pr_state_at": null,
+    "harvested_at": null,
+    "dismissed_at": null,
+    "dismissed_reason": null,
+    "out_of_play": null,
+    "out_of_play_at": null
+  },
+  "lint": {
+    "passes": true,
+    "visible_words": 118,
+    "word_budget": 150,
+    "findings_in_body": 3,
+    "findings_expected": 3,
+    "raised_before_on_pr": 0,
+    "errors": [],
+    "checked_at": "2026-10-08T11:25:00Z"
+  },
+  "sections": [
+    {
+      "position": 1,
+      "kind": "prose",
+      "finding_seq": null,
+      "finding_key": null,
+      "severity": null,
+      "heading": null,
+      "title": null,
+      "text": "The queue-with-backoff approach fits the ticket: deliveries are stored, retried for 24 hours and visible to the customer. One thing blocks the merge and two should be fixed with it.",
+      "agent_title": null,
+      "agent_text": "The queue-with-backoff approach fits the ticket: deliveries are stored, retried for 24 hours and visible to the customer. One thing blocks the merge and two should be fixed with it.",
+      "rewritten": false,
+      "posted": true
+    },
+    {
+      "position": 2,
+      "kind": "finding",
+      "finding_seq": 1,
+      "finding_key": "F1",
+      "severity": "blocker",
+      "heading": "### Blocker \u00b7 F1 \u00b7 A retried delivery is sent without an idempotency key",
+      "title": "A retried delivery is sent without an idempotency key",
+      "text": "A retry re-sends the same payload with no key, so a customer whose endpoint accepted the first attempt slowly receives the event twice. See `jobs/DeliverWebhook.php:58`.\n\n```mermaid\nflowchart LR\n  A[Attempt 1 times out] --> B[Endpoint still processes it]\n  B --> C[Attempt 2 sends again]\n  C --> D[Two events for one]\n```\n\n<details>\n<summary>Proof: throwaway test, 2 deliveries for 1 event</summary>\n\n```php\n$event = Event::factory()->create();\nHttp::fake(['*' => Http::sequence()->pushStatus(504)->pushStatus(200)]);\nDeliverWebhook::dispatchSync($event);\n$this->artisan('queue:work --once');\n// 2 requests, same payload, no Idempotency-Key header on either\n$this->assertCount(2, Http::recorded());\n```\n\n</details>",
+      "agent_title": "A retried delivery is sent without an idempotency key",
+      "agent_text": "A retry re-sends the payload with no key, so a customer receives the event twice. See `jobs/DeliverWebhook.php:58`.",
+      "rewritten": true,
+      "posted": true
+    },
+    {
+      "position": 3,
+      "kind": "finding",
+      "finding_seq": 2,
+      "finding_key": "F2",
+      "severity": "should",
+      "heading": "### Should \u00b7 F2 \u00b7 No way to replay a delivery after the window closes",
+      "title": "No way to replay a delivery after the window closes",
+      "text": "After 24 hours a failed delivery is marked dead and nothing can send it again. Acceptance criterion 3 on ABC-231 asks for the customer to recover from a long outage.",
+      "agent_title": "No way to replay a delivery after the window closes",
+      "agent_text": "After 24 hours a failed delivery is marked dead and nothing can send it again. Acceptance criterion 3 on ABC-231 asks for the customer to recover from a long outage.",
+      "rewritten": false,
+      "posted": true
+    },
+    {
+      "position": 4,
+      "kind": "finding",
+      "finding_seq": 3,
+      "finding_key": "F3",
+      "severity": "should",
+      "heading": "### Should \u00b7 F3 \u00b7 The failure test passes with the retry code reverted",
+      "title": "The failure test passes with the retry code reverted",
+      "text": "I reverted the retry and `tests/WebhookRetryTest.php:31` still passed, so it does not pin the behaviour.",
+      "agent_title": "The failure test passes with the retry code reverted",
+      "agent_text": "I reverted the retry and `tests/WebhookRetryTest.php:31` still passed, so it does not pin the behaviour.",
+      "rewritten": false,
+      "posted": true
+    },
+    {
+      "position": 5,
+      "kind": "prose",
+      "finding_seq": null,
+      "finding_key": null,
+      "severity": null,
+      "heading": null,
+      "title": null,
+      "text": "**Not checked:** worker behaviour across a deploy restart; production delivery volumes.",
+      "agent_title": null,
+      "agent_text": "**Not checked:** worker behaviour across a deploy restart; production delivery volumes.",
+      "rewritten": false,
+      "posted": true
+    }
+  ],
+  "threads": [
+    {
+      "finding_seq": 1,
+      "finding_key": "F1",
+      "severity": "blocker",
+      "title": "A retried delivery is sent without an idempotency key",
+      "path": "jobs/DeliverWebhook.php",
+      "line": 58,
+      "line_sha": "3f9c2ab",
+      "side": "RIGHT",
+      "body": "> [!CAUTION]\n> **Blocker \u00b7 F1** \u2014 A retried delivery is sent without an idempotency key \u00b7 `Open`\n>\n> A retry re-sends the same payload with no key, so a customer whose endpoint accepted the first attempt slowly receives the event twice. See `jobs/DeliverWebhook.php:58`.\n>\n> ```mermaid\n> flowchart LR\n>   A[Attempt 1 times out] --> B[Endpoint still processes it]\n>   B --> C[Attempt 2 sends again]\n>   C --> D[Two events for one]\n> ```\n>\n> <details>\n> <summary>Proof: throwaway test, 2 deliveries for 1 event</summary>\n>\n> ```php\n> $event = Event::factory()->create();\n> Http::fake(['*' => Http::sequence()->pushStatus(504)->pushStatus(200)]);\n> DeliverWebhook::dispatchSync($event);\n> $this->artisan('queue:work --once');\n> // 2 requests, same payload, no Idempotency-Key header on either\n> $this->assertCount(2, Http::recorded());\n> ```\n>\n> </details>\n\n<!-- review-desk:F1 -->"
+    }
+  ],
+  "body_is_stale": false,
+  "edits": [
+    {
+      "finding_seq": 6,
+      "finding_key": "F6",
+      "kind": "cut",
+      "summary": "rename suggestion",
+      "occurred_at": "2026-10-08T11:23:00Z"
+    },
+    {
+      "finding_seq": 3,
+      "finding_key": "F3",
+      "kind": "regraded",
+      "summary": "Blocker to Should",
+      "occurred_at": "2026-10-08T11:24:00Z"
+    },
+    {
+      "finding_seq": 1,
+      "finding_key": "F1",
+      "kind": "rewritten",
+      "summary": "first sentence",
+      "occurred_at": "2026-10-08T11:25:00Z"
+    }
+  ],
+  "held_back": [
+    {
+      "finding_seq": 4,
+      "finding_key": "F4",
+      "severity": "nit",
+      "claim": "Backoff schedule is repeated in two files"
+    },
+    {
+      "finding_seq": 5,
+      "finding_key": "F5",
+      "severity": "nit",
+      "claim": "Unused import left in the job class"
+    }
+  ],
+  "nit_ticket": {
+    "review_id": 17,
+    "status": "none",
+    "ticket_id": null,
+    "finding_seqs": [
+      4,
+      5
+    ],
+    "requested_at": null,
+    "filed_at": null
+  },
+  "not_for_signing": null,
+  "screenshots": []
+}

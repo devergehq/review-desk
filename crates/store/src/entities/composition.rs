@@ -28,6 +28,7 @@
 
 use rusqlite::{params, Connection};
 
+use crate::entities::versions::KeptSection;
 use crate::entities::{house_style, versions};
 use crate::error::{Result, StoreError};
 use crate::model::{
@@ -628,6 +629,29 @@ fn rows(conn: &Connection, review_id: i64) -> Result<Vec<Written>> {
             claims_the_finding_is_posted: false,
         })
         .collect())
+}
+
+/// Write the blocks of a version that was kept, as they were.
+///
+/// They claim nothing new, so a finding that has been cut since keeps its block and does not
+/// post: a decision about a finding outlives the text of the draft.
+pub(crate) fn put_back(tx: &Connection, review_id: i64, blocks: &[KeptSection]) -> Result<()> {
+    let blocks: Vec<Written> = blocks
+        .iter()
+        .cloned()
+        .map(|block| Written {
+            agent_title: block.agent_title,
+            agent_text: block.agent_text,
+            section: NewDraftSection {
+                kind: block.kind,
+                finding_seq: block.finding_seq,
+                title: block.title,
+                text: block.text,
+            },
+            claims_the_finding_is_posted: false,
+        })
+        .collect();
+    replace(tx, review_id, &blocks)
 }
 
 /// Write these blocks as the whole composition, numbered from 1.

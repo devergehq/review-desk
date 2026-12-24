@@ -15,6 +15,8 @@
  */
 
 import type {
+  DraftHistory,
+  DraftVersion,
   DraftEdit,
   DraftThread,
   Finding,
@@ -25,7 +27,7 @@ import type {
 } from '~/types/desk'
 
 import { SEVERITY_ORDER, whereOf } from './findings'
-import { SEVERITY_WORDS, count, editVerb, severityTally } from './format'
+import { SEVERITY_WORDS, count, dayAndTime, editVerb, severityTally } from './format'
 import { INDEX_HEADING, SEVERITY_LABELS } from './houseStyle'
 import { freeDetail } from './outcomes'
 
@@ -743,4 +745,50 @@ export function outlineRows(blocks: BodyBlock[], threads: DraftThread[]): Outlin
       lands: 'on the code' as const,
     })),
   ]
+}
+
+/* ------------------------------ Earlier versions ------------------------------ */
+
+/**
+ * Whose text the draft is, said above it — DEV-1776. Nothing when the developer never edited it.
+ */
+export function draftStory(history: DraftHistory): string[] {
+  const lines: string[] = []
+  if (history.story === 'edited') lines.push(`You edited this draft on ${dayAndTime(history.at)}.`)
+  if (history.story === 'brought_back') {
+    lines.push(`You brought back an earlier version on ${dayAndTime(history.at)}.`)
+  }
+  if (history.story === 'changes_taken_in') {
+    lines.push('The agent wrote a new draft. Your changes are in it.')
+  }
+  if (history.story === 'changes_partly_taken_in') {
+    lines.push('The agent wrote a new draft, but not every change of yours is in it. You’ll find your version under Earlier versions.')
+  }
+  if (history.story === 'rewritten_after_send_back') {
+    lines.push('The agent wrote a new draft after you sent it back. Your edited version is kept.')
+  }
+  if (history.meanwhile != null) {
+    lines.push('The agent also wrote a draft while you were typing. You’ll find it under Earlier versions.')
+  }
+  return lines
+}
+
+/** What a save says: that it is saved, and whether an edit to a finding counts as feedback. */
+export function savedLine(edits: { finding_seq: number }[]): string {
+  const findings = new Set(edits.map(edit => edit.finding_seq)).size
+  if (findings === 0) return 'Saved.'
+  if (edits.length === 1) return 'Saved. Your edit to a finding counts as feedback.'
+  return `Saved. Your edits to ${findings === 1 ? 'a finding' : `${findings} findings`} count as feedback.`
+}
+
+/** What made a version, in a few words. */
+export function versionBy(one: DraftVersion): string {
+  switch (one.written_by) {
+    case 'session': return 'written by the agent'
+    case 'developer': return 'edited by you'
+    case 'brought_back': return 'brought back by you'
+    case 'decision': return 'after your decision about a finding'
+    case 'finding': return 'after a change to a finding'
+    default: return 'from before versions were kept'
+  }
 }

@@ -1592,6 +1592,32 @@ fn nit_ticket_document(ticket: &NitTicket) -> Value {
     })
 }
 
+fn draft_versions_document(store: &Store, review_id: i64) -> Value {
+    let history = store.draft_history(review_id).expect("the versions");
+    let versions = history.versions.iter().map(|one| {
+        let comments = one.comments().into_iter().map(|block| {
+            json!({
+                "finding_key": block.finding_seq.map(|seq| format!("F{seq}")),
+                "title": block.title,
+                "text": block.text,
+            })
+        });
+        json!({
+            "version": one.version,
+            "written_by": one.written_by,
+            "written_at": one.written_at,
+            "body": one.body,
+            "comments": comments.collect::<Vec<_>>(),
+        })
+    });
+    json!({
+        "story": history.story,
+        "at": history.at,
+        "meanwhile": history.meanwhile,
+        "versions": versions.collect::<Vec<_>>(),
+    })
+}
+
 fn draft_document(draft: &Draft) -> Value {
     json!({
         "review_id": draft.review_id,
@@ -2476,6 +2502,20 @@ fn every_response_example_can_be_produced_from_the_store() {
     );
     fields += check("getDraft", &draft_detail(&store, review));
     fields += check("saveDraft", &draft_detail(&store, review));
+    fields += check("bringBackDraft", &draft_detail(&store, review));
+    {
+        let (_dir, store) = temp_store();
+        let id = seed(&store).review.id;
+        let body = store.get_draft(id).expect("the draft").body;
+        let typed = review_desk_store::NewDraft {
+            body: format!("{body}\nMine."),
+            status: review_desk_store::DraftStatus::Ready,
+            lint: None,
+            sections: None,
+        };
+        store.save_edited_draft(id, typed, None).expect("an edit");
+        fields += check("getDraftVersions", &draft_versions_document(&store, id));
+    }
     fields += check("listRepos", &repos_page(&store));
     fields += check("listRules", &rules_page(&store, Some("acme/portal")));
     fields += check("listReviewTimings", &review_timing_rows(&store));
@@ -3114,6 +3154,8 @@ fn every_response_example_is_checked() {
         "dismissRule",
         "approveDraft",
         "sendBackDraft",
+        "getDraftVersions",
+        "bringBackDraft",
         "decideFinding",
         "ticketRestAndApprove",
         "dismissReview",

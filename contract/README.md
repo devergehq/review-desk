@@ -111,7 +111,7 @@ Each screen is one GET. The dashboard does no joining.
 | One review | `GET /reviews/{reviewId}` | `POST /reviews/{reviewId}/brief/confirm`, `PATCH /reviews/{reviewId}/findings/{seq}`, `POST /reviews/{reviewId}/findings/{seq}/decide`, `POST …/dismiss`, `POST …/restore`, `DELETE /reviews/{reviewId}` |
 | — not a screen | `GET /reviews/{reviewId}/brief/problem-statement` | — |
 | — not a screen | `GET /timings` | — |
-| Draft preview | `GET /reviews/{reviewId}/draft` | `PUT …/draft`, `POST …/findings/{seq}/decide`, `POST …/draft/approve`, `POST …/draft/ticket-and-approve`, `POST …/draft/send-back`, `POST …/held-back/ticket` |
+| Draft preview | `GET /reviews/{reviewId}/draft`, `GET …/draft/versions` | `PUT …/draft`, `POST …/draft/versions/{version}/bring-back`, `POST …/findings/{seq}/decide`, `POST …/draft/approve`, `POST …/draft/ticket-and-approve`, `POST …/draft/send-back`, `POST …/held-back/ticket` |
 | Rules | `GET /rules?repo=`, `GET /repos` | `POST /rules/{ruleId}/promote`, `/dismiss`, `/retire`, `/defer` |
 
 The Inbox's `POST /reviews` is a write that DEV-854's own table records as "—". The
@@ -857,6 +857,7 @@ and the screen renders the ones that are present.
 | Draft preview | "Sign off and post" | `POST /reviews/{reviewId}/draft/approve` |
 | Draft preview | "Ticket what is left, and approve" | `POST /reviews/{reviewId}/draft/ticket-and-approve` |
 | Draft preview | "Send back with a note" | `POST /reviews/{reviewId}/draft/send-back` |
+| Draft preview | "Bring back" in "Earlier versions" | `POST /reviews/{reviewId}/draft/versions/{version}/bring-back` |
 | Rules | repository picker | `GET /rules?repo=` |
 | Rules | "Promote" | `POST /rules/{ruleId}/promote` |
 | Rules | "Dismiss" | `POST /rules/{ruleId}/dismiss` |

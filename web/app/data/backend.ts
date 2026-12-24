@@ -19,6 +19,7 @@ import type {
   ReviewsShown,
   Disposition,
   DraftDetail,
+  DraftHistory,
   EvidenceRun,
   DuplicateRoundsPage,
   Finding,
@@ -63,6 +64,8 @@ export interface DeskBackend {
   listReviews: (repo: string | null, show?: ReviewsShown) => Promise<ReviewList>
   getReview: (reviewId: number) => Promise<ReviewDetail>
   getDraft: (reviewId: number) => Promise<DraftDetail>
+  /** What the draft was before, and what became of what the developer typed. */
+  getDraftVersions: (reviewId: number) => Promise<DraftHistory>
   /** `GET /reviews/{id}/evidence/{run}` — one evidence run, its document whole (DEV-1550). */
   getEvidenceRun: (reviewId: number, run: number) => Promise<EvidenceRun>
   /**
@@ -123,6 +126,8 @@ export interface DeskBackend {
   /** `shown` is the `shown` of the draft document the page rendered — DEV-1346. */
   approveDraft: (reviewId: number, event: ReviewEvent, shown: ShownDraft) => Promise<DraftDetail>
   sendBackDraft: (reviewId: number, note: string, shown: ShownDraft) => Promise<DraftDetail>
+  /** Make an earlier version the draft again. The one that is there stays as a version. */
+  bringBackDraft: (reviewId: number, version: number) => Promise<DraftDetail>
   /**
    * `POST /reviews/{id}/messages` — the developer asks the review's session something.
    *

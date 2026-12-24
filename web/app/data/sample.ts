@@ -59,6 +59,7 @@ import type {
   DeskSource,
   Disposition,
   DraftDetail,
+  DraftHistory,
   EvidenceRun,
   DuplicateRounds,
   DuplicateRoundsPage,
@@ -460,6 +461,53 @@ function notForSigning(detail: ReviewDetail): NotForSigning | null {
 
 function draftById(id: number): DraftDetail | undefined {
   return source.drafts.find(item => item.draft.review_id === id)
+}
+
+/** The versions of each draft, from the first time one is asked for or changed. */
+const kept = new WeakMap<DraftDetail, DraftHistory>()
+
+function historyOf(detail: DraftDetail): DraftHistory {
+  const held = kept.get(detail)
+  if (held) return held
+  const { body, updated_at } = detail.draft
+  const first: DraftHistory = {
+    story: null,
+    at: null,
+    meanwhile: null,
+    versions: [{ version: 1, written_by: 'session', written_at: updated_at, body, comments: [] }],
+  }
+  kept.set(detail, first)
+  return first
+}
+
+/** Put the developer's text in the draft, and keep it as the next version. */
+function asEdited(
+  detail: DraftDetail,
+  body: string,
+  at: string,
+  by: 'developer' | 'brought_back' = 'developer',
+): void {
+  const history = historyOf(detail)
+  detail.draft.body = body
+  detail.draft.updated_at = at
+  if (history.versions.at(-1)!.body === body) return
+  const version = history.versions.length + 1
+  history.versions.push({ version, written_by: by, written_at: at, body, comments: [] })
+  history.story = by === 'developer' ? 'edited' : 'brought_back'
+  history.at = at
+}
+
+function bringBackDraft(id: number, version: number): DraftDetail {
+  const detail = draftById(id)
+  if (!detail) throw notFound(`draft on review ${id}`)
+  if (detail.draft.status === 'approved' || detail.draft.status === 'posted') {
+    throw conflict(`This draft is ${detail.draft.status}, so it stays as it is.`)
+  }
+  const back = historyOf(detail).versions.slice(0, -1).find(one => one.version === version)
+  if (!back) throw notFound(`draft version ${version} of review ${id}`)
+  asEdited(detail, back.body, nowIso(), 'brought_back')
+  relint(detail)
+  return detail
 }
 
 /**
@@ -1486,8 +1534,7 @@ function saveDraft(id: number, body: string, edits: DraftEditToRecord[]): DraftD
   const owner = reviewById(id)
   const at = nowIso()
 
-  detail.draft.body = body
-  detail.draft.updated_at = at
+  asEdited(detail, body, at)
 
   for (const edit of edits) {
     const finding = owner?.findings.find(item => item.seq === edit.finding_seq)
@@ -2723,6 +2770,11 @@ export function sampleBackend(): DeskBackend {
       if (!detail) throw notFound(`draft on review ${id}`)
       return answered(standing(detail))
     },
+    getDraftVersions: async (id) => {
+      const detail = draftById(id)
+      if (!detail) throw notFound(`draft on review ${id}`)
+      return answered(historyOf(detail))
+    },
     /*
      * **Sample data has no Allele**, so no review in it has a session anyone could ask about:
      * the reading is null and the pages draw no strip, exactly as they do on a machine
@@ -2779,6 +2831,7 @@ export function sampleBackend(): DeskBackend {
       answered(standing(wrote(id, saveDraft(id, body, edits)))),
     approveDraft: async (id, event) => answered(standing(wrote(id, approveDraft(id, event)))),
     sendBackDraft: async (id, note) => answered(standing(wrote(id, sendBackDraft(id, note)))),
+    bringBackDraft: async (id, version) => answered(standing(wrote(id, bringBackDraft(id, version)))),
     askSession: async (id, step, body, about) => answered(addMessage(id, step, body, 'ask', about)),
     ticketRestAndApprove: async (id, note) =>
       answered(wrote(id, ticketRestAndApprove(id, note))),

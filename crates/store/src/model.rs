@@ -298,8 +298,7 @@ string_enum! {
         Session => "session",
         /// The developer, in the editor.
         Developer => "developer",
-        /// The developer made an earlier version the draft again. Nothing writes it yet: the
-        /// page's part of DEV-1776 does, and the store's table is made once.
+        /// The developer made an earlier version the draft again.
         BroughtBack => "brought_back",
         /// The developer decided about a finding, and the draft changed with it.
         Decision => "decision",

@@ -2310,7 +2310,7 @@ describe('the draft preview', () => {
     )
     await click(page, 'Save the draft')
 
-    expect(page.text()).toContain('1 edit recorded for the harvester')
+    expect(page.text()).toContain('Saved. Your edit to a finding counts as feedback.')
     expect(page.text()).toContain('F3 · wording')
   })
 
@@ -2475,6 +2475,28 @@ describe('the draft preview', () => {
     expect(page.text()).toContain('cannot be edited')
     expect((page.find('textarea#draft-body').element as HTMLTextAreaElement).value)
       .toBe('An edit the record will refuse.')
+  })
+
+  it('says that the developer edited the draft, and brings the earlier one back', async () => {
+    const page = await open(15)
+    expect(page.find('[data-testid="draft-story"]').exists()).toBe(false)
+    expect(page.text()).not.toContain('Earlier versions')
+    const { data } = useReviewDesk().draft(15)
+    await settle(page)
+    const first = data.value!.draft.body
+
+    await viewTab(page, 'Edit').trigger('click')
+    await page.find('textarea#draft-body').setValue(`${first}\nMy own last line.\n`)
+    await click(page, 'Save the draft')
+    expect(page.find('[data-testid="draft-story"]').text()).toMatch(/^You edited this draft on /)
+
+    await click(page, 'Bring back')
+    expect(page.text()).toContain('Version 1 is the draft again. The one before is kept.')
+    expect(page.text()).toContain('Earlier versions · 2')
+    expect(page.find('[data-testid="draft-story"]').text())
+      .toMatch(/^You brought back an earlier version on /)
+    await viewTab(page, 'Edit').trigger('click')
+    expect((page.find('textarea#draft-body').element as HTMLTextAreaElement).value).toBe(first)
   })
 
   it('files the held-back findings as one ticket', async () => {

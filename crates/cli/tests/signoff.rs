@@ -42,12 +42,15 @@ use review_desk_store::{
 ///
 /// The first two sign something off; the second two are DEV-877's decisions, which are
 /// sign-offs in everything but name — `ticket_rest_and_approve` approves a draft, and
-/// `decide_finding` changes what gets posted under the developer's name.
-const SIGN_OFF: [&str; 4] = [
+/// `decide_finding` changes what gets posted under the developer's name. The last two write
+/// the draft as the developer's own text, which a session then has to respect (DEV-1776).
+const SIGN_OFF: [&str; 6] = [
     "confirm_brief",
     "approve_draft",
     "decide_finding",
     "ticket_rest_and_approve",
+    "save_edited_draft",
+    "bring_back_draft",
 ];
 
 /// The crates whose source may not name them.

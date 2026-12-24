@@ -54,7 +54,7 @@ import type { DeskBackend, DraftEditToRecord } from '~/data/backend'
 import { evidenceFileUrl } from '~/data/api'
 import { asDeskError } from '~/data/fault'
 import { chooseSource, loadBackend, sampleWanted, type DeskSourceName } from '~/data/source'
-import { detectEdits, findingsInBody } from '~/utils/draft'
+import { detectEdits, findingsInBody, savedLine } from '~/utils/draft'
 import { count, startedReviewLine } from '~/utils/format'
 import type {
   Brief,
@@ -66,6 +66,7 @@ import type {
   DeskError,
   Disposition,
   DraftDetail,
+  DraftHistory,
   EvidenceRun,
   DuplicateRoundsPage,
   Finding,
@@ -508,6 +509,11 @@ export function useReviewDesk() {
     return following(id, (from, value) => from.getDraft(value))
   }
 
+  /** `GET /reviews/{id}/draft/versions` — what the draft was before (DEV-1776). */
+  function draftVersions(id: number | Ref<number> | ComputedRef<number>): DeskResource<DraftHistory> {
+    return following(id, (from, value) => from.getDraftVersions(value))
+  }
+
   /**
    * `GET /reviews/{id}/evidence/{run}` — the run a review is drawn with, its document whole
    * (DEV-1551). `at` is the review and the run together, from `getReview.evidence`; while it
@@ -846,10 +852,7 @@ export function useReviewDesk() {
 
     return write(
       to => to.saveDraft(id, body, edits, startedFrom),
-      () =>
-        edits.length > 0
-          ? `Saved. ${count(edits.length, 'edit')} recorded for the harvester.`
-          : 'Saved. Nothing changed that the harvester records.',
+      () => savedLine(edits),
     )
   }
 
@@ -876,6 +879,14 @@ export function useReviewDesk() {
       'draft',
       to => to.sendBackDraft(id, note, shown),
       () => 'Sent back. The session has the note.',
+    )
+  }
+
+  /** `POST /reviews/{id}/draft/versions/{version}/bring-back` — the draft there now is kept. */
+  async function bringBackDraft(id: number, version: number): Promise<WriteResult> {
+    return write(
+      to => to.bringBackDraft(id, version),
+      () => `Version ${version} is the draft again. The one before is kept.`,
     )
   }
 
@@ -973,6 +984,7 @@ export function useReviewDesk() {
     heldReview,
     readAhead,
     draft,
+    draftVersions,
     evidenceRun,
     evidenceFile,
     session,
@@ -995,6 +1007,7 @@ export function useReviewDesk() {
     saveDraft,
     approveDraft,
     sendBackDraft,
+    bringBackDraft,
     askSession,
     requestFreshSession,
     requestNitTicket,

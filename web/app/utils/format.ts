@@ -685,6 +685,15 @@ export function dayLabel(at: Instant | null | undefined): string | null {
   return `${when.getDate()} ${MONTHS[when.getMonth()]} ${when.getFullYear()}`
 }
 
+/** A day with its time, for two things that may have happened on the same day. */
+export function dayAndTime(at: Instant | null | undefined): string {
+  const day = dayLabel(at)
+  if (!at || !day) return 'a day that was not recorded'
+  const when = new Date(at)
+  const two = (part: number) => String(part).padStart(2, '0')
+  return `${day}, ${two(when.getHours())}:${two(when.getMinutes())}`
+}
+
 /**
  * What the record knows of a posted pull request's state: **one word.**
  *

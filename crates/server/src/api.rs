@@ -395,6 +395,10 @@ impl Api {
             Operation::SaveDraft { review_id } => self.save_draft(review_id, body),
             Operation::ApproveDraft { review_id } => self.approve_draft(review_id, body),
             Operation::SendBackDraft { review_id } => self.send_back_draft(review_id, body),
+            Operation::GetDraftVersions { review_id } => self.draft_versions(review_id),
+            Operation::BringBackDraft { review_id, version } => {
+                self.bring_back_draft(review_id, version)
+            }
             Operation::RequestNitTicket { review_id } => self.request_nit_ticket(review_id, body),
             Operation::TicketRestAndApprove { review_id } => {
                 self.ticket_rest_and_approve(review_id, body)
@@ -1914,6 +1918,23 @@ impl Api {
             .records
             .send_back_draft(review_id, &note, &request.shown.stored())?;
         Ok((200, self.draft_detail(&sent_back)?))
+    }
+
+    /// `GET /reviews/{reviewId}/draft/versions`: what the draft was before, and what became of
+    /// what the developer typed.
+    fn draft_versions(&self, review_id: i64) -> Result<(u16, Value), ApiError> {
+        self.records.review(review_id)?;
+        let history = self.records.draft_history(review_id)?;
+        Ok((200, wire::draft_history(&history)))
+    }
+
+    /// `POST /reviews/{reviewId}/draft/versions/{version}/bring-back`.
+    ///
+    /// The developer's act. An approved or posted draft is what GitHub gets, so it stays.
+    fn bring_back_draft(&self, review_id: i64, version: i64) -> Result<(u16, Value), ApiError> {
+        self.records.review(review_id)?;
+        let draft = self.records.bring_back_draft(review_id, version)?;
+        Ok((200, self.draft_detail(&draft)?))
     }
 
     /// `POST /reviews/{reviewId}/findings/{seq}/decide`: the developer's decision about
