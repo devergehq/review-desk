@@ -9,6 +9,8 @@
 //! - **A call that is made again records nothing twice** (DEV-1708). A session that never got
 //!   its answer calls again with the same words, so the words are what is compared.
 //!
+//! A session's draft is in [`super::versions`], with what the developer typed in it.
+//!
 //! None of these signs anything off.
 
 use rusqlite::{params, OptionalExtension};
@@ -17,8 +19,8 @@ use crate::entities::decision::DEVELOPER_DECISIONS;
 use crate::entities::shown::{brief_hash, sha256_hex};
 use crate::error::{Result, StoreError};
 use crate::model::{
-    Actor, Brief, DecidedBy, Disposition, Draft, Finding, FindingCarry, NewBrief, NewDraft,
-    NewFinding, ReviewLayerName, ReviewMessage,
+    Actor, Brief, DecidedBy, Disposition, Finding, FindingCarry, NewBrief, NewFinding,
+    ReviewLayerName, ReviewMessage,
 };
 use crate::write::Write;
 use crate::Store;
@@ -195,45 +197,6 @@ impl Store {
                 Ok(written)
             }
         }
-    }
-
-    /// [`Store::put_draft`], which keeps what the developer decided on the draft there is.
-    ///
-    /// A finding they kept stays in it, and the words they wrote for one stay as they are.
-    pub fn put_draft_from_session(&self, review_id: i64, new: NewDraft) -> Result<Draft> {
-        let write = Write::begin(&self.conn)?;
-        for block in self.draft_sections(review_id)? {
-            let Some(seq) = block.finding_seq.filter(|_| block.posted) else {
-                continue;
-            };
-            let Some(decision) = self.developer_decided(review_id, seq)? else {
-                continue;
-            };
-            let given = new
-                .sections
-                .iter()
-                .flatten()
-                .find(|section| section.finding_seq == Some(seq));
-            let act = match given {
-                None => "leave it out of the draft",
-                Some(given)
-                    if block.rewritten()
-                        && (given.title != block.title || given.text != block.text) =>
-                {
-                    "replace the title or text they wrote for it"
-                }
-                Some(_) => continue,
-            };
-            return Err(StoreError::DeveloperDecided {
-                review_id,
-                seq,
-                decision,
-                act,
-            });
-        }
-        let draft = self.put_draft(review_id, new)?;
-        write.commit()?;
-        Ok(draft)
     }
 
     /// A session's reply, once. `false` when this very reply is there already.

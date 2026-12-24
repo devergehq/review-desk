@@ -554,8 +554,20 @@ impl Records {
     /// `NewDraft::status` only accepts `drafting` and `ready`, which is where the
     /// sign-off boundary is enforced: whatever writes a draft cannot approve it by
     /// writing a status.
-    pub fn put_draft(&self, review_id: i64, new: NewDraft) -> Result<Draft, ApiError> {
-        self.with(|store| store.put_draft(review_id, new))
+    ///
+    /// The developer's, so what they changed stays when a session writes the draft again.
+    pub fn save_edited_draft(
+        &self,
+        review_id: i64,
+        new: NewDraft,
+        started_from: Option<i64>,
+    ) -> Result<Draft, ApiError> {
+        self.with(|store| store.save_edited_draft(review_id, new, started_from))
+    }
+
+    /// Which version a draft is that was read before.
+    pub fn version_of(&self, draft: &Draft) -> Result<Option<i64>, ApiError> {
+        self.with(|store| store.version_of(draft))
     }
 
     /// Approve the draft and record the event it is to be posted as. A sign-off: see

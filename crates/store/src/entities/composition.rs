@@ -28,11 +28,11 @@
 
 use rusqlite::{params, Connection};
 
-use crate::entities::house_style;
+use crate::entities::{house_style, versions};
 use crate::error::{Result, StoreError};
 use crate::model::{
-    Disposition, DraftSection, DraftSectionKind, Finding, NewDraftSection, RoundStatus, Severity,
-    Timestamp,
+    Disposition, DraftSection, DraftSectionKind, DraftWriter, Finding, NewDraftSection,
+    RoundStatus, Severity, Timestamp,
 };
 use crate::write::Write;
 use crate::{is_foreign_key_violation, Store};
@@ -91,7 +91,13 @@ impl Store {
         }
 
         write(&tx, review_id, sections)?;
-        recompose(&tx, review_id, Lint::Clear, self.now())?;
+        recompose(
+            &tx,
+            review_id,
+            Lint::Clear,
+            DraftWriter::Session,
+            self.now(),
+        )?;
         self.mark_review_active(review_id)?;
         tx.commit()?;
         self.draft_sections(review_id)
@@ -207,10 +213,13 @@ pub(crate) fn compose(conn: &Connection, review_id: i64) -> Result<String> {
 /// convenience.** The review-craft lint was run by the agent over the body it wrote; the
 /// moment a decision changes that body the result is about a different document, and a
 /// lint that still said "passes" would be the record vouching for words nobody checked.
+///
+/// **What it made is kept as a version**, here because every write to a draft ends here.
 pub(crate) fn recompose(
     tx: &Connection,
     review_id: i64,
     lint: Lint,
+    by: DraftWriter,
     at: Timestamp,
 ) -> Result<String> {
     let body = compose(tx, review_id)?;
@@ -236,6 +245,7 @@ pub(crate) fn recompose(
             params![review_id, body],
         )?,
     };
+    versions::record(tx, review_id, by, at)?;
 
     Ok(body)
 }

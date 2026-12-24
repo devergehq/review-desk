@@ -26,8 +26,8 @@ use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, Transact
 use crate::entities::{composition, only_the_developer};
 use crate::error::{Result, StoreError};
 use crate::model::{
-    Actor, Draft, DraftLint, DraftShown, DraftStatus, NewDraft, NewDraftSection, ReviewEvent,
-    ReviewLayerName, ReviewLayerState, Timestamp,
+    Actor, Draft, DraftLint, DraftShown, DraftStatus, DraftWriter, NewDraft, NewDraftSection,
+    ReviewEvent, ReviewLayerName, ReviewLayerState, Timestamp,
 };
 use crate::write::Write;
 use crate::{is_foreign_key_violation, Store};
@@ -75,6 +75,16 @@ impl Store {
     /// The status may be `drafting` or `ready` and nothing else. See the module
     /// documentation for why that is the whole of the sign-off boundary.
     pub fn put_draft(&self, review_id: i64, new: NewDraft) -> Result<Draft> {
+        self.write_draft(review_id, new, DraftWriter::Session)
+    }
+
+    /// [`Store::put_draft`], saying whose version it is.
+    pub(crate) fn write_draft(
+        &self,
+        review_id: i64,
+        new: NewDraft,
+        by: DraftWriter,
+    ) -> Result<Draft> {
         if !matches!(new.status, DraftStatus::Drafting | DraftStatus::Ready) {
             return Err(StoreError::InvalidValue {
                 field: "status",
@@ -173,8 +183,13 @@ impl Store {
         match &new.sections {
             Some(sections) => {
                 composition::write(&tx, review_id, sections)?;
-                let composed =
-                    composition::recompose(&tx, review_id, composition::Lint::Keep, self.now())?;
+                let composed = composition::recompose(
+                    &tx,
+                    review_id,
+                    composition::Lint::Keep,
+                    by,
+                    self.now(),
+                )?;
                 let given = new.body.trim_end_matches('\n');
                 if !given.is_empty() && given != composed.trim_end_matches('\n') {
                     return Err(StoreError::InvalidValue {
@@ -202,7 +217,7 @@ impl Store {
                     vec![NewDraftSection::prose(whole)]
                 };
                 composition::write(&tx, review_id, &sections)?;
-                composition::recompose(&tx, review_id, composition::Lint::Keep, self.now())?;
+                composition::recompose(&tx, review_id, composition::Lint::Keep, by, self.now())?;
             }
         }
 

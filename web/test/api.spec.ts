@@ -94,7 +94,7 @@ describe('where it sends things', () => {
       'PATCH',
       '/api/v1/reviews/17/findings/4',
     ],
-    ['saveDraft', () => api.saveDraft(17, 'body', []), 'PUT', '/api/v1/reviews/17/draft'],
+    ['saveDraft', () => api.saveDraft(17, 'body', [], 3), 'PUT', '/api/v1/reviews/17/draft'],
     [
       'approveDraft',
       () => api.approveDraft(17, 'comment'),
@@ -146,6 +146,13 @@ describe('where it sends things', () => {
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({
       pr_url: 'https://github.com/acme/portal/pull/412',
     })
+  })
+
+  it('says which version an edit of the draft began from', async () => {
+    answering(200, {})
+    await api.saveDraft(17, 'body', [], 3)
+    expect(JSON.parse(String(calls[0]!.init.body)))
+      .toEqual({ body: 'body', edits: [], started_from: 3 })
   })
 
   it('sends JSON on a write, which is what a plain form could not', async () => {

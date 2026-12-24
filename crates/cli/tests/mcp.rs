@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 
 use common::{brief_shown, open_review, post_round, shown, Desk};
 use review_desk_store::{
-    Actor, Decision, FindingDecision, OutcomeKind, ReviewEvent, ReviewLayerState,
+    Actor, Decision, DraftStatus, FindingDecision, NewDraft, OutcomeKind, ReviewEvent,
+    ReviewLayerState,
 };
 use serde_json::{json, Value};
 
@@ -146,7 +147,7 @@ fn theirs(desk: &Desk, id: i64) -> Value {
 
 /// What signs off, decides, answers for the developer or posts, and the writes that do not
 /// look whether the developer has decided. The tools use the `_from_session` ones.
-const NOT_FROM_A_TOOL: [&str; 30] = [
+const NOT_FROM_A_TOOL: [&str; 31] = [
     "confirm_brief",
     "approve_draft",
     "send_back_draft",
@@ -176,6 +177,7 @@ const NOT_FROM_A_TOOL: [&str; 30] = [
     "set_finding_disposition(",
     "set_finding_round_status(",
     "put_draft(",
+    "save_edited_draft",
     "put_brief(",
 ];
 
@@ -503,6 +505,89 @@ fn a_draft_keeps_what_the_developer_kept_and_wrote() {
         body.contains("said better") && body.contains("In my words."),
         "{body}"
     );
+}
+
+#[test]
+fn a_draft_the_developer_edited_is_written_again_only_with_their_changes_in_it() {
+    let desk = Desk::new();
+    let id = a_review(&desk);
+    let store = desk.store();
+    let body = store.get_draft(id).unwrap().body;
+    let typed = NewDraft {
+        body: body.replace("Four things.", "Four things to repair."),
+        status: DraftStatus::Ready,
+        lint: None,
+        sections: None,
+    };
+    store.save_edited_draft(id, typed, None).unwrap();
+
+    // Said before the session writes anything.
+    let summary = done(&desk, "review_read", json!({ "review": id }));
+    let version = summary["summary"]["draft"]["user_edited_version"].clone();
+    assert_eq!(version, 2);
+    let said = refused(
+        &desk,
+        "review_draft",
+        json!({ "review": id, "blocks": blocks() }),
+    );
+    assert!(said.contains("version 2"), "{said}");
+    // It sends the session to a tool that is there.
+    let named = said
+        .split(|c: char| !(c.is_ascii_lowercase() || c == '_'))
+        .find(|word| word.starts_with("review_"))
+        .expect("a tool");
+    assert!(tools(&desk).iter().any(|tool| tool["name"] == named));
+
+    let read = done(
+        &desk,
+        "review_read",
+        json!({ "review": id, "parts": ["draft"] }),
+    );
+    let edit = &read["draft"]["user_edit"];
+    assert_eq!(edit["added"], json!(["Four things to repair."]));
+    assert_eq!(edit["removed"], json!(["Four things."]));
+    assert!(edit["text"].as_str().unwrap().contains("to repair"));
+
+    let mut taken_in = blocks();
+    taken_in[0]["text"] = edit["added"][0].clone();
+    let another = json!({ "review": id, "blocks": taken_in, "after_edit": 1 });
+    assert!(refused(&desk, "review_draft", another).contains("version 2"));
+    let answer = done(
+        &desk,
+        "review_draft",
+        json!({ "review": id, "blocks": taken_in, "after_edit": version }),
+    );
+    assert!(answer["body"].as_str().unwrap().contains("to repair"));
+}
+
+#[test]
+fn the_command_refuses_a_draft_the_developer_edited_as_the_tool_does() {
+    let desk = Desk::new();
+    let id = a_review(&desk);
+    let review = id.to_string();
+    let typed = NewDraft {
+        body: "All of it mine.".to_string(),
+        status: DraftStatus::Ready,
+        lint: None,
+        sections: None,
+    };
+    desk.store().save_edited_draft(id, typed, None).unwrap();
+    let file = desk.write_file("draft.md", "All of it the session's.");
+    let file = file.to_str().unwrap();
+    let put = ["draft", "put", "--review", &review, "--file", file];
+    let said = desk.refused_json(&put);
+    assert!(said.to_string().contains("draft_edited"), "{said}");
+    let said = desk.refused_json(&[&put[..], &["--after-edit", "2"]].concat());
+    assert!(said.to_string().contains("All of it mine."), "{said}");
+
+    let kept = desk.json(&["draft", "versions", "--review", &review]);
+    assert_eq!(kept["versions"].as_array().unwrap().len(), 2);
+    let show = ["draft", "show", "--review", &review, "--version", "1"];
+    let first = desk.run(&show);
+    // The text of the findings too, whether it is in the body or not.
+    for text in ["Four things.", "The first.", "The fourth."] {
+        assert!(first.contains(text), "{first}");
+    }
 }
 
 #[test]

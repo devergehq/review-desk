@@ -165,7 +165,8 @@ pub(super) fn all() -> Vec<Value> {
             "review_draft",
             "Write the review as it would be posted, for the user to approve. Replaces the draft. \
              Refused once it is approved. A finding the user kept has to stay in it, in their \
-             words if they wrote some.",
+             words if they wrote some. If the user edited the draft, take their changes in first: \
+             `user_edit` in the `draft` part of review_read.",
             object([
                 ("review*", review()),
                 (
@@ -196,6 +197,10 @@ pub(super) fn all() -> Vec<Value> {
                 (
                     "unfinished",
                     json!({ "type": "boolean", "description": "Save it, not ready to read" }),
+                ),
+                (
+                    "after_edit",
+                    counted("The `version` of the user's edit that this draft takes in"),
                 ),
             ]),
         ),

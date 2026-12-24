@@ -8,7 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use crate::entities::{composition, finding_evidence};
 use crate::error::{Result, StoreError};
-use crate::model::{Disposition, DraftStatus, Finding, NewFinding};
+use crate::model::{Disposition, DraftStatus, DraftWriter, Finding, NewFinding};
 use crate::write::Write;
 use crate::{is_foreign_key_violation, Store};
 
@@ -326,7 +326,13 @@ impl Store {
         // body, and clearing the result would make the record say nobody had checked words
         // that had just been checked.
         if changes_what_posts && draft.is_some_and(|draft| draft.status.is_writable()) {
-            composition::recompose(&tx, review_id, composition::Lint::Clear, self.now())?;
+            composition::recompose(
+                &tx,
+                review_id,
+                composition::Lint::Clear,
+                DraftWriter::Finding,
+                self.now(),
+            )?;
         }
 
         self.mark_review_active(review_id)?;

@@ -1024,3 +1024,41 @@ fn a_database_from_before_review_requests_gains_the_table_and_keeps_its_reviews(
         "the epoch is not a moment GitHub asked for a review"
     );
 }
+
+/// What migration 34 does to the drafts that are there: each becomes its own version 1, with its
+/// blocks in order, and no row that was there changes.
+#[test]
+fn a_draft_written_before_versions_were_kept_is_its_own_first_version() {
+    let dir = TempDir::new().unwrap();
+    let path = db_path(&dir);
+    drop(Store::open_at_version(&path, 33).expect("open at version 33"));
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO reviews (id, repo, pr, head_sha, round, created_at)
+                 VALUES (1, 'acme/portal', 412, '3f9c2ab', 1, 1000),
+                        (2, 'acme/portal', 413, 'c7730bd', 1, 1000);
+             INSERT INTO drafts (review_id, body, status, updated_at)
+                 VALUES (1, 'Two \"blocks\".', 'ready', 1002), (2, '', 'drafting', 1003);
+             INSERT INTO draft_sections (review_id, position, kind, text, agent_text)
+                 VALUES (1, 2, 'prose', 'second — \u{fc}', 'second'),
+                        (1, 1, 'prose', 'first', 'first');",
+        )
+        .unwrap();
+
+    let store = Store::open(&path).expect("reopen migrates");
+    let kept = store.draft_versions(1).unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].version, 1);
+    assert_eq!(kept[0].body, "Two \"blocks\".");
+    assert_eq!(kept[0].written_by, None);
+    assert_eq!(kept[0].written_at, 1002);
+    let texts: Vec<&str> = kept[0]
+        .sections
+        .iter()
+        .map(|one| one.text.as_str())
+        .collect();
+    assert_eq!(texts, ["first", "second — \u{fc}"]);
+    assert!(store.draft_versions(2).unwrap()[0].sections.is_empty());
+    assert_eq!(store.draft_edit(1).unwrap(), None);
+}

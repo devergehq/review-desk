@@ -1661,6 +1661,7 @@ impl Api {
         let review = self.records.review(review_id)?;
         let findings = self.records.findings(review_id)?;
         let ticket = self.records.nit_ticket(review_id)?;
+        let version = self.records.version_of(draft)?;
 
         // The developer's edits are not stored on the draft. They are outcomes with actor
         // `developer`, which is where the record already puts them and which is why
@@ -1720,6 +1721,7 @@ impl Api {
 
         Ok(json!({
             "draft": wire::draft(draft),
+            "version": version,
             // **What the sign-off endpoints take back** — DEV-1346. The page holds the
             // document it rendered and sends this from it, so an act is on what was shown.
             //
@@ -1799,7 +1801,7 @@ impl Api {
         // The status is kept, not taken from the request: `PUT` saves a body. Moving a
         // draft to `ready` is the session saying it has finished, and approving it is the
         // developer's own endpoint — neither is something a save should be able to do.
-        let saved = self.records.put_draft(
+        let saved = self.records.save_edited_draft(
             review_id,
             NewDraft {
                 body: request.body.clone().unwrap_or_default(),
@@ -1816,6 +1818,7 @@ impl Api {
                     .as_ref()
                     .map(|sections| sections.iter().map(SaveDraftSection::stored).collect()),
             },
+            request.started_from,
         )?;
 
         for edit in &request.edits {
@@ -2412,6 +2415,9 @@ struct SaveDraftRequest {
     sections: Option<Vec<SaveDraftSection>>,
     #[serde(default)]
     edits: Vec<SaveDraftEdit>,
+    /// The version that was in the editor when the developer began.
+    #[serde(default)]
+    started_from: Option<i64>,
 }
 
 /// One block of a draft body, as a caller writes it.

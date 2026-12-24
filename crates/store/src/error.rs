@@ -45,6 +45,23 @@ pub enum StoreError {
         act: &'static str,
     },
 
+    /// A session wrote the draft again without what the developer changed in it by hand.
+    ///
+    /// It always says what to read and what to do, because a session that only hears "no" tries
+    /// the same thing again.
+    #[error(
+        "the developer edited the draft of review {review_id}, and version {version} is their \
+         text. {problem}. To read it: `review-desk draft show --review {review_id} --version \
+         {version}`, or the `draft` part of review_read. Then write the draft again, naming \
+         version {version} as the edit it follows. If a change of theirs cannot stay, leave the \
+         draft as it is and ask them in a message on the review"
+    )]
+    DraftEdited {
+        review_id: i64,
+        version: i64,
+        problem: String,
+    },
+
     /// A decision was made about a finding the draft is not composed of.
     ///
     /// Its own variant, because it is the one refusal a screen has something to say about:
@@ -324,6 +341,7 @@ impl StoreError {
             StoreError::DuplicateGithubComment { .. } => "duplicate_github_comment",
             StoreError::DraftStatus { .. } => "draft_status",
             StoreError::DeveloperDecided { .. } => "developer_decided",
+            StoreError::DraftEdited { .. } => "draft_edited",
             StoreError::NoDraftSection { .. } => "no_draft_section",
             StoreError::AlreadyDismissed { .. } => "already_dismissed",
             StoreError::SuggestionAnswered { .. } => "suggestion_answered",
@@ -363,6 +381,7 @@ impl StoreError {
                 | StoreError::DuplicateGithubComment { .. }
                 | StoreError::DraftStatus { .. }
                 | StoreError::DeveloperDecided { .. }
+                | StoreError::DraftEdited { .. }
                 | StoreError::NoDraftSection { .. }
                 | StoreError::AlreadyDismissed { .. }
                 | StoreError::SuggestionAnswered { .. }

@@ -218,6 +218,28 @@ watch(
 
 const dirty = computed(() => editing.value !== loadedBody.value)
 
+/**
+ * The text the developer began to edit, and its version — DEV-1776.
+ *
+ * `loadedBody` moves when a session writes the draft while they type, and what they changed is
+ * not the difference to that. So this stays with what they had in front of them, and follows
+ * only while the editor holds exactly what is on the record. The newline at the end does not
+ * count: a save adds it.
+ */
+const startedFrom = ref<{ body: string, version: number | null }>({ body: '', version: null })
+const withoutLastNewline = (text: string) => text.replace(/\n+$/, '')
+watch(
+  [editing, loadedBody],
+  () => {
+    if (withoutLastNewline(editing.value) !== withoutLastNewline(loadedBody.value)) return
+    startedFrom.value = {
+      body: loadedBody.value,
+      version: detail.data.value?.version ?? null,
+    }
+  },
+  { immediate: true, flush: 'sync' },
+)
+
 /* ---------------- Unsaved edits belong to the review they were typed on ---------------- */
 
 /**
@@ -649,7 +671,12 @@ async function save() {
   if (!ofThisReview(data)) return stillReading()
   working.value = true
   const result = await moving(() =>
-    desk.saveDraft(data.draft.review_id, loadedBody.value, editing.value))
+    desk.saveDraft(
+      data.draft.review_id,
+      startedFrom.value.body,
+      editing.value,
+      startedFrom.value.version,
+    ))
   working.value = false
   if (said(result)) view.value = 'rendered'
 }

@@ -4795,6 +4795,13 @@ components:
       description: Everything the Draft preview screen shows.
       properties:
         draft: { $ref: '#/components/schemas/Draft' }
+        version:
+          type: [integer, 'null']
+          format: int64
+          minimum: 1
+          description: |
+            Which kept version `draft` is. A save sends it back as `started_from`, when it is
+            the text the developer began to edit.
         shown:
           $ref: '#/components/schemas/ShownDraft'
           description: What this document shows, for the sign-off endpoints to send back.
@@ -4941,6 +4948,14 @@ components:
         this operation took blocks is in that state.
       properties:
         body: { type: string }
+        started_from:
+          type: [integer, 'null']
+          format: int64
+          minimum: 1
+          description: |
+            The `version` the developer began to edit. What they changed is judged against it,
+            because a session may have written the draft since. Their text is saved all the
+            same, and the session's stays as a version. Left out, it is the newest version.
         sections:
           type: array
           items:

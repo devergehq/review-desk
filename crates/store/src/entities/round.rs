@@ -27,8 +27,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::entities::composition;
 use crate::error::{Result, StoreError};
 use crate::model::{
-    Carryable, Disposition, DraftStatus, Finding, FindingCarry, FindingInRound, NewRoundCommit,
-    Review, RoundCommit, RoundStatus, RoundStatusCounts, RoundSummary,
+    Carryable, Disposition, DraftStatus, DraftWriter, Finding, FindingCarry, FindingInRound,
+    NewRoundCommit, Review, RoundCommit, RoundStatus, RoundStatusCounts, RoundSummary,
 };
 use crate::write::Write;
 use crate::{normalise, Store};
@@ -249,7 +249,13 @@ impl Store {
         )?;
 
         if changes_what_posts && draft.is_some_and(|draft| draft.status.is_writable()) {
-            composition::recompose(&tx, review_id, composition::Lint::Clear, self.now())?;
+            composition::recompose(
+                &tx,
+                review_id,
+                composition::Lint::Clear,
+                DraftWriter::Finding,
+                self.now(),
+            )?;
         }
 
         self.mark_review_active(review_id)?;

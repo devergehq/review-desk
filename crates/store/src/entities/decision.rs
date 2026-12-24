@@ -31,9 +31,9 @@ use rusqlite::{params, Transaction, TransactionBehavior};
 use crate::entities::{composition, only_the_developer};
 use crate::error::{Result, StoreError};
 use crate::model::{
-    Actor, DecidedBy, Decision, DecisionMade, Disposition, Draft, Finding, FindingDecision,
-    FindingRef, NitTicket, NitTicketStatus, Outcome, OutcomeKind, PromptedBy, ReviewEvent,
-    RoundStatus, Timestamp,
+    Actor, DecidedBy, Decision, DecisionMade, Disposition, Draft, DraftWriter, Finding,
+    FindingDecision, FindingRef, NitTicket, NitTicketStatus, Outcome, OutcomeKind, PromptedBy,
+    ReviewEvent, RoundStatus, Timestamp,
 };
 use crate::Store;
 
@@ -290,7 +290,13 @@ impl Store {
         // The body last, so it is composed from everything the decision changed, and the
         // lint with it: after a decision the draft's lint reads as not checked, never as
         // passing.
-        composition::recompose(&tx, review_id, composition::Lint::Clear, self.now())?;
+        composition::recompose(
+            &tx,
+            review_id,
+            composition::Lint::Clear,
+            DraftWriter::Decision,
+            self.now(),
+        )?;
 
         let outcome = write_outcome(
             &tx,
@@ -417,7 +423,13 @@ impl Store {
         // rather than a second list stored against it.
         super::review::write_nit_ticket(&tx, review_id, NitTicketStatus::Requested, None, at)?;
 
-        composition::recompose(&tx, review_id, composition::Lint::Clear, self.now())?;
+        composition::recompose(
+            &tx,
+            review_id,
+            composition::Lint::Clear,
+            DraftWriter::Decision,
+            self.now(),
+        )?;
 
         // And the same statements `approve_draft` runs, layer 6 included. The event is not
         // the caller's to choose: this act is an approval, and a request for changes that

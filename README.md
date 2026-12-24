@@ -481,8 +481,8 @@ never got its answer can run the command again. The same holds for `message repl
 
 **A finding the developer has decided on is theirs.** `finding set`, `became` and `edit`, and
 carrying it into the same round again, are refused with `developer_decided`. `draft put` is
-refused when it leaves out a finding they kept or replaces the words they gave
-one with Rewrite.
+refused when it leaves out a finding they kept or replaces the words they gave one with
+Rewrite. What they type into the draft itself is [theirs too](#when-the-developer-edited-the-draft).
 
 **`line_sha` is the commit you measured the line on, and it is worth saying every time.**
 A line number is an address only against the commit it was counted on, and the finding's
@@ -694,6 +694,28 @@ review-desk draft show --review "$REVIEW"
 #
 # The queue-with-backoff approach fits the ticket…
 ```
+
+#### When the developer edited the draft
+
+Every version of a draft is kept, whoever replaced it: a session, the developer in the editor, or
+a finding that changed. `draft versions` lists them and `draft show --version` prints one, with
+its blocks. No command changes, deletes or brings back a version.
+
+After the developer has edited the draft in the dashboard, a session cannot write over it. `draft
+put` is refused with `draft_edited`, and says which version is their text. The way on:
+
+```sh
+review-desk draft show --review "$REVIEW" --version 3
+review-desk draft put --review "$REVIEW" --sections blocks.json --after-edit 3
+```
+
+The new draft has to hold every line they added, word for word, and no finding they took out. A
+line they removed may not come back in what the session writes. The refusal quotes the line. A
+line that Review Desk writes itself, such as a row of the index, or one of only a word or two is
+let through and listed as `came_back`.
+
+This holds for every later draft of the round too, until the developer sends the draft back. Then
+their words may change, because their note may ask for that, and their version is still kept.
 
 `draft handover` prints what to post: the approved body, and one thread per finding with
 a line inside the diff. **Refused until the developer has signed the draft off** — the
@@ -1239,7 +1261,7 @@ the commands take one thing at a time:
 | `review_brief` | `brief put`, `provenance sources`, `criteria`, `changes` and `lint` |
 | `review_progress` | `layer set`, for several steps |
 | `review_findings` | `finding add`, `carry`, `became`, `set` and `edit`, for several findings |
-| `review_draft` | `draft put` with its blocks |
+| `review_draft` | `draft put` with its blocks; `after_edit` is `--after-edit` |
 | `review_message` | `message read` and `reply` |
 
 A list is recorded whole or not at all, and the same call again records nothing twice. An
@@ -1293,6 +1315,7 @@ With `--json`, the document carries the reason as well:
 | `not_found` | The review, finding or outcome asked for is not there |
 | `unknown_parent` | The review or finding a record would hang off is not there |
 | `duplicate_review` | A review already exists for that repository, pull request and round |
+| `draft_edited` | The developer edited the draft, and the new one would lose what they changed |
 | `cannot_open_database` | The database file could not be opened |
 | `database_error` | SQLite refused for any other reason |
 | `migration_failed` | A migration could not be applied |

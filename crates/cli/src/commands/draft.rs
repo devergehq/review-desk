@@ -24,8 +24,8 @@ use std::path::PathBuf;
 
 use clap::Subcommand;
 use review_desk_store::{
-    Draft, DraftHandover, DraftLint, DraftSectionKind, DraftStatus, DraftThread, NewDraft,
-    NewDraftSection, Store,
+    Draft, DraftHandover, DraftLint, DraftSectionKind, DraftStatus, DraftThread, DraftVersion,
+    NewDraft, NewDraftSection, Store,
 };
 use serde_json::json;
 
@@ -85,6 +85,14 @@ pub enum DraftCommand {
         /// developer's inbox.
         #[arg(long)]
         drafting: bool,
+        /// The version of the draft that is the developer's own edit, once you have read it and
+        /// taken their changes in.
+        ///
+        /// Needed after they edited the draft in the dashboard; a refusal names the number.
+        /// Every line they added has to be in the new draft, word for word, and what they
+        /// removed has to stay out, until they send the draft back.
+        #[arg(long = "after-edit", value_name = "VERSION")]
+        after_edit: Option<i64>,
     },
 
     /// Print the draft, its status, and the event chosen once it is approved.
@@ -94,6 +102,19 @@ pub enum DraftCommand {
     /// command line can move a draft to approved; the developer does that in the
     /// dashboard.
     Show {
+        /// The review's id.
+        #[arg(long, value_name = "ID")]
+        review: i64,
+        /// An earlier version instead of the draft as it is. `draft versions` lists them.
+        #[arg(long, value_name = "VERSION")]
+        version: Option<i64>,
+    },
+
+    /// List every version the draft has had, oldest first. The last one is the draft as it is.
+    ///
+    /// Nothing that was in a draft is lost when it is written again. Reading is all a command
+    /// does with a version.
+    Versions {
         /// The review's id.
         #[arg(long, value_name = "ID")]
         review: i64,
@@ -154,6 +175,7 @@ pub fn run(command: &DraftCommand) -> Result<Report> {
             sections,
             lint,
             drafting,
+            after_edit,
         } => {
             if file.is_none() && sections.is_none() {
                 return Err(CliError::bad_input(
@@ -182,7 +204,7 @@ pub fn run(command: &DraftCommand) -> Result<Report> {
 
             let store = Store::open_default()?;
             let blocks = sections.is_some();
-            let stored = store.put_draft_from_session(
+            let written = store.put_draft_from_session(
                 *review,
                 NewDraft {
                     body,
@@ -194,28 +216,75 @@ pub fn run(command: &DraftCommand) -> Result<Report> {
                     lint,
                     sections,
                 },
+                *after_edit,
             )?;
+            let stored = written.draft;
             let held = store.draft_sections(*review)?;
 
             Ok(Report::new(
-                json!({ "draft": stored, "sections": held }),
+                json!({ "draft": stored, "sections": held, "came_back": written.came_back }),
                 format!(
-                    "draft of review {} is {} ({} characters, {} {})",
+                    "draft of review {} is {} ({} characters, {} {}){}",
                     stored.review_id,
                     stored.status,
                     stored.body.len(),
                     held.len(),
-                    if blocks { "blocks" } else { "block of prose" }
+                    if blocks { "blocks" } else { "block of prose" },
+                    came_back(&written.came_back)
                 ),
             ))
         }
 
-        DraftCommand::Show { review } => {
+        DraftCommand::Show {
+            review,
+            version: Some(version),
+        } => {
+            let kept = Store::open_default()?.draft_version(*review, *version)?;
+            Ok(Report::new(
+                json!({ "version": kept }),
+                version_lines(&kept),
+            ))
+        }
+
+        DraftCommand::Show {
+            review,
+            version: None,
+        } => {
             let store = Store::open_default()?;
             let draft = store.get_draft(*review)?;
-            let plain = show_lines(&draft);
+            let edit = store.draft_edit(*review)?;
+            let mut plain = show_lines(&draft);
+            if let Some(edit) = &edit {
+                plain = format!(
+                    "the developer edited this draft: version {} is their text\n{plain}",
+                    edit.version
+                );
+            }
 
-            Ok(Report::new(json!({ "draft": draft }), plain))
+            Ok(Report::new(
+                json!({ "draft": draft, "user_edit": edit }),
+                plain,
+            ))
+        }
+
+        DraftCommand::Versions { review } => {
+            let store = Store::open_default()?;
+            store.get_draft(*review)?;
+            let kept = store.draft_versions(*review)?;
+            let plain = kept
+                .iter()
+                .map(|one| {
+                    format!(
+                        "version {} · {} · {} · {} characters",
+                        one.version,
+                        one.written_by.map_or("not recorded", |by| by.as_str()),
+                        one.written_at,
+                        one.body.len()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            Ok(Report::new(json!({ "versions": kept }), plain))
         }
 
         DraftCommand::Handover { review } => {
@@ -261,6 +330,36 @@ pub fn run(command: &DraftCommand) -> Result<Report> {
             ))
         }
     }
+}
+
+/// The lines the developer had removed that a new draft holds again.
+fn came_back(lines: &[String]) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\nthe developer had removed these, and they are in it again: {}",
+        lines.join(" · ")
+    )
+}
+
+/// A version as it was: the body, then the text of each finding, which may be a comment on the
+/// code and not in the body.
+fn version_lines(kept: &DraftVersion) -> String {
+    let mut out = format!(
+        "version {} of the draft of review {}\n\n{}",
+        kept.version, kept.review_id, kept.body
+    );
+    for block in &kept.sections {
+        if let Some(seq) = block.finding_seq {
+            out.push_str(&format!(
+                "\nF{seq} · {}\n{}\n",
+                block.title.as_deref().unwrap_or_default(),
+                block.text
+            ));
+        }
+    }
+    out
 }
 
 /// The draft as a person, or a session polling for an approval, reads it.
