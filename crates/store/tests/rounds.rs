@@ -881,6 +881,7 @@ const CARRIED: &[&str] = &[
     "disposition_reason",
     // The rule it was raised under. Still the ruling it was raised under.
     "rule_id",
+    "rule_key",
     // Where it came from. **Carried, and this was wrong the first time.** "Introduced by
     // a41c9e2, the commit that fixed F1" is a fact about the finding's origin and stays
     // true in every later round; dropping it on the carry made the record forget, by
@@ -917,6 +918,11 @@ const SET_BY_THE_CARRY: &[&str] = &[
 
 /// Columns a carried finding deliberately does not get, each with its reason.
 const NOT_CARRIED: &[(&str, &str)] = &[
+    (
+        "given_sha256",
+        "what a session sent to add it, in the round it was added in: a carry is not a request \
+         to add it, and the same words in a later round are a new finding",
+    ),
     (
         "github_comment_id",
         "a round posts its own comments, and `findings_by_github_comment` is UNIQUE — \

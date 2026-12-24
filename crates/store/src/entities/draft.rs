@@ -29,6 +29,7 @@ use crate::model::{
     Actor, Draft, DraftLint, DraftShown, DraftStatus, NewDraft, NewDraftSection, ReviewEvent,
     ReviewLayerName, ReviewLayerState, Timestamp,
 };
+use crate::write::Write;
 use crate::{is_foreign_key_violation, Store};
 
 /// What layer 6 says when a session takes a ready draft back to work on.
@@ -97,7 +98,7 @@ impl Store {
         // gives: a draft approved between the two would otherwise be overwritten by a
         // caller that read it as `ready`. IMMEDIATE because SQLite will not upgrade a
         // read lock.
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
 
         if let Some(held) = self.find_draft(review_id)? {
             if !held.status.is_writable() {

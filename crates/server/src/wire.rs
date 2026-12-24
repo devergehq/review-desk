@@ -660,7 +660,7 @@ pub fn finding(finding: &Finding) -> Value {
         // `InboxPostedItem.findings_linked` counts and why it has to.
         "github_comment_id": finding.github_comment_id,
         "rule_id": finding.rule_id,
-        "rule_key": finding.rule_id.map(rule_key),
+        "rule_key": finding.rule_key.clone().or_else(|| finding.rule_id.map(rule_key)),
         // Null, not an empty hunk. A finding written with only a file and a line has no
         // hunk, and `FindingHunk` requires a file, a start line and at least one line —
         // so there is no shape of the object that means "none", and inventing one would

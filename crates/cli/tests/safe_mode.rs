@@ -171,6 +171,7 @@ const COMMANDS: &[&str] = &[
     "message read --review 1 --seq 1",
     "message reply --review 1 --step draft --body Because.",
     "work list",
+    "mcp",
 ];
 
 /// The two that read GitHub, which is allowed when a command asks for it. They run `gh`.

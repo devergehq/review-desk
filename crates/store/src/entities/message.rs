@@ -35,12 +35,13 @@
 //! ([`ReviewMessage::superseded_by`]) and nothing is deleted. Only a parsed `answer` counts
 //! as an answer; `working` never does.
 
-use rusqlite::{params, OptionalExtension, Row, Transaction, TransactionBehavior};
+use rusqlite::{params, OptionalExtension, Row};
 
 use crate::answer::{About, Answer, AnswerKind, ReviewTab};
 use crate::entities::inbox::IN_PLAY;
 use crate::error::{Result, StoreError};
 use crate::model::{MessageAuthor, MessageKind, ReviewLayerName, ReviewMessage, Timestamp};
+use crate::write::Write;
 use crate::Store;
 
 /// How long after a handover the same unread question may be handed over again, in seconds.
@@ -533,7 +534,7 @@ impl Store {
         // IMMEDIATE, so two writers cannot both read the same highest `seq` and collide on
         // the unique key — the developer asking while the session replies is the ordinary
         // case, not a contrived one.
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
         let seq: i64 = self.conn.query_row(
             "SELECT COALESCE(MAX(seq), 0) + 1 FROM review_messages WHERE review_id = ?1",
             params![review_id],

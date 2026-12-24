@@ -58,13 +58,21 @@ pub struct ProposeArgs {
 
 pub fn run(command: &RulesCommand) -> Result<Report> {
     match command {
-        RulesCommand::List { repo } => list(repo),
+        RulesCommand::List { repo } => list(&Store::open_default()?, repo),
         RulesCommand::Propose(args) => propose(args),
     }
 }
 
-fn list(repo: &str) -> Result<Report> {
-    let store = Store::open_default()?;
+/// The rules in force for reviewing a repository, from both places they can be.
+struct InForce {
+    /// The repository as the record spells it.
+    repo: String,
+    kept_here: Vec<Rule>,
+    /// What the rulebook answered, or `None` without one.
+    rulebook: Option<Value>,
+}
+
+fn in_force(store: &Store, repo: &str) -> Result<InForce> {
     let kept_here = store.rules_for_repo(repo)?;
 
     // The repository the store searched, not the one that was typed — the same rule
@@ -73,9 +81,77 @@ fn list(repo: &str) -> Result<Report> {
     let found = review_desk_store::normalised_repo(repo);
 
     // A rulebook that is there and cannot be read is a failure, never an empty list.
-    let answer = Rulebook::installed()
+    let rulebook = Rulebook::installed()
         .run(&["for", "--", &found, "review"])
         .map_err(|error| CliError::bad_input("cannot read the rulebook", error))?;
+    Ok(InForce {
+        repo: found,
+        kept_here,
+        rulebook,
+    })
+}
+
+/// A rule a finding names.
+pub(crate) enum Named {
+    /// One kept in this record, by its number.
+    Here(i64),
+    /// One in the rulebook, by its key.
+    InTheRulebook(String),
+}
+
+/// The rule that `rules list` shows by this name, if it is in force for this repository.
+pub(crate) fn in_force_by_name(store: &Store, repo: &str, named: &str) -> Result<Named> {
+    let named = named.trim();
+    let InForce {
+        repo,
+        kept_here,
+        rulebook,
+    } = in_force(store, repo)?;
+    let refused = |why: String| Err(CliError::bad_input(format!("rule {named:?}"), why));
+
+    // `12` is how `rules list` shows a rule kept here, and `R-12` is how the page does.
+    if let Ok(id) = named.strip_prefix("R-").unwrap_or(named).parse::<i64>() {
+        return if kept_here.iter().any(|rule| rule.id == id) {
+            Ok(Named::Here(id))
+        } else {
+            refused(match store.find_rule(id)? {
+                Some(rule) => format!(
+                    "it is {} for {}, so it is not in force for {repo}",
+                    rule.stage,
+                    rule.scope.repo().unwrap_or("everywhere")
+                ),
+                None => "there is no rule with this number in this record".to_string(),
+            })
+        };
+    }
+
+    let Some(rulebook) = rulebook else {
+        return refused("there is no rulebook here to look it up in".to_string());
+    };
+    let rows = |name: &str| rulebook[name].as_array().cloned().unwrap_or_default();
+    if rows("rules").iter().any(|rule| rule["key"] == named) {
+        return Ok(Named::InTheRulebook(named.to_string()));
+    }
+    if rows("unsigned").iter().any(|key| key == named) {
+        return refused("the developer did not sign its last decision, so it is ignored".into());
+    }
+    match Rulebook::installed().run(&["show", "--", named]) {
+        Ok(Some(answer)) => refused(format!(
+            "it is {} in the rulebook, and not in force for reviewing {repo}",
+            answer["rule"]["state"].as_str().unwrap_or("there")
+        )),
+        Ok(None) => refused("there is no rulebook here to look it up in".to_string()),
+        Err(error) => refused(error),
+    }
+}
+
+/// `rules list`, on a store that is open.
+pub(crate) fn list(store: &Store, repo: &str) -> Result<Report> {
+    let InForce {
+        repo: found,
+        kept_here,
+        rulebook: answer,
+    } = in_force(store, repo)?;
 
     let here: Vec<String> = kept_here.iter().map(rule_line).collect();
     let Some(answer) = answer else {

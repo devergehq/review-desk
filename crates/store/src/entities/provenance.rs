@@ -15,11 +15,12 @@
 //! its own file. Three changes to the store were in flight at once on 10 October 2026 and
 //! a shared file is where they would have collided.
 
-use rusqlite::{params, Row, Transaction, TransactionBehavior};
+use rusqlite::{params, Row};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, StoreError};
 use crate::model::string_enum;
+use crate::write::Write;
 use crate::Store;
 
 string_enum! {
@@ -314,7 +315,7 @@ impl Store {
             })
             .collect::<Result<Vec<_>>>()?;
 
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
         self.require_review(review_id, "review source")?;
 
         self.conn.execute(
@@ -397,7 +398,7 @@ impl Store {
             })
             .collect::<Result<Vec<_>>>()?;
 
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
         self.require_review(review_id, "acceptance criterion")?;
 
         // Inside the transaction, so a finding cannot be added or the review removed
@@ -480,7 +481,7 @@ impl Store {
             });
         }
 
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
         self.require_review(review_id, "file change")?;
 
         self.conn.execute(
@@ -566,7 +567,7 @@ impl Store {
             })
             .collect::<Result<Vec<_>>>()?;
 
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
         self.require_review(review_id, "description lint result")?;
 
         self.conn.execute(

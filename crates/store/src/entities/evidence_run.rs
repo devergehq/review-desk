@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::{params, OptionalExtension, Row, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -13,6 +13,7 @@ use crate::error::{Result, StoreError};
 use crate::evidence::{check_schema, count, find_secrets, SCHEMA_ID};
 use crate::model::{string_enum, Timestamp};
 use crate::normalise;
+use crate::write::Write;
 use crate::Store;
 
 string_enum! {
@@ -109,7 +110,7 @@ impl Store {
         )?;
         let dir = directory(&new.dir)?;
 
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
         // Read inside the transaction: an unposted round's head moves, and a run is checked
         // against the head this row is written under.
         let review = self.get_review(review_id)?;
@@ -484,7 +485,7 @@ impl Store {
         seq: i64,
         ids: &[String],
     ) -> Result<crate::model::Finding> {
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
         let finding = self.get_finding(review_id, seq)?;
         self.check_evidence_ids(review_id, ids)?;
         if let Some(draft) = self.find_draft(review_id)? {
@@ -510,7 +511,7 @@ impl Store {
 
 /// Write a finding's evidence ids inside the caller's transaction.
 pub(crate) fn write_evidence_ids(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     review_id: i64,
     seq: i64,
     ids: &[String],

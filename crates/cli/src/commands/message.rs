@@ -17,7 +17,7 @@
 use std::path::PathBuf;
 
 use clap::{ArgGroup, Subcommand};
-use review_desk_store::{ReviewLayerName, ReviewMessage, Store};
+use review_desk_store::{ReviewLayerName, ReviewMessage, SessionReply, Store};
 use serde_json::{json, Value};
 
 use crate::error::Result;
@@ -142,10 +142,14 @@ pub fn run(command: &MessageCommand) -> Result<Report> {
         } => {
             let step: ReviewLayerName = step.parse()?;
             let message = match (body, answer) {
-                (Some(body), _) => store.reply_from_session(*review, step, body, *in_reply_to)?,
+                (Some(body), _) => {
+                    let reply = SessionReply::Prose(body);
+                    store.reply_once(*review, step, reply, *in_reply_to)?.0
+                }
                 (None, Some(path)) => {
                     let text = read_text(path)?;
-                    store.answer_from_session(*review, step, &text, *in_reply_to)?
+                    let reply = SessionReply::Contract(&text);
+                    store.reply_once(*review, step, reply, *in_reply_to)?.0
                 }
                 (None, None) => unreachable!("clap requires --body or --answer"),
             };

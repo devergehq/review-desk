@@ -25,6 +25,7 @@ mod request;
 pub(crate) mod review;
 mod round;
 mod rule;
+pub(crate) mod session;
 pub(crate) mod shown;
 pub(crate) mod suggestion;
 mod tidy;

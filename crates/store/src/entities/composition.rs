@@ -26,7 +26,7 @@
 //! change to the record alter an approved draft underneath the session that is about to
 //! post it — and `drafts.body` is the one thing in this database that is posted verbatim.
 
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection};
 
 use crate::entities::house_style;
 use crate::error::{Result, StoreError};
@@ -34,6 +34,7 @@ use crate::model::{
     Disposition, DraftSection, DraftSectionKind, Finding, NewDraftSection, RoundStatus, Severity,
     Timestamp,
 };
+use crate::write::Write;
 use crate::{is_foreign_key_violation, Store};
 
 /// One finding's heading, as the posted body carries it.
@@ -79,7 +80,7 @@ impl Store {
     ) -> Result<Vec<DraftSection>> {
         validate(sections)?;
 
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
         let draft = self.get_draft(review_id)?;
         if !draft.status.is_writable() {
             return Err(StoreError::DraftStatus {
@@ -207,7 +208,7 @@ pub(crate) fn compose(conn: &Connection, review_id: i64) -> Result<String> {
 /// moment a decision changes that body the result is about a different document, and a
 /// lint that still said "passes" would be the record vouching for words nobody checked.
 pub(crate) fn recompose(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     review_id: i64,
     lint: Lint,
     at: Timestamp,
@@ -257,11 +258,7 @@ pub(crate) fn recompose(
 /// block the store had just handed it was the block that failed the write. Every recovery
 /// was worse — dropping the block loses what a rewrite replaced, and raising the finding
 /// again to edit it writes outcomes nobody decided.
-pub(crate) fn write(
-    tx: &Transaction<'_>,
-    review_id: i64,
-    sections: &[NewDraftSection],
-) -> Result<()> {
+pub(crate) fn write(tx: &Connection, review_id: i64, sections: &[NewDraftSection]) -> Result<()> {
     // **The finding owns its title, and this is where that is true rather than described.**
     //
     // A finding block's title had to be stated, so the same words lived twice — once on the
@@ -317,7 +314,7 @@ pub(crate) fn write(
 /// foreign key refuses it a moment later and naming the missing finding is that error's job,
 /// not this one's.
 fn resolve_titles(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     review_id: i64,
     sections: &[NewDraftSection],
 ) -> Result<Vec<NewDraftSection>> {
@@ -408,7 +405,7 @@ pub(crate) fn validate_rewrite(title: Option<&str>, text: Option<&str>) -> Resul
 /// it. With no finding block to follow it goes last — a draft of prose alone has nowhere
 /// else to put it.
 pub(crate) fn add_finding_block(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     review_id: i64,
     seq: i64,
     words: &BlockWords,
@@ -446,7 +443,7 @@ pub(crate) fn add_finding_block(
 /// they are what the rewrite replaced, and the second rewrite of a block replaced the
 /// agent's words just as the first one did.
 pub(crate) fn rewrite_finding_block(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     review_id: i64,
     seq: i64,
     title: Option<&str>,
@@ -628,7 +625,7 @@ fn rows(conn: &Connection, review_id: i64) -> Result<Vec<Written>> {
 /// Rewritten whole rather than shifted. The list is a handful of rows, SQLite will not
 /// reorder a primary key in place without colliding partway through, and renumbering in
 /// one pass is what keeps "the position is the store's to assign" true.
-fn replace(tx: &Transaction<'_>, review_id: i64, blocks: &[Written]) -> Result<()> {
+fn replace(tx: &Connection, review_id: i64, blocks: &[Written]) -> Result<()> {
     tx.execute(
         "DELETE FROM draft_sections WHERE review_id = ?1",
         params![review_id],
@@ -661,7 +658,7 @@ fn replace(tx: &Transaction<'_>, review_id: i64, blocks: &[Written]) -> Result<(
 ///
 /// Read through the transaction rather than through `Store::find_finding`, so that what a
 /// block is checked against is the same snapshot the block is written into.
-fn finding_in(tx: &Transaction<'_>, review_id: i64, seq: i64) -> Result<Finding> {
+fn finding_in(tx: &Connection, review_id: i64, seq: i64) -> Result<Finding> {
     tx.query_row(
         &format!(
             "SELECT {} FROM findings WHERE review_id = ?1 AND seq = ?2",

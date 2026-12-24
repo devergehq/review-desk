@@ -4,17 +4,18 @@
 //! carrying, the attribution and the per-round status live next door in
 //! [`super::round`], and this module holds raising one and dispositioning it.
 
-use rusqlite::{params, OptionalExtension, Row, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use crate::entities::{composition, finding_evidence};
 use crate::error::{Result, StoreError};
 use crate::model::{Disposition, DraftStatus, Finding, NewFinding};
+use crate::write::Write;
 use crate::{is_foreign_key_violation, Store};
 
 pub(super) const COLUMNS: &str = "review_id, seq, lens, severity, file, line, line_sha, \
                        claim, title, \
                        evidence, \
-                       disposition, disposition_reason, rule_id, github_comment_id, \
+                       disposition, disposition_reason, rule_id, rule_key, github_comment_id, \
                        flagged_line, inline_comment, why_it_matters, proof, proof_note, \
                        verification, suggested_fix, continues_review_id, round_status, \
                        round_status_by, round_status_checked, round_status_at, \
@@ -52,7 +53,7 @@ impl Store {
         // "database is locked" rather than waiting out the busy timeout — it cannot
         // wait without risking deadlock. IMMEDIATE takes the write lock up front, so a
         // second caller queues on the busy handler instead of failing.
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
         let seq = self.insert_finding(&tx, review_id, &new, None)?;
         self.mark_review_active(review_id)?;
         tx.commit()?;
@@ -67,7 +68,7 @@ impl Store {
     /// exactly as one a session raises. The caller has validated `new`.
     pub(super) fn insert_finding(
         &self,
-        tx: &Transaction<'_>,
+        tx: &Connection,
         review_id: i64,
         new: &NewFinding,
         prompted_by: Option<i64>,
@@ -76,6 +77,13 @@ impl Store {
         // missing parent it is. The foreign key would refuse the row too, but it
         // arrives as one violation among several and the message would blame the
         // review.
+        if new.rule_id.is_some() && new.rule.is_some() {
+            return Err(StoreError::InvalidValue {
+                field: "rule",
+                value: new.rule.clone().unwrap_or_default(),
+                expected: "rule or rule_id, not both".to_string(),
+            });
+        }
         if let Some(rule_id) = new.rule_id {
             if self.find_rule(rule_id)?.is_none() {
                 return Err(StoreError::UnknownParent {
@@ -146,9 +154,9 @@ impl Store {
                   evidence, disposition, disposition_reason, rule_id, flagged_line,
                   inline_comment, why_it_matters, proof, proof_note, verification,
                   suggested_fix, introduced_by_commit, introduced_by_seq, prompted_by,
-                  created_at)
+                  created_at, rule_key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                     ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
+                     ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
             params![
                 review_id,
                 seq,
@@ -177,6 +185,7 @@ impl Store {
                 new.introduced_by_seq,
                 prompted_by,
                 created_at,
+                new.rule,
             ],
         )
         .map_err(|error| {
@@ -275,7 +284,7 @@ impl Store {
         disposition: Disposition,
         reason: Option<String>,
     ) -> Result<Finding> {
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
 
         // Checked first, so an unknown finding is NotFound rather than a no-op update.
         let finding = self.get_finding(review_id, seq)?;
@@ -403,6 +412,7 @@ pub(super) fn row_to_finding(row: &Row<'_>) -> rusqlite::Result<Finding> {
         disposition: row.get("disposition")?,
         disposition_reason: row.get("disposition_reason")?,
         rule_id: row.get("rule_id")?,
+        rule_key: row.get("rule_key")?,
         github_comment_id: row.get("github_comment_id")?,
         // Read separately, by the caller that builds the finding: a row builder has no
         // connection to read them through. The same arrangement as a brief's options.

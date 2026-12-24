@@ -8,6 +8,7 @@ use crate::model::{
     NitTicket, NitTicketStatus, NotForSigning, OpenedAction, OpenedReview, OutOfPlay, PrState,
     Review, ReviewFacts, ReviewLayerState, ReviewLinks, ReviewWork, Timestamp,
 };
+use crate::write::Write;
 use crate::{is_unique_violation, normalise, Store};
 
 pub(super) const COLUMNS: &str = "id, repo, pr, head_sha, round, title, ticket_id, \
@@ -198,7 +199,7 @@ impl Store {
         // never asked for. IMMEDIATE for the reason `add_finding` gives — SQLite will
         // not upgrade a read lock, so a DEFERRED transaction fails outright instead of
         // waiting out the busy timeout.
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let tx = Write::begin(&self.conn)?;
 
         // Checked again now the lock is held. The miss above was unsynchronised, so
         // another caller may have created this very review in between.

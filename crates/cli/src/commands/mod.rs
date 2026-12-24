@@ -8,19 +8,19 @@ mod brief;
 mod db;
 mod draft;
 mod evidence;
-mod finding;
+pub(crate) mod finding;
 mod harvest;
-mod layer;
-mod message;
+pub(crate) mod layer;
+pub(crate) mod message;
 mod outcome;
 mod post;
 mod provenance;
 mod repo;
-mod review;
+pub(crate) mod review;
 mod round;
-mod rules;
+pub(crate) mod rules;
 mod serve;
-mod work;
+pub(crate) mod work;
 
 use clap::{Parser, Subcommand};
 
@@ -117,6 +117,11 @@ enum Command {
         #[command(subcommand)]
         command: message::MessageCommand,
     },
+    /// Answer an agent's MCP client on standard input and output, with eight tools.
+    ///
+    /// They do what a review's session does with these commands. None of them confirms,
+    /// approves, decides or posts.
+    Mcp,
     /// Ask what is waiting for an agent.
     Work {
         #[command(subcommand)]
@@ -124,11 +129,12 @@ enum Command {
     },
 }
 
-/// `serve --from-app`, which answers the Millryte app by its own exit codes. `None` for
-/// everything else.
-pub fn run_from_app(cli: &Cli) -> Option<std::process::ExitCode> {
+/// The two that do not end in one [`Report`]: `serve --from-app`, which answers the Millryte
+/// app by its own exit codes, and `mcp`, which answers until its input ends.
+pub fn run_apart(cli: &Cli) -> Option<std::process::ExitCode> {
     match &cli.command {
         Command::Serve(args) => serve::run_from_app(args),
+        Command::Mcp => Some(crate::mcp::run()),
         _ => None,
     }
 }
@@ -152,6 +158,7 @@ pub fn run(cli: &Cli) -> Result<Report> {
         Command::Harvest(args) => harvest::run(args),
         Command::Serve(args) => serve::run(args, cli.json),
         Command::Message { command } => message::run(command),
+        Command::Mcp => unreachable!("`run_apart` answered it"),
         Command::Work { command } => work::run(command),
     }
 }
