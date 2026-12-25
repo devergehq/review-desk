@@ -269,7 +269,7 @@ export function cli(database: string, args: string[]): string {
   })
 }
 
-/** Run one command and read its `--json` answer. */
+/** Write one row into a made-up store. */
 function write(database: string, sql: string, values: Array<string | number | null>) {
   const store = new DatabaseSync(database)
   try {
@@ -309,6 +309,7 @@ function settledByTheDeveloper(database: string, reviewId: number, finding: numb
   )
 }
 
+/** Run one command and read its `--json` answer. */
 export function cliJson(database: string, args: string[]): Record<string, never> {
   return JSON.parse(cli(database, [...args, '--json']))
 }

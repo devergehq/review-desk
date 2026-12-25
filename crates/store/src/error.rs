@@ -347,7 +347,8 @@ fn draft_edited(review_id: i64, version: i64, problem: Option<&str>) -> String {
              version {version} is their text. Read that version and their note first: `{show} \
              --version {version}` for the text and `{show}` for the note, or the `draft` part of \
              review_read for both. Then change the draft as the note asks, naming version \
-             {version} as the edit it follows. Their words may change now"
+             {version} as the edit it follows. Their words may change now, except in a finding \
+             they rewrote on the page"
         ),
     }
 }

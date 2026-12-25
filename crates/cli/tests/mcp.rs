@@ -628,7 +628,10 @@ fn after_a_send_back_the_refusal_says_to_read_their_text_and_their_note() {
     sent.unwrap();
     for said in refusals() {
         assert!(said.contains("before they sent it back"), "{said}");
-        assert!(said.contains("Their words may change now"), "{said}");
+        assert!(
+            said.contains("Their words may change now, except in"),
+            "{said}"
+        );
         assert!(!said.contains("Take their changes in"), "{said}");
         assert!(!said.contains("cannot stay"), "{said}");
         // Each way it names is there, and together they show the text and the note.
@@ -655,6 +658,48 @@ fn after_a_send_back_the_refusal_says_to_read_their_text_and_their_note() {
 
     desk.run(&[&put[..], &["--after-edit", "2"]].concat());
     assert_eq!(store.get_draft(id).unwrap().body.trim(), "Short.");
+}
+
+/// A finding they rewrote on the page after their edit keeps the words they gave it, after a
+/// send-back too. Their other words may change then.
+#[test]
+fn after_a_send_back_a_finding_they_rewrote_keeps_their_words() {
+    let desk = Desk::new();
+    let id = a_review(&desk);
+    let store = desk.store();
+    let body = store.get_draft(id).unwrap().body;
+    let typed = NewDraft {
+        body: body.replace("Four things.", "Four things to repair."),
+        status: DraftStatus::Ready,
+        lint: None,
+        sections: None,
+    };
+    store.save_edited_draft(id, typed, None).unwrap();
+    let edit = || store.draft_edit(id).unwrap().expect("their edit").version;
+    let draft = |given: &Value| json!({ "review": id, "blocks": given, "after_edit": edit() });
+    let mut given = blocks();
+    given[0]["text"] = json!("Four things to repair.");
+    done(&desk, "review_draft", draft(&given));
+    decide(&desk, id, 1, FindingDecision::Rewrite, Some("In my words."));
+    let sent = store.send_back_draft(id, "Shorter, please.", &common::shown(&store, id));
+    sent.unwrap();
+
+    given[0]["text"] = json!("Four.");
+    given[2]["text"] = json!("Short.");
+    let said = refused(&desk, "review_draft", draft(&given));
+    assert!(said.contains("the developer has decided on F1"), "{said}");
+
+    let theirs = store.draft_sections(id).unwrap();
+    let first = theirs.iter().find(|one| one.finding_seq == Some(1));
+    given[1]["text"] = json!(first.expect("F1").text);
+    given[1]["title"] = json!(first.expect("F1").title);
+    let answer = done(&desk, "review_draft", draft(&given));
+    let body = answer["body"].as_str().unwrap();
+    assert!(
+        body.contains("In my words.") && body.contains("Short."),
+        "{body}"
+    );
+    assert!(!body.contains("to repair"), "{body}");
 }
 
 #[test]

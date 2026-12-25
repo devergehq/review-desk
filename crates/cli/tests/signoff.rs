@@ -50,9 +50,9 @@ use review_desk_store::{
 /// `decide_finding` changes what gets posted under the developer's name. The last two write
 /// the draft as the developer's own text, which a session then has to respect (DEV-1776).
 ///
-/// The last three record who decided without asking whether it is a session that says so
+/// The last four record who decided without asking whether it is a session that says so
 /// (DEV-1775). The commands use the `_from_session` ones.
-const SIGN_OFF: [&str; 9] = [
+const SIGN_OFF: [&str; 10] = [
     "confirm_brief",
     "approve_draft",
     "decide_finding",
@@ -62,6 +62,7 @@ const SIGN_OFF: [&str; 9] = [
     "add_outcome(",
     "set_finding_round_status(",
     "carry_finding(",
+    "set_finding_disposition(",
 ];
 
 /// The crates whose source may not name them.
