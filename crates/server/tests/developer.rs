@@ -366,6 +366,11 @@ const CHANGES: &[(&str, &str, &str)] = &[
         "/reviews/{id}/draft/ticket-and-approve",
     ),
     ("sendBackDraft", "POST", "/reviews/{id}/draft/send-back"),
+    (
+        "bringBackDraft",
+        "POST",
+        "/reviews/{id}/draft/versions/1/bring-back",
+    ),
     ("requestNitTicket", "POST", "/reviews/{id}/held-back/ticket"),
     ("promoteRule", "POST", "/rules/{rule}/promote"),
     ("dismissRule", "POST", "/rules/{rule}/dismiss"),

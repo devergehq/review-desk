@@ -250,6 +250,8 @@ export type DraftLint = Schema['DraftLint']
 export type DraftEdit = Schema['DraftEdit']
 export type HeldBackFinding = Schema['HeldBackFinding']
 export type DraftDetail = Schema['DraftDetail']
+export type DraftHistory = Schema['DraftHistory']
+export type DraftVersion = Schema['DraftVersion']
 /** The decision, and everything it changed, read in one instant of the record. */
 export type FindingDecisionMade = Schema['FindingDecisionMade']
 /** What "Ticket what is left, and approve" came to. */

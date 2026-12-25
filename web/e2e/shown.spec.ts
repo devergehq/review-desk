@@ -201,4 +201,18 @@ test('an edit is saved over a draft that a session wrote meanwhile, and both are
 
   /* And the session cannot write over it without having read it. */
   expect(() => putDraft('Written over it.', editedId)).toThrow()
+
+  /* The page says so, and the session's text is one press away. */
+  await expect(page.getByTestId('draft-story')).toHaveText(
+    /^You edited this draft on .* The agent also wrote a draft while you were typing\./,
+  )
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
+  const back = page.getByRole('button', { name: 'Bring back version 2' })
+  await expect(back).toBeHidden()
+  await page.getByTestId('draft-story').getByRole('link', { name: 'Earlier versions' }).click()
+  await expect(back).toBeInViewport()
+  await page.getByRole('button', { name: 'Bring back version 2' }).click()
+  await expect(page.getByText('Version 2 is the draft again.')).toBeVisible()
+  expect(draft('show').draft.body.trim()).toBe('Written by the session meanwhile.')
+  expect(draft('versions').versions).toHaveLength(4)
 })

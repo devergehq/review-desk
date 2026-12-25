@@ -19,12 +19,12 @@ use review_desk_store::{
     finding_heading, AcceptanceCriterion, BlindPassState, Brief, BriefBlindPass, BriefDisagreement,
     BriefFlowBox, BriefFlowRow, BriefOpenChoice, BriefOption, BriefOptionVerdict, BriefPart,
     BriefPartFile, BriefProblem, BriefSupportTable, DescriptionLintResult, Disposition, Draft,
-    DraftLint, DraftSection, DraftThread, DuplicateRounds, ExtraRound, FileChange, Finding,
-    FindingHunk, FindingInRound, HeadUpdate, HeadUpdates, LayerFact, LeftTheDesk, NitTicket,
-    NotForSigning, Outcome, PostedReview, ProblemStatement, RepoSummary, Review, ReviewAtStep,
-    ReviewLayer, ReviewLayerName, ReviewLayerRun, ReviewProvenance, ReviewSource, ReviewTimings,
-    RoundCommit, RoundRef, RoundStatusCounts, RoundSummary, Rule, RuleCounts, RuleScope, RuleStage,
-    RulesSummary, Severity, Timestamp,
+    DraftHistory, DraftLint, DraftSection, DraftThread, DuplicateRounds, ExtraRound, FileChange,
+    Finding, FindingChange, FindingHunk, FindingInRound, HeadUpdate, HeadUpdates, LayerFact,
+    LeftTheDesk, NitTicket, NotForSigning, Outcome, PostedReview, ProblemStatement, RepoSummary,
+    Review, ReviewAtStep, ReviewLayer, ReviewLayerName, ReviewLayerRun, ReviewProvenance,
+    ReviewSource, ReviewTimings, RoundCommit, RoundRef, RoundStatusCounts, RoundSummary, Rule,
+    RuleCounts, RuleScope, RuleStage, RulesSummary, Severity, Timestamp,
 };
 use serde_json::{json, Value};
 
@@ -1041,6 +1041,61 @@ pub fn draft_section(section: &DraftSection) -> Value {
         "agent_text": section.agent_text,
         "rewritten": section.rewritten(),
         "posted": section.posted,
+    })
+}
+
+/// Every version of a draft, for the page: oldest first, the last one the draft as it is.
+pub fn draft_history(history: &DraftHistory) -> Value {
+    let versions: Vec<Value> = history
+        .versions
+        .iter()
+        .map(|one| {
+            let comments: Vec<Value> = one
+                .comments()
+                .into_iter()
+                .map(|block| {
+                    json!({
+                        "finding_key": block.finding_seq.map(finding_key),
+                        "title": block.title,
+                        "text": block.text,
+                    })
+                })
+                .collect();
+            let since: Vec<Value> = history
+                .changed_since
+                .iter()
+                .filter(|since| since.version == one.version)
+                .map(|since| {
+                    let (change, was, now) = match since.change {
+                        FindingChange::TakenOut { by_developer: true } => {
+                            ("taken_out_by_developer", None, None)
+                        }
+                        FindingChange::TakenOut { .. } => ("taken_out", None, None),
+                        FindingChange::Regraded { was, now } => ("regraded", Some(was), Some(now)),
+                    };
+                    json!({
+                        "finding_key": finding_key(since.finding_seq),
+                        "change": change,
+                        "was": was,
+                        "now": now,
+                    })
+                })
+                .collect();
+            json!({
+                "version": one.version,
+                "written_by": one.written_by,
+                "written_at": rfc3339(one.written_at),
+                "body": one.body,
+                "comments": comments,
+                "changed_since": since,
+            })
+        })
+        .collect();
+    json!({
+        "story": history.story,
+        "at": rfc3339_or_null(history.at),
+        "meanwhile": history.meanwhile,
+        "versions": versions,
     })
 }
 

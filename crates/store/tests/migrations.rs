@@ -1042,11 +1042,33 @@ fn a_draft_written_before_versions_were_kept_is_its_own_first_version() {
                  VALUES (1, 'Two \"blocks\".', 'ready', 1002), (2, '', 'drafting', 1003);
              INSERT INTO draft_sections (review_id, position, kind, text, agent_text)
                  VALUES (1, 2, 'prose', 'second — \u{fc}', 'second'),
-                        (1, 1, 'prose', 'first', 'first');",
+                        (1, 1, 'prose', 'first', 'first');
+             INSERT INTO reviews (id, repo, pr, head_sha, round, created_at)
+                 VALUES (3, 'acme/portal', 414, 'e41b0aa', 1, 1000);
+             INSERT INTO drafts (review_id, body, status, updated_at)
+                 VALUES (3, 'With findings.', 'ready', 1004);
+             INSERT INTO findings
+                 (review_id, seq, lens, severity, claim, disposition, round_status, created_at)
+                 VALUES (3, 1, 'risk', 'should', 'Open.', 'in_draft', 'new', 1000),
+                        (3, 2, 'risk', 'should', 'Still open.', 'in_draft', 'still_open', 1000),
+                        (3, 3, 'risk', 'should', 'Held back.', 'held_back', 'new', 1000),
+                        (3, 4, 'risk', 'should', 'Fixed.', 'in_draft', 'fixed', 1000);
+             INSERT INTO draft_sections (review_id, position, kind, finding_seq, title, agent_title, text, agent_text)
+                 VALUES (3, 1, 'finding', 1, 'One', 'One', 'a', 'a'),
+                        (3, 2, 'finding', 2, 'Two', 'Two', 'b', 'b'),
+                        (3, 3, 'finding', 3, 'Three', 'Three', 'c', 'c'),
+                        (3, 4, 'finding', 4, 'Four', 'Four', 'd', 'd');",
         )
         .unwrap();
 
     let store = Store::open(&path).expect("reopen migrates");
+    // A block says whether its finding posted, as a version written today does.
+    let posted: Vec<bool> = store.draft_versions(3).unwrap()[0]
+        .sections
+        .iter()
+        .map(|block| block.posted)
+        .collect();
+    assert_eq!(posted, [true, true, false, false]);
     let kept = store.draft_versions(1).unwrap();
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].version, 1);

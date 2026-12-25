@@ -1270,6 +1270,73 @@ paths:
         '503':
           $ref: '#/components/responses/Updating'
 
+  /reviews/{reviewId}/draft/versions:
+    parameters:
+      - $ref: '#/components/parameters/ReviewId'
+    get:
+      operationId: getDraftVersions
+      tags: [draft]
+      summary: What the draft was before
+      description: |
+        Behind "Earlier versions". Every version of the draft that was kept, whoever wrote it,
+        and what became of what the developer typed.
+      responses:
+        '200':
+          description: The versions, oldest first. The last one is the draft as it is.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftHistory' }
+        '403':
+          $ref: '#/components/responses/WrongAddress'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/StoreUnavailable'
+
+  /reviews/{reviewId}/draft/versions/{version}/bring-back:
+    parameters:
+      - $ref: '#/components/parameters/ReviewId'
+      - name: version
+        in: path
+        required: true
+        description: The version to bring back.
+        schema: { type: integer, format: int64, minimum: 1 }
+    post:
+      operationId: bringBackDraft
+      security:
+        - developerCookie: []
+      tags: [draft]
+      summary: Make an earlier version the draft again
+      description: |
+        Behind "Bring back". The draft that was there stays as a version. What this changes
+        counts as the developer's edit, so a session has to take it in. A decision about a
+        finding stays as it is: one that was cut since does not post.
+
+        Only the developer does this. No command and no tool does.
+      responses:
+        '200':
+          description: The draft, with the text of that version.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftDetail' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The draft is approved or posted, so it stays as it is.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500':
+          $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
+
   /reviews/{reviewId}/evidence:
     parameters:
       - $ref: '#/components/parameters/ReviewId'
@@ -5197,6 +5264,96 @@ components:
         already:
           type: boolean
           description: The token was refused, and the caller was signed in before it.
+
+    DraftHistory:
+      type: object
+      additionalProperties: false
+      required: [story, at, meanwhile, versions]
+      description: What the draft was before, and what became of what the developer typed.
+      properties:
+        story:
+          oneOf:
+            - type: string
+              enum: [edited, brought_back, changes_taken_in, changes_partly_taken_in, rewritten_after_send_back]
+            - type: 'null'
+          description: |
+            Whose text the draft is. `edited`: the developer's. `brought_back`: an earlier
+            version, by the developer. `changes_taken_in`: a session
+            wrote it again, and every change of theirs is in the draft as it is now.
+            `changes_partly_taken_in`: a session wrote it again, and not every one is.
+            `rewritten_after_send_back`: a session
+            wrote it again after they sent it back. Null when they never edited it.
+        at:
+          type: [string, 'null']
+          format: date-time
+          description: When the version that `story` is about was written.
+        meanwhile:
+          type: [integer, 'null']
+          format: int64
+          description: |
+            The version a session wrote while the developer was typing the draft that is there
+            now, or null.
+        versions:
+          type: array
+          items: { $ref: '#/components/schemas/DraftVersion' }
+
+    DraftVersion:
+      type: object
+      additionalProperties: false
+      required: [version, written_by, written_at, body, comments, changed_since]
+      properties:
+        version: { type: integer, format: int64, minimum: 1 }
+        written_by:
+          oneOf:
+            - type: string
+              enum: [session, developer, brought_back, decision, finding]
+            - type: 'null'
+          description: |
+            `developer` typed it, `brought_back` is an earlier one they chose, `decision` is theirs about a finding, and
+            `finding` is a change a session made to one. Null for a draft from before versions
+            were kept.
+        written_at: { type: string, format: date-time }
+        body: { type: string }
+        comments:
+          type: array
+          description: What this version said on the lines of the code, which is not in `body`.
+          items:
+            type: object
+            additionalProperties: false
+            required: [finding_key, title, text]
+            properties:
+              finding_key: { type: string }
+              title: { type: [string, 'null'] }
+              text: { type: string }
+        changed_since:
+          type: array
+          description: |
+            What bringing this version back would undo. Empty for the draft as it is, and for a
+            version with blocks, which is composed from the findings as they are now.
+          items:
+            type: object
+            additionalProperties: false
+            required: [finding_key, change, was, now]
+            properties:
+              finding_key: { type: string }
+              change:
+                type: string
+                enum: [taken_out_by_developer, taken_out, regraded]
+                description: |
+                  `taken_out_by_developer` and `taken_out`: this text has the finding, and the
+                  draft does not post it now. The second is for an agent, and for a finding whose
+                  record does not say who it was. `regraded`: this text has the grade it had
+                  before the developer changed it.
+              was:
+                description: The grade in this text. Null unless `change` is `regraded`.
+                oneOf:
+                  - { $ref: '#/components/schemas/Severity' }
+                  - type: 'null'
+              now:
+                description: The grade it has now. Null unless `change` is `regraded`.
+                oneOf:
+                  - { $ref: '#/components/schemas/Severity' }
+                  - type: 'null'
 
     SendBackDraftRequest:
       type: object

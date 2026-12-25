@@ -11,7 +11,7 @@ This repository is at the fourth slice: the store, the commands an agent session
 to record a review, the harvester that reads a posted review's outcomes back from GitHub,
 the dashboard's five screens, the local HTTP server that serves the JSON API and the
 dashboard from one binary, and **the dashboard reading and writing that API**. All
-thirty-seven of the contract's operations are answered, and the dashboard calls every one
+thirty-nine of the contract's operations are answered, and the dashboard calls every one
 it has a screen for — the two it does not are `GET /timings`, which no screen draws yet,
 and `GET /reviews/{id}/brief/problem-statement`, which a blind pass reads.
 
@@ -701,6 +701,13 @@ Every version of a draft is kept, whoever replaced it: a session, the developer 
 a finding that changed. `draft versions` lists them and `draft show --version` prints one, with
 its blocks. No command changes, deletes or brings back a version.
 
+The developer does that on the Draft page: "Earlier versions" lists them, and "Bring back" makes
+one the draft again. The draft that was there stays in the list. A finding that was cut since stays
+out, except in a version the developer typed: that is one text and comes back as it was, so the list
+says at that version which finding would post again, or has an old grade. A version brought back counts as their edit. After a send-back it waits for the
+session, as a save does: the session finishes the draft, and then it can be signed off. Once the
+draft is signed off, nothing is brought back.
+
 After the developer has edited the draft in the dashboard, a session cannot write over it. `draft
 put` is refused with `draft_edited`, and says which version is their text. The way on:
 
@@ -714,6 +721,9 @@ line they removed may not come back in what the session writes. The refusal quot
 line that Review Desk writes itself, such as a row of the index, or one of only a word or two is
 let through and listed as `came_back`. The grade in a heading comes from the finding: one the
 developer changed there is let through too, and listed under `not_in`.
+
+Lines they only put in another order are an edit too. The session has to have read that version, but
+the order is not enforced, because Review Desk orders the findings itself.
 
 A session cannot take a finding with their words in it out of the draft. If the developer cuts or
 rewrites the finding afterwards, that counts, and the older words are not asked for any more. When a
@@ -2279,7 +2289,7 @@ cargo test -p review-desk-server --lib link -- --ignored
 
 ### Which operations are answered
 
-**All thirty-seven**, and the dashboard calls every one it has a screen for. One GET per
+**All thirty-nine**, and the dashboard calls every one it has a screen for. One GET per
 screen, and every write the five screens make.
 
 **The three evidence reads (DEV-1550)** are `GET /reviews/{id}/evidence` (the runs, newest
@@ -2293,7 +2303,7 @@ call. See [docs/evidence-runs.md](docs/evidence-runs.md).
 | -- | -- | -- |
 | Pull requests | `GET /inbox` and `GET /reviews?show=finished` (shared with the sidebar, for *Done*); `GET /reviews/{id}` for the selected row's preview; under *Every review*, `GET /reviews?repo=&show=` | `POST /reviews` |
 | One review | `GET /reviews/{id}`, and `GET /reviews/{id}/session` and `GET /reviews/{id}/messages` every five seconds for the strip and *Ask this review* beside the tab | `POST …/messages`, `POST …/fresh-session`, `POST …/brief/confirm`, `PATCH …/findings/{seq}`, `POST …/findings/{seq}/decide` (with `prompted_by` when it is an Accept), `POST …/findings` and `POST …/messages/{seq}/suggestions/{n}/dismiss` (DEV-1334), `POST …/dismiss`, `POST …/restore`, `DELETE /reviews/{id}` |
-| Draft preview | `GET /reviews/{id}/draft` — the body as it will post, the blocks it is composed of, and the inline threads with the line each sits on | `PUT …/draft`, `POST …/draft/approve`, `POST …/draft/send-back`, `POST …/held-back/ticket` |
+| Draft preview | `GET /reviews/{id}/draft` — the body as it will post, the blocks it is composed of, and the inline threads with the line each sits on. `GET …/draft/versions` — what it was before | `PUT …/draft`, `POST …/draft/approve`, `POST …/draft/send-back`, `POST …/draft/versions/{version}/bring-back`, `POST …/held-back/ticket` |
 | Rules | `GET /rules?repo=`, `GET /repos` | `POST /rules/{id}/promote`, `/dismiss`, `/retire`, `/defer` |
 
 **The two nothing calls** are `GET /timings`, which records how long every finished review

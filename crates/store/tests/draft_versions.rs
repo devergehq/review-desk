@@ -8,9 +8,9 @@ use std::thread;
 
 use common::{db_path, new_review, posted, shown, temp_store};
 use review_desk_store::{
-    Actor, DecidedBy, Decision, Disposition, DraftStatus, DraftWriter, FindingCarry,
-    FindingDecision, FindingHunk, HunkLine, HunkLineMarker, NewDraft, NewDraftSection, NewFinding,
-    ReviewEvent, RoundStatus, Severity, Store, StoreError,
+    Actor, DecidedBy, Decision, Disposition, DraftStatus, DraftStory, DraftWriter, FindingCarry,
+    FindingChange, FindingDecision, FindingHunk, HunkLine, HunkLineMarker, NewDraft,
+    NewDraftSection, NewFinding, ReviewEvent, RoundStatus, Severity, Store, StoreError,
 };
 
 const AGENTS: &str = "The approach fits the ticket.\n\nOne thing is not checked yet.";
@@ -71,10 +71,14 @@ const BOTH: &[(i64, &str)] = &[
 
 /// The developer changes one line of the draft in the editor. Hands back their version.
 fn an_edited_draft(store: &Store, id: i64) -> i64 {
-    let draft = store
+    store
         .put_draft_from_session(id, blocks(AGENTS, BOTH), None)
-        .unwrap()
-        .draft;
+        .unwrap();
+    an_edited_draft_of(store, id)
+}
+
+fn an_edited_draft_of(store: &Store, id: i64) -> i64 {
+    let draft = store.get_draft(id).unwrap();
     let text = draft
         .body
         .replace("The approach fits the ticket.", "I like the approach.");
@@ -641,6 +645,9 @@ fn a_kept_version_says_which_of_its_findings_posted() {
     };
     assert_eq!(posted(1), [(None, true), (Some(1), true), (Some(2), true)]);
     assert_eq!(posted(2), [(None, true), (Some(1), true), (Some(2), false)]);
+    // Held back is not the same as written on the code, which is not in the body either.
+    let kept = store.draft_version(id, 2).unwrap();
+    assert!(kept.comments().is_empty(), "{:?}", kept.comments());
 }
 
 #[test]
@@ -768,6 +775,232 @@ fn a_heading_inside_a_finding_does_not_end_it() {
     }
 }
 
+// -- bringing a version back, and what the page says ----
+
+fn story(store: &Store, id: i64) -> Option<DraftStory> {
+    store.draft_history(id).unwrap().story
+}
+
+#[test]
+fn a_version_brought_back_is_the_draft_again_and_nothing_is_lost() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let edit = an_edited_draft(&store, id);
+    let first = store.draft_version(id, 1).unwrap();
+    let theirs = store.draft_version(id, edit).unwrap();
+
+    let back = store.bring_back_draft(id, 1).unwrap();
+    assert_eq!(back.body, first.body);
+    assert_eq!(back.status, DraftStatus::Ready);
+    let kept = store.draft_versions(id).unwrap();
+    assert_eq!(kept.len(), 3);
+    assert_eq!(kept[1], theirs);
+    // The blocks are back too, so the page's buttons work on the findings again.
+    assert_eq!(kept[2].sections, first.sections);
+    assert_eq!(kept[2].written_by, Some(DraftWriter::BroughtBack));
+    assert_eq!(story(&store, id), Some(DraftStory::BroughtBack));
+
+    // It is the developer's choice, so a session has to respect it.
+    let said = refused(store.put_draft_from_session(id, blocks("Mine.", BOTH), None));
+    assert!(said.contains("version 3"), "{said}");
+    let said = refused(store.put_draft_from_session(id, blocks("Mine.", BOTH), Some(3)));
+    assert!(said.contains("The approach fits the ticket."), "{said}");
+    store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), Some(3))
+        .unwrap();
+}
+
+#[test]
+fn bringing_a_version_back_leaves_a_decision_as_it_is() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), None)
+        .unwrap();
+    store
+        .decide_finding(id, 2, &Decision::of(FindingDecision::Cut), Actor::Developer)
+        .unwrap();
+    let back = store.bring_back_draft(id, 1).unwrap();
+    assert!(back.body.contains("two bills"), "{}", back.body);
+    assert!(!back.body.contains("look the same"), "{}", back.body);
+    assert!(!store.get_finding(id, 2).unwrap().is_posted());
+}
+
+#[test]
+fn only_an_earlier_version_of_a_draft_that_can_change_comes_back() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let edit = an_edited_draft(&store, id);
+    for version in [0, edit, edit + 1] {
+        assert!(store
+            .bring_back_draft(id, version)
+            .unwrap_err()
+            .is_refusal());
+    }
+    store
+        .approve_draft(
+            id,
+            ReviewEvent::Comment,
+            Actor::Developer,
+            &shown(&store, id),
+        )
+        .unwrap();
+    let before = (
+        store.get_draft(id).unwrap(),
+        store.draft_versions(id).unwrap(),
+    );
+    let error = store.bring_back_draft(id, 1).unwrap_err();
+    assert!(matches!(error, StoreError::DraftStatus { .. }), "{error}");
+    store.post_draft(id, "gh-1").unwrap();
+    assert!(store.bring_back_draft(id, 1).is_err());
+    assert_eq!(store.get_draft(id).unwrap().body, before.0.body);
+    assert_eq!(store.draft_versions(id).unwrap(), before.1);
+}
+
+#[test]
+fn the_page_is_told_what_became_of_what_the_developer_typed() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), None)
+        .unwrap();
+    // A decision is not an edit of the text.
+    store
+        .decide_finding(
+            id,
+            1,
+            &Decision::of(FindingDecision::Keep),
+            Actor::Developer,
+        )
+        .unwrap();
+    assert_eq!(story(&store, id), None);
+
+    let edit = an_edited_draft_of(&store, id);
+    let history = store.draft_history(id).unwrap();
+    assert_eq!(history.story, Some(DraftStory::Edited));
+    assert_eq!(history.meanwhile, None);
+
+    let mine = "I like the approach.\n\nOne thing is not checked yet.";
+    store
+        .put_draft_from_session(id, blocks(mine, BOTH), Some(edit))
+        .unwrap();
+    assert_eq!(story(&store, id), Some(DraftStory::ChangesTakenIn));
+
+    store
+        .send_back_draft(id, "Shorter", &shown(&store, id))
+        .unwrap();
+    assert_eq!(story(&store, id), Some(DraftStory::ChangesTakenIn));
+    store
+        .put_draft_from_session(id, blocks("Short.", BOTH), Some(edit))
+        .unwrap();
+    assert_eq!(story(&store, id), Some(DraftStory::RewrittenAfterSendBack));
+}
+
+#[test]
+fn the_page_says_their_changes_are_in_only_when_every_one_is() {
+    // A line they removed that was let through is a change of theirs that is not in.
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let prose = "The approach fits the ticket.\n\nThanks!";
+    let draft = store
+        .put_draft_from_session(id, blocks(prose, BOTH), None)
+        .unwrap()
+        .draft;
+    let text = draft.body.replace("Thanks!\n\n", "");
+    assert_ne!(text, draft.body);
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    let edit = store.draft_edit(id).unwrap().unwrap().version;
+    let written = store
+        .put_draft_from_session(id, blocks(prose, BOTH), Some(edit))
+        .unwrap();
+    assert_eq!(written.came_back, ["Thanks!"]);
+    assert_eq!(story(&store, id), Some(DraftStory::ChangesPartlyTakenIn));
+    store
+        .put_draft_from_session(
+            id,
+            blocks("The approach fits the ticket.", BOTH),
+            Some(edit),
+        )
+        .unwrap();
+    assert_eq!(story(&store, id), Some(DraftStory::ChangesTakenIn));
+
+    // Nor is a line of theirs that left with a finding they cut afterwards.
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let draft = store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), None)
+        .unwrap()
+        .draft;
+    let theirs = "Two people are taken for one.";
+    let text = draft.body.replace(BOTH[1].1, theirs);
+    assert_ne!(text, draft.body);
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    let edit = store.draft_edit(id).unwrap().unwrap().version;
+    store
+        .put_draft_from_session(id, blocks(AGENTS, &[BOTH[0], (2, theirs)]), Some(edit))
+        .unwrap();
+    assert_eq!(story(&store, id), Some(DraftStory::ChangesTakenIn));
+    store
+        .decide_finding(id, 2, &Decision::of(FindingDecision::Cut), Actor::Developer)
+        .unwrap();
+    assert!(!store.get_draft(id).unwrap().body.contains(theirs));
+    assert_eq!(story(&store, id), Some(DraftStory::ChangesPartlyTakenIn));
+    // Also when the agent writes it again without the finding, as it may.
+    store
+        .put_draft_from_session(id, blocks(AGENTS, &BOTH[..1]), Some(edit))
+        .unwrap();
+    assert_eq!(story(&store, id), Some(DraftStory::ChangesPartlyTakenIn));
+
+    // New words they gave the finding with Rewrite are a change of theirs that is in.
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    their_words_in_f2(&store, id);
+    let rewrite = Decision {
+        text: Some("Newer words of mine.".to_string()),
+        ..Decision::of(FindingDecision::Rewrite)
+    };
+    store
+        .decide_finding(id, 2, &rewrite, Actor::Developer)
+        .unwrap();
+    assert_eq!(story(&store, id), Some(DraftStory::ChangesTakenIn));
+
+    // Nor is a grade they changed in a heading.
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let draft = store.put_draft(id, blocks(AGENTS, BOTH)).unwrap();
+    let text = draft.body.replace("### Should · F2", "### Nit · F2");
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), Some(2))
+        .unwrap();
+    assert_eq!(story(&store, id), Some(DraftStory::ChangesPartlyTakenIn));
+}
+
+#[test]
+fn a_draft_written_while_the_developer_typed_is_named_until_the_draft_is_another() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let first = store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), None)
+        .unwrap()
+        .draft;
+    let began = store.version_of(&first).unwrap();
+    let theirs = blocks("The session went on.", BOTH);
+    store.put_draft_from_session(id, theirs, None).unwrap();
+    let text = first.body.replace("fits the ticket", "is mine");
+    store.save_edited_draft(id, typed(text), began).unwrap();
+
+    let history = store.draft_history(id).unwrap();
+    assert_eq!(history.meanwhile, Some(2));
+    assert!(history.versions[1].body.contains("The session went on."));
+
+    let mine = AGENTS.replace("fits the ticket", "is mine");
+    store
+        .put_draft_from_session(id, blocks(&mine, BOTH), Some(3))
+        .unwrap();
+    assert_eq!(store.draft_history(id).unwrap().meanwhile, None);
+}
+
 // -- two writers -------------------------------------------------------------------
 
 #[test]
@@ -798,6 +1031,58 @@ fn an_edit_begun_before_the_session_wrote_counts_only_what_they_changed() {
         .unwrap()
         .body
         .contains("The session found out more."));
+}
+
+#[test]
+fn lines_put_in_another_order_are_an_edit_too() {
+    let prose = "First of all.\n\nThen this one.";
+    let turned = "Then this one.\n\nFirst of all.";
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let draft = store
+        .put_draft_from_session(id, blocks(prose, BOTH), None)
+        .unwrap()
+        .draft;
+    let text = draft.body.replace(prose, turned);
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    let edit = store.draft_edit(id).unwrap().unwrap();
+    assert!(edit.moved && edit.added.is_empty() && edit.removed.is_empty());
+    assert_eq!(story(&store, id), Some(DraftStory::Edited));
+
+    let said = refused(store.put_draft_from_session(id, blocks(prose, BOTH), None));
+    assert!(said.contains("some moved"), "{said}");
+    // Once it has read their text, the order is not enforced. The page tells the two apart.
+    store
+        .put_draft_from_session(id, blocks(prose, BOTH), Some(2))
+        .unwrap();
+    assert_eq!(story(&store, id), Some(DraftStory::ChangesPartlyTakenIn));
+    store
+        .put_draft_from_session(id, blocks(turned, BOTH), Some(2))
+        .unwrap();
+    assert_eq!(story(&store, id), Some(DraftStory::ChangesTakenIn));
+
+    // The same for a version brought back that differs only in its order.
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    for text in [prose, turned] {
+        store
+            .put_draft_from_session(id, blocks(text, BOTH), None)
+            .unwrap();
+    }
+    store.bring_back_draft(id, 1).unwrap();
+    assert_eq!(store.draft_edit(id).unwrap().unwrap().version, 3);
+    refused(store.put_draft_from_session(id, blocks(turned, BOTH), None));
+}
+
+/// A page that read the draft a moment ago has to name that version, not the newest one.
+#[test]
+fn a_draft_is_known_by_its_text_after_a_session_wrote_another() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let read = store.put_draft(id, blocks(AGENTS, BOTH)).unwrap();
+    let newer = store.put_draft(id, blocks("Another text.", BOTH)).unwrap();
+    assert_eq!(store.version_of(&read).unwrap(), Some(1));
+    assert_eq!(store.version_of(&newer).unwrap(), Some(2));
 }
 
 #[test]
@@ -887,4 +1172,192 @@ fn an_approved_or_posted_draft_is_as_closed_as_before() {
             posted(&store, id);
         }
     }
+}
+
+// -- what bringing a version back would undo ----
+
+fn changes(store: &Store, id: i64) -> Vec<(i64, i64, FindingChange)> {
+    store
+        .draft_history(id)
+        .unwrap()
+        .changed_since
+        .into_iter()
+        .map(|one| (one.version, one.finding_seq, one.change))
+        .collect()
+}
+
+const THEY_TOOK_IT_OUT: FindingChange = FindingChange::TakenOut { by_developer: true };
+const TAKEN_OUT: FindingChange = FindingChange::TakenOut {
+    by_developer: false,
+};
+
+const MINE: &str = "I like the approach.\n\nOne thing is not checked yet.";
+
+/// Version 1 with blocks, version 2 typed, version 3 with their changes in blocks, then `act`.
+fn typed_and_then(act: impl FnOnce(&Store, i64)) -> (tempfile::TempDir, Store, i64) {
+    let (dir, store) = temp_store();
+    let id = a_review(&store);
+    an_edited_draft(&store, id);
+    store
+        .put_draft_from_session(id, blocks(MINE, BOTH), Some(2))
+        .unwrap();
+    assert_eq!(changes(&store, id), []);
+    act(&store, id);
+    (dir, store, id)
+}
+
+fn decide(store: &Store, id: i64, decision: FindingDecision) {
+    let decision = Decision {
+        note: Some("Checked it.".to_string()),
+        ..Decision::of(decision)
+    };
+    store
+        .decide_finding(id, 2, &decision, Actor::Developer)
+        .unwrap();
+}
+
+#[test]
+fn a_typed_version_says_which_finding_they_took_out_since() {
+    type Act = fn(&Store, i64);
+    let ways: [(&str, Act); 4] = [
+        ("cut", |store, id| decide(store, id, FindingDecision::Cut)),
+        ("withdrawn", |store, id| {
+            decide(store, id, FindingDecision::Withdraw)
+        }),
+        ("ticketed", |store, id| {
+            decide(store, id, FindingDecision::ToTicket)
+        }),
+        ("moved on the page", |store, id| {
+            store
+                .set_finding_disposition(id, 2, Disposition::HeldBack, None)
+                .unwrap();
+        }),
+    ];
+    for (what, act) in ways {
+        let (_dir, store, id) = typed_and_then(act);
+        // Not version 1: its blocks are composed again, so F2 stays out.
+        assert_eq!(changes(&store, id), [(2, 2, THEY_TOOK_IT_OUT)], "{what}");
+        // It is true: the text comes back as it was, with the finding in it.
+        let typed = store.draft_version(id, 2).unwrap().body;
+        assert!(!store.get_draft(id).unwrap().body.contains("· F2"));
+        assert_eq!(store.bring_back_draft(id, 2).unwrap().body, typed, "{what}");
+        assert!(typed.contains("### Should · F2"), "{what}");
+        // It is in the draft now, so bringing another version back adds nothing.
+        assert_eq!(changes(&store, id), [], "{what}");
+    }
+}
+
+#[test]
+fn a_typed_version_does_not_say_they_did_what_a_session_did() {
+    let (_dir, store, id) = typed_and_then(|store, id| {
+        store
+            .move_finding_from_session(id, 2, Disposition::HeldBack, None)
+            .unwrap();
+    });
+    assert_eq!(changes(&store, id), [(2, 2, TAKEN_OUT)]);
+    // Raised again, it posts anyway.
+    decide(&store, id, FindingDecision::Keep);
+    assert_eq!(changes(&store, id), []);
+}
+
+#[test]
+fn a_typed_version_says_which_grade_they_changed_since() {
+    let regrade = |store: &Store, id, severity| {
+        let decision = Decision {
+            severity: Some(severity),
+            ..Decision::of(FindingDecision::Regrade)
+        };
+        store
+            .decide_finding(id, 2, &decision, Actor::Developer)
+            .unwrap();
+    };
+    let (_dir, store, id) = typed_and_then(|store, id| regrade(store, id, Severity::Nit));
+    let change = FindingChange::Regraded {
+        was: Severity::Should,
+        now: Severity::Nit,
+    };
+    assert_eq!(changes(&store, id), [(2, 2, change)]);
+    assert!(store.get_draft(id).unwrap().body.contains("### Nit · F2"));
+    regrade(&store, id, Severity::Should);
+    assert_eq!(changes(&store, id), []);
+
+    // A grade they typed into a heading themselves is no change of the finding.
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let draft = store.put_draft(id, blocks(AGENTS, BOTH)).unwrap();
+    let text = draft.body.replace("### Should · F2", "### Nit · F2");
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), Some(2))
+        .unwrap();
+    assert_eq!(changes(&store, id), []);
+}
+
+#[test]
+fn a_row_of_the_index_is_the_finding_too_and_a_title_that_names_one_is_not() {
+    let row = "| 🟠 Should · F2 | here | Like · F1 · before | Open · on the code |";
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    store
+        .put_draft(id, typed(format!("Look.\n\n{row}")))
+        .unwrap();
+    store
+        .save_edited_draft(id, typed("Nothing."), None)
+        .unwrap();
+    for seq in [1, 2] {
+        store
+            .set_finding_disposition(id, seq, Disposition::HeldBack, None)
+            .unwrap();
+    }
+    assert_eq!(changes(&store, id), [(1, 2, THEY_TOOK_IT_OUT)]);
+}
+
+#[test]
+fn a_cut_after_a_send_back_is_theirs_too() {
+    // The rewrite after a send-back ends the edit, so only the decision says who it was.
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    an_edited_draft(&store, id);
+    store
+        .send_back_draft(id, "Shorter", &shown(&store, id))
+        .unwrap();
+    store
+        .put_draft_from_session(id, blocks("Short.", BOTH), Some(2))
+        .unwrap();
+    assert_eq!(store.draft_edit(id).unwrap(), None);
+    decide(&store, id, FindingDecision::Cut);
+    assert_eq!(changes(&store, id), [(2, 2, THEY_TOOK_IT_OUT)]);
+}
+
+#[test]
+fn a_grade_is_said_only_when_it_changed_after_that_version() {
+    let regrade = Decision {
+        severity: Some(Severity::Nit),
+        ..Decision::of(FindingDecision::Regrade)
+    };
+    let (dir, store, id) = typed_and_then(|store, id| {
+        store
+            .decide_finding(id, 2, &regrade, Actor::Developer)
+            .unwrap();
+    });
+    let decided_at = |seconds: i64| {
+        rusqlite::Connection::open(db_path(&dir))
+            .unwrap()
+            .execute(
+                "UPDATE outcomes SET occurred_at = ?2 WHERE review_id = ?1",
+                rusqlite::params![id, store.get_draft(id).unwrap().updated_at + seconds],
+            )
+            .unwrap();
+    };
+    let change = FindingChange::Regraded {
+        was: Severity::Should,
+        now: Severity::Nit,
+    };
+    // Said at the earlier version, and not of the draft that it became.
+    store.bring_back_draft(id, 2).unwrap();
+    decided_at(1000);
+    assert_eq!(changes(&store, id), [(2, 2, change)]);
+    // Typed after the decision, the old grade is their own word and no change since.
+    decided_at(-1000);
+    assert_eq!(changes(&store, id), []);
 }

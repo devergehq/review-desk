@@ -309,6 +309,50 @@ fn a_save_in_the_editor_keeps_the_draft_a_session_wrote_meanwhile() {
 }
 
 #[test]
+fn an_earlier_version_is_brought_back_until_the_draft_is_signed_off() {
+    let harness = common::start_with_no_github();
+    let id = common::seed(&harness.store).review_id;
+    let draft = format!("/reviews/{id}/draft");
+    let first = harness.api("GET", &draft, None).json()["draft"]["body"].clone();
+    let typed = r#"{"body":"All of it mine."}"#;
+    assert_eq!(harness.api("PUT", &draft, Some(typed)).status, 200);
+
+    let versions = harness
+        .api("GET", &format!("{draft}/versions"), None)
+        .json();
+    assert_eq!(versions["story"], "edited");
+    let kept = versions["versions"].as_array().unwrap();
+    assert_eq!(kept.len(), 2);
+    assert_eq!(kept[0]["body"], first);
+    assert_eq!(kept[1]["written_by"], "developer");
+
+    let back = format!("{draft}/versions/1/bring-back");
+    let answer = harness.api("POST", &back, Some("{}"));
+    assert_eq!(answer.status, 200, "{}", answer.text());
+    assert_eq!(answer.json()["draft"]["body"], first);
+
+    harness
+        .store
+        .approve_draft(
+            id,
+            review_desk_store::ReviewEvent::Comment,
+            review_desk_store::Actor::Developer,
+            &harness.store.draft_shown(id).unwrap(),
+        )
+        .unwrap();
+    let refused = harness.api(
+        "POST",
+        &format!("{draft}/versions/2/bring-back"),
+        Some("{}"),
+    );
+    assert_eq!(refused.status, 409, "{}", refused.text());
+    assert_eq!(
+        harness.store.get_draft(id).unwrap().body,
+        first.as_str().unwrap()
+    );
+}
+
+#[test]
 fn a_decision_after_the_sign_off_is_refused() {
     let harness = common::start_with_no_github();
     let seeded = common::seed(&harness.store);

@@ -32,6 +32,7 @@ const desk = useReviewDesk()
 const reviewId = computed(() => Number(route.params.id))
 const review = desk.review(reviewId)
 const detail = desk.draft(reviewId)
+const versions = desk.draftVersions(reviewId)
 
 /**
  * **The screenshots the posted findings carry** (DEV-1554, S25). The body links each at its
@@ -362,6 +363,8 @@ onBeforeRouteUpdate((to, from) => (to.path === from.path ? true : askBeforeLeavi
 onBeforeRouteLeave((to, from) => (to.path === from.path ? true : askBeforeLeaving()))
 
 const keep = useTemplateRef<HTMLButtonElement>('keep')
+/* The list of earlier versions, which the line above the draft opens. */
+const earlier = useTemplateRef<{ show: () => void }>('earlier')
 
 /*
  * **A notice is brought into view when it is set.** The sign-off is pressed from the pinned
@@ -695,6 +698,16 @@ async function approve() {
   working.value = true
   said(await moving(() => desk.approveDraft(data.draft.review_id, event.value, data.shown)))
   working.value = false
+}
+
+async function bringBack(version: number) {
+  const data = detail.data.value
+  if (!data) return
+  if (!ofThisReview(data)) return stillReading()
+  working.value = true
+  const result = await moving(() => desk.bringBackDraft(data.draft.review_id, version))
+  working.value = false
+  if (said(result)) view.value = 'rendered'
 }
 
 async function sendBack() {
@@ -1138,6 +1151,28 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                 <strong>Your note:</strong> {{ data.draft.sent_back_note }}
               </p>
 
+              <!-- Whose text this is, and where the other one went — DEV-1776. -->
+              <p
+                v-if="versions.data.value && draftStory(versions.data.value).length > 0"
+                class="rd-note story"
+                data-testid="draft-story"
+              >
+                <template
+                  v-for="(part, at) in draftStory(versions.data.value).join(' ').split(/(Earlier versions)/)"
+                  :key="at"
+                >
+                  <a
+                    v-if="part === 'Earlier versions'"
+                    href="#earlier-versions"
+                    @click.prevent="earlier?.show()"
+                    v-text="part"
+                  /><span
+                    v-else
+                    v-text="part"
+                  />
+                </template>
+              </p>
+
               <!--
                 **S05: what GitHub will show, beside what you decide about it.**
 
@@ -1329,7 +1364,8 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                             become a proposed rule. <strong>Saving replaces the blocks with
                               these characters</strong>, so the index stops being composed, the
                             threads below go with it, and a decision about a finding is refused
-                            afterwards — cut, regrade and rewrite are on the code review page.
+                            afterwards — cut, regrade and rewrite are on the code review page. The version
+                            before is kept.
                           </p>
                         </div>
                       </div>
@@ -1349,6 +1385,22 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                     :carried-from="carriedFrom"
                     :preview="withLocalShots"
                   />
+
+                  <DraftVersions
+                    v-if="versions.data.value"
+                    ref="earlier"
+                    :history="versions.data.value"
+                    :settled="data.draft.status === 'approved' || data.draft.status === 'posted'"
+                    :unsaved="dirty"
+                    :working="working"
+                    @bring-back="bringBack"
+                  />
+                  <p
+                    v-if="versions.error.value"
+                    class="rd-meta"
+                  >
+                    The earlier versions of this draft could not be read.
+                  </p>
                 </div>
 
                 <aside class="aside">
@@ -1564,7 +1616,9 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                       v-if="data.edits.length === 0"
                       class="rd-meta help"
                     >
-                      You have not changed this draft.
+                      {{ versions.data.value?.story
+                        ? 'No edit to a finding is recorded.'
+                        : 'You have not changed this draft.' }}
                     </p>
                     <!--
                       **One line a finding, not one a toggle.** Every edit was its own line

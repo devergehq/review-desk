@@ -1,4 +1,4 @@
-//! The contract's thirty-seven operations, as a type.
+//! The contract's thirty-nine operations, as a type.
 //!
 //! [`Operation::ALL`] is the point of this module: a test walks every operation the
 //! contract declares and asserts that each one is routed and answers, rather than the set
@@ -87,6 +87,13 @@ pub enum Operation {
     SendBackDraft {
         review_id: i64,
     },
+    GetDraftVersions {
+        review_id: i64,
+    },
+    BringBackDraft {
+        review_id: i64,
+        version: i64,
+    },
     RequestNitTicket {
         review_id: i64,
     },
@@ -162,6 +169,11 @@ impl Operation {
         Operation::SaveDraft { review_id: 1 },
         Operation::ApproveDraft { review_id: 1 },
         Operation::SendBackDraft { review_id: 1 },
+        Operation::GetDraftVersions { review_id: 1 },
+        Operation::BringBackDraft {
+            review_id: 1,
+            version: 1,
+        },
         Operation::RequestNitTicket { review_id: 1 },
         Operation::TicketRestAndApprove { review_id: 1 },
         Operation::ListReviewTimings,
@@ -210,6 +222,8 @@ impl Operation {
             Operation::SaveDraft { .. } => "saveDraft",
             Operation::ApproveDraft { .. } => "approveDraft",
             Operation::SendBackDraft { .. } => "sendBackDraft",
+            Operation::GetDraftVersions { .. } => "getDraftVersions",
+            Operation::BringBackDraft { .. } => "bringBackDraft",
             Operation::RequestNitTicket { .. } => "requestNitTicket",
             Operation::TicketRestAndApprove { .. } => "ticketRestAndApprove",
             Operation::ListReviewTimings => "listReviewTimings",
@@ -310,6 +324,12 @@ impl Operation {
             }
             Operation::SendBackDraft { review_id } => {
                 format!("POST /reviews/{review_id}/draft/send-back")
+            }
+            Operation::GetDraftVersions { review_id } => {
+                format!("GET /reviews/{review_id}/draft/versions")
+            }
+            Operation::BringBackDraft { review_id, version } => {
+                format!("POST /reviews/{review_id}/draft/versions/{version}/bring-back")
             }
             Operation::RequestNitTicket { review_id } => {
                 format!("POST /reviews/{review_id}/held-back/ticket")
@@ -545,6 +565,22 @@ pub fn match_route(method: &str, path: &str) -> Target {
             ),
             None => (Target::Unknown, true),
         },
+        ["reviews", id, "draft", "versions"] => match number(id) {
+            Some(review_id) => (
+                Target::Operation(Operation::GetDraftVersions { review_id }),
+                method == "GET",
+            ),
+            None => (Target::Unknown, true),
+        },
+        ["reviews", id, "draft", "versions", version, "bring-back"] => {
+            match (number(id), number(version)) {
+                (Some(review_id), Some(version)) => (
+                    Target::Operation(Operation::BringBackDraft { review_id, version }),
+                    method == "POST",
+                ),
+                _ => (Target::Unknown, true),
+            }
+        }
         ["reviews", id, "draft", "ticket-and-approve"] => match number(id) {
             Some(review_id) => (
                 Target::Operation(Operation::TicketRestAndApprove { review_id }),

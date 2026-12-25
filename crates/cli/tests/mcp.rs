@@ -147,7 +147,7 @@ fn theirs(desk: &Desk, id: i64) -> Value {
 
 /// What signs off, decides, answers for the developer or posts, and the writes that do not
 /// look whether the developer has decided. The tools use the `_from_session` ones.
-const NOT_FROM_A_TOOL: [&str; 31] = [
+const NOT_FROM_A_TOOL: [&str; 32] = [
     "confirm_brief",
     "approve_draft",
     "send_back_draft",
@@ -178,6 +178,7 @@ const NOT_FROM_A_TOOL: [&str; 31] = [
     "set_finding_round_status(",
     "put_draft(",
     "save_edited_draft",
+    "bring_back_draft",
     "put_brief(",
 ];
 

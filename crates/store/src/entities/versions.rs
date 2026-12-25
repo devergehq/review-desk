@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, StoreError};
 use crate::model::{
-    DecidedBy, Draft, DraftSection, DraftSectionKind, DraftStatus, DraftWriter, NewDraft,
-    NewDraftSection, Timestamp,
+    Actor, DecidedBy, Draft, DraftSection, DraftSectionKind, DraftStatus, DraftWriter, NewDraft,
+    NewDraftSection, OutcomeKind, Severity, Timestamp,
 };
 use crate::write::Write;
 use crate::Store;
@@ -69,6 +69,65 @@ pub struct DraftEdit {
     /// [`Store::draft_edit`] has worked them in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) findings_out: Vec<i64>,
+    /// Whether they put lines in another order. A session has to have read it; the order itself
+    /// is not asked for, because Review Desk orders the findings.
+    #[serde(default)]
+    pub moved: bool,
+    /// The version a session wrote while the developer was typing this one.
+    #[serde(default)]
+    pub meanwhile: Option<i64>,
+}
+
+/// What the page says above the draft about whose text it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DraftStory {
+    /// The developer's text is the draft.
+    Edited,
+    /// An earlier version, which the developer brought back, is the draft.
+    BroughtBack,
+    /// A session wrote it again and took their changes in.
+    ChangesTakenIn,
+    /// A session wrote it again, and something the developer changed is not in the draft now.
+    ChangesPartlyTakenIn,
+    /// A session wrote it again after they sent it back.
+    RewrittenAfterSendBack,
+}
+
+/// Every version of a draft, and what became of what the developer typed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DraftHistory {
+    /// Oldest first. The last one is the draft as it is.
+    pub versions: Vec<DraftVersion>,
+    /// `None` when the developer never edited the draft.
+    pub story: Option<DraftStory>,
+    /// When the version that `story` is about was written.
+    pub at: Option<Timestamp>,
+    /// The version a session wrote while the developer typed the draft that is there now.
+    pub meanwhile: Option<i64>,
+    /// What bringing an earlier version back would undo, by version and finding.
+    pub changed_since: Vec<ChangedSince>,
+}
+
+/// A finding that an earlier version still has in its text the way it was then.
+///
+/// Only a version that is one text can say so, as the editor saves it: a version with blocks is
+/// composed again from the findings as they are now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChangedSince {
+    pub version: i64,
+    pub finding_seq: i64,
+    pub change: FindingChange,
+}
+
+/// What happened to a finding after a version was written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FindingChange {
+    /// It does not post any more. `by_developer` only when the record says that it was them.
+    TakenOut { by_developer: bool },
+    /// The developer gave it another grade.
+    Regraded { was: Severity, now: Severity },
 }
 
 impl DraftEdit {
@@ -77,6 +136,7 @@ impl DraftEdit {
             && self.removed.is_empty()
             && self.findings_removed.is_empty()
             && self.findings_kept.is_empty()
+            && !self.moved
     }
 }
 
@@ -183,6 +243,13 @@ impl Store {
     /// are. That is worked out here each time and not taken out of the record, so raising the
     /// finding again brings its words back.
     pub fn draft_edit(&self, review_id: i64) -> Result<Option<DraftEdit>> {
+        self.edit_since(review_id, true)
+    }
+
+    /// [`Store::draft_edit`], with or without the words of findings that left the draft.
+    ///
+    /// A session is not asked for those. The page says that they are gone all the same.
+    fn edit_since(&self, review_id: i64, without_gone: bool) -> Result<Option<DraftEdit>> {
         let Some(mut edit) = self.held_edit(review_id)? else {
             return Ok(None);
         };
@@ -195,7 +262,7 @@ impl Store {
         // their words elsewhere, and those are still asked for.
         let mut settled = BTreeSet::new();
         for seq in std::mem::take(&mut edit.findings_out) {
-            if !self.get_finding(review_id, seq)?.is_posted() {
+            if without_gone && !self.get_finding(review_id, seq)?.is_posted() {
                 settled.insert(seq);
             }
         }
@@ -344,21 +411,213 @@ impl Store {
             None => held.body.clone(),
         };
         let blocks = self.draft_sections(review_id)?;
-        let edit = self.draft_edit(review_id)?;
+        let mut edit = self.edit_so_far(&held)?;
         let in_blocks = new.sections.is_some();
-        let draft = self.write_draft(review_id, new, DraftWriter::Developer)?;
+        edit.moved |= moved(&from, &new.body);
+        let meanwhile = self.conn.query_row(
+            "SELECT MAX(version) FROM draft_versions
+                  WHERE review_id = ?1 AND version > ?2 AND written_by = ?3",
+            params![review_id, started_from, DraftWriter::Session],
+            |row| row.get(0),
+        )?;
+        let draft = self.write_draft(review_id, new, DraftWriter::Developer, None)?;
 
-        let (was, is) = (lines(&from), lines(&draft.body));
+        let before = (lines(&from), headed(&from));
+        let now = (lines(&draft.body), headed(&draft.body));
+        self.note_edit(review_id, edit, before, now, &blocks, in_blocks, meanwhile)?;
+        write.commit()?;
+        Ok(draft)
+    }
+
+    /// Make an earlier version the draft again: the developer's act, and nobody else's.
+    ///
+    /// The draft that was there stays as a version, and so does the one brought back. What it
+    /// changes counts as the developer's edit, so a session has to respect it like one they
+    /// typed. In a version with blocks, a finding that was cut since does not post. A version that
+    /// is one text comes back as it was, and [`DraftHistory::changed_since`] says beforehand which
+    /// findings that concerns.
+    pub fn bring_back_draft(&self, review_id: i64, version: i64) -> Result<Draft> {
+        let write = Write::begin(&self.conn)?;
+        let held = self.get_draft(review_id)?;
+        let back = self.draft_version(review_id, version)?;
+        if self.newest_draft_version(review_id)? == Some(version) {
+            return Err(StoreError::InvalidValue {
+                field: "version",
+                value: version.to_string(),
+                expected: "an earlier version: this one is the draft as it is".to_string(),
+            });
+        }
+        let blocks = self.draft_sections(review_id)?;
+        let mut edit = self.edit_so_far(&held)?;
+        let new = NewDraft {
+            body: back.body.clone(),
+            status: match held.status {
+                DraftStatus::Ready => DraftStatus::Ready,
+                _ => DraftStatus::Drafting,
+            },
+            lint: None,
+            sections: None,
+        };
+        edit.moved |= moved(&held.body, &back.body);
+        // A draft from before there were blocks has none, and is one text.
+        let kept = Some(back.sections.as_slice()).filter(|kept| !kept.is_empty());
+        let draft = self.write_draft(review_id, new, DraftWriter::BroughtBack, kept)?;
+
+        let before = Posts::of(&held, &blocks);
+        let now_blocks = self.draft_sections(review_id)?;
+        let now = Posts::of(&draft, &now_blocks);
+        let in_blocks = now_blocks.iter().any(|block| block.finding_seq.is_some());
+        self.note_edit(
+            review_id,
+            edit,
+            (before.lines.into_iter().collect(), before.findings),
+            (now.lines.into_iter().collect(), now.findings),
+            &blocks,
+            in_blocks,
+            None,
+        )?;
+        write.commit()?;
+        Ok(draft)
+    }
+
+    /// Every version, and what became of what the developer typed, for the page.
+    pub fn draft_history(&self, review_id: i64) -> Result<DraftHistory> {
+        let draft = self.get_draft(review_id)?;
+        let versions = self.draft_versions(review_id)?;
+        let edit = self.edit_since(review_id, false)?;
+        // A decision about a finding writes a version too, and is not somebody's new text.
+        let written = |by: DraftWriter| {
+            versions
+                .iter()
+                .rev()
+                .find(move |one| one.written_by == Some(by))
+        };
+        let theirs = [DraftWriter::Developer, DraftWriter::BroughtBack]
+            .into_iter()
+            .filter_map(&written)
+            .max_by_key(|one| one.version);
+        let agents = written(DraftWriter::Session);
+        let told = match (theirs, agents) {
+            (None, _) => None,
+            (Some(theirs), Some(agents)) if agents.version > theirs.version => {
+                if let Some(edit) = &edit {
+                    // Asked of the draft as it is, not remembered from when it was written: a
+                    // line can be let through then, and a decision can take one out since.
+                    let posts = Posts::of(&draft, &self.draft_sections(review_id)?);
+                    let all_in = check(edit, &posts, &[]).is_ok_and(|passed| {
+                        passed.came_back.is_empty()
+                            && passed.not_in.is_empty()
+                            && !(edit.moved && moved(&theirs.body, &draft.body))
+                    });
+                    let story = if all_in {
+                        DraftStory::ChangesTakenIn
+                    } else {
+                        DraftStory::ChangesPartlyTakenIn
+                    };
+                    Some((story, agents.written_at))
+                } else if draft.sent_back_at >= Some(theirs.written_at) {
+                    Some((DraftStory::RewrittenAfterSendBack, agents.written_at))
+                } else {
+                    None
+                }
+            }
+            (Some(theirs), _) if theirs.written_by == Some(DraftWriter::BroughtBack) => {
+                Some((DraftStory::BroughtBack, theirs.written_at))
+            }
+            (Some(theirs), _) => Some((DraftStory::Edited, theirs.written_at)),
+        };
+        let edited = matches!(told, Some((DraftStory::Edited, _)));
+        Ok(DraftHistory {
+            meanwhile: edit.filter(|_| edited).and_then(|edit| edit.meanwhile),
+            story: told.map(|(story, _)| story),
+            at: told.map(|(_, at)| at),
+            changed_since: self.changed_since(&draft, &versions)?,
+            versions,
+        })
+    }
+
+    /// What bringing each earlier version back would undo.
+    fn changed_since(&self, draft: &Draft, versions: &[DraftVersion]) -> Result<Vec<ChangedSince>> {
+        let findings = self.list_findings(draft.review_id)?;
+        let decided = self.list_outcomes(draft.review_id)?;
+        let taken_out = self
+            .held_edit(draft.review_id)?
+            .map(|edit| edit.findings_out)
+            .unwrap_or_default();
+        let theirs = |seq: i64, kinds: &[OutcomeKind], since: Timestamp| {
+            decided.iter().any(|one| {
+                one.finding_seq == seq
+                    && one.actor == Actor::Developer
+                    && kinds.contains(&one.kind)
+                    && one.occurred_at >= since
+            })
+        };
+        let in_it_now = named_in(&draft.body);
+        let mut found = Vec::new();
+        for one in versions.iter().rev().skip(1).rev() {
+            let named = named_in(&one.own_text());
+            for finding in &findings {
+                let seq = finding.seq;
+                let Some(grades) = named.get(&seq) else {
+                    continue;
+                };
+                let was = grades.iter().find(|was| **was != finding.severity);
+                let change = if !finding.is_posted() {
+                    // A draft that still has it posts it either way.
+                    if in_it_now.contains_key(&seq) {
+                        continue;
+                    }
+                    FindingChange::TakenOut {
+                        by_developer: taken_out.contains(&seq)
+                            || finding.round_status_by == Some(DecidedBy::Developer)
+                            || theirs(seq, TAKES_IT_OUT, Timestamp::MIN),
+                    }
+                } else if let Some(was) =
+                    was.filter(|_| theirs(seq, &[OutcomeKind::Regraded], one.written_at))
+                {
+                    FindingChange::Regraded {
+                        was: *was,
+                        now: finding.severity,
+                    }
+                } else {
+                    continue;
+                };
+                found.push(ChangedSince {
+                    version: one.version,
+                    finding_seq: seq,
+                    change,
+                });
+            }
+        }
+        Ok(found)
+    }
+
+    /// What a new change of the developer is added to.
+    ///
+    /// A draft that was sent back is the session's to change. What they type after that counts
+    /// from there.
+    fn edit_so_far(&self, held: &Draft) -> Result<DraftEdit> {
+        Ok(match held.status {
+            DraftStatus::SentBack => DraftEdit::default(),
+            _ => self.draft_edit(held.review_id)?.unwrap_or_default(),
+        })
+    }
+
+    /// Keep what the developer just changed, beside what they changed before.
+    #[allow(clippy::too_many_arguments)]
+    fn note_edit(
+        &self,
+        review_id: i64,
+        mut edit: DraftEdit,
+        (was, named_before): (Vec<String>, BTreeSet<i64>),
+        (is, named_now): (Vec<String>, BTreeSet<i64>),
+        blocks: &[DraftSection],
+        in_blocks: bool,
+        meanwhile: Option<i64>,
+    ) -> Result<()> {
         let added = missing_from(&was, &is);
         let removed = missing_from(&is, &was);
-        let (named_before, named_now) = (headed(&from), headed(&draft.body));
 
-        // A draft that was sent back is the session's to change. What they type after that
-        // counts from there.
-        let mut edit = match held.status {
-            DraftStatus::SentBack => DraftEdit::default(),
-            _ => edit.unwrap_or_default(),
-        };
         replace(&mut edit.added, &removed, added);
         let again: Vec<String> = edit.added.clone();
         replace(&mut edit.removed, &again, removed);
@@ -403,9 +662,8 @@ impl Store {
         edit.version = self
             .newest_draft_version(review_id)?
             .expect("the draft was just written");
-        self.keep_edit(review_id, Some(&edit))?;
-        write.commit()?;
-        Ok(draft)
+        edit.meanwhile = meanwhile;
+        self.keep_edit(review_id, Some(&edit))
     }
 
     /// [`Store::put_draft`], for a session: what the developer decided and typed stays.
@@ -441,7 +699,7 @@ impl Store {
                 .collect(),
             None => lines(&new.body),
         };
-        let draft = self.write_draft(review_id, new, DraftWriter::Session)?;
+        let draft = self.write_draft(review_id, new, DraftWriter::Session, None)?;
         let mut let_through = LetThrough::default();
         if held.is_some_and(|draft| draft.status == DraftStatus::SentBack) {
             self.keep_edit(review_id, None)?;
@@ -622,9 +880,10 @@ struct LetThrough {
 
 fn not_read(edit: &DraftEdit) -> String {
     format!(
-        "Take their changes in: {} added, {} removed{}",
+        "Take their changes in: {} added, {} removed{}{}",
         counted(edit.added.len()),
         edit.removed.len(),
+        if edit.moved { ", some moved" } else { "" },
         match edit.findings_removed.as_slice() {
             [] => String::new(),
             gone => format!(
@@ -703,6 +962,26 @@ fn missing_from(those: &[String], these: &[String]) -> Vec<String> {
     missing
 }
 
+/// Whether the lines that are in both texts are in another order.
+fn moved(before: &str, after: &str) -> bool {
+    let in_order = |text: &str| {
+        lines(text)
+            .iter()
+            .map(|line| same(line))
+            .collect::<Vec<_>>()
+    };
+    let (before, after) = (in_order(before), in_order(after));
+    let in_both = |these: &[String], those: &[String]| {
+        let those: BTreeSet<&String> = those.iter().collect();
+        these
+            .iter()
+            .filter(|line| those.contains(line))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    in_both(&before, &after) != in_both(&after, &before)
+}
+
 /// Take `out` out of `kept`, and put `new` in.
 fn replace(kept: &mut Vec<String>, out: &[String], new: Vec<String>) {
     let out: BTreeSet<String> = out.iter().map(|line| same(line)).collect();
@@ -723,6 +1002,35 @@ fn headed(body: &str) -> BTreeSet<i64> {
                 .find_map(|part| part.trim().strip_prefix('F')?.parse().ok())
         })
         .collect()
+}
+
+/// The developer's decisions after which a finding does not post.
+const TAKES_IT_OUT: &[OutcomeKind] = &[
+    OutcomeKind::Cut,
+    OutcomeKind::Ticketed,
+    OutcomeKind::Rejected,
+    OutcomeKind::Withdrawn,
+];
+
+/// The findings a text names in a heading or a row of the index, with the grades it gives them.
+fn named_in(text: &str) -> BTreeMap<i64, Vec<Severity>> {
+    let mut found: BTreeMap<i64, Vec<Severity>> = BTreeMap::new();
+    for line in lines(text) {
+        // Of a row, the first cell: the title in another one may name a finding too.
+        let named = match line.strip_prefix('|') {
+            Some(row) => format!("## {}", row.split('|').next().unwrap_or_default()),
+            None => line,
+        };
+        for seq in headed(&named) {
+            let grade = named.split('·').next().unwrap_or_default().trim();
+            found.entry(seq).or_default().extend(
+                Severity::ALL
+                    .iter()
+                    .filter(|one| grade.ends_with(one.label())),
+            );
+        }
+    }
+    found
 }
 
 /// The finding and the title of a heading as Review Desk writes it: `### Should · F1 · Title`.
@@ -799,6 +1107,32 @@ impl From<DraftSection> for KeptSection {
             agent_text: block.agent_text,
             posted: block.posted,
         }
+    }
+}
+
+impl DraftVersion {
+    /// The text that comes back as it was. What is in a finding's block is composed again.
+    fn own_text(&self) -> String {
+        if self.sections.is_empty() {
+            return self.body.clone();
+        }
+        self.sections
+            .iter()
+            .filter(|block| block.finding_seq.is_none())
+            .map(|block| block.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// The findings whose text goes on the code: posted, and not in the body.
+    pub fn comments(&self) -> Vec<&KeptSection> {
+        let headed = headed(&self.body);
+        self.sections
+            .iter()
+            .filter(|block| {
+                block.posted && block.finding_seq.is_some_and(|seq| !headed.contains(&seq))
+            })
+            .collect()
     }
 }
 

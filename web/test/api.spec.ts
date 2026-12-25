@@ -107,6 +107,13 @@ describe('where it sends things', () => {
       'POST',
       '/api/v1/reviews/17/draft/send-back',
     ],
+    ['getDraftVersions', () => api.getDraftVersions(17), 'GET', '/api/v1/reviews/17/draft/versions'],
+    [
+      'bringBackDraft',
+      () => api.bringBackDraft(17, 2),
+      'POST',
+      '/api/v1/reviews/17/draft/versions/2/bring-back',
+    ],
     [
       'requestNitTicket',
       () => api.requestNitTicket(17),

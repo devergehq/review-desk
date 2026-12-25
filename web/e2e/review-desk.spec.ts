@@ -500,7 +500,7 @@ test.describe('the whole path, on a seeded database', () => {
      * The edit is the strongest signal in the feedback loop, and it is recorded against the
      * finding it is about rather than as a diff — which is why the screen names F1.
      */
-    await expect(page.getByText('1 edit recorded for the harvester')).toBeVisible()
+    await expect(page.getByText('Saved. Your edit to a finding counts as feedback.')).toBeVisible()
     await expect(page.getByText('F1 · wording')).toBeVisible()
 
     /* And it is on the record, where the harvester will find it. */

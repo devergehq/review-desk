@@ -752,7 +752,7 @@ describe('the draft', () => {
     )
 
     expect(result.ok).toBe(true)
-    if (result.ok) expect(result.message).toContain('1 edit recorded')
+    if (result.ok) expect(result.message).toBe('Saved. Your edit to a finding counts as feedback.')
 
     const after = await settled(draft)
     expect(after.edits.some(edit => edit.finding_key === 'F3' && edit.kind === 'rewritten'))
@@ -787,7 +787,7 @@ describe('the draft', () => {
 
     const result = await api.saveDraft(WEBHOOKS, body, body)
     expect(result.ok).toBe(true)
-    if (result.ok) expect(result.message).toContain('Nothing changed')
+    if (result.ok) expect(result.message).toBe('Saved.')
     expect((await settled(draft)).edits).toHaveLength(3)
   })
 

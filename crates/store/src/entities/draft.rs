@@ -23,6 +23,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 
+use crate::entities::versions::KeptSection;
 use crate::entities::{composition, only_the_developer};
 use crate::error::{Result, StoreError};
 use crate::model::{
@@ -75,15 +76,18 @@ impl Store {
     /// The status may be `drafting` or `ready` and nothing else. See the module
     /// documentation for why that is the whole of the sign-off boundary.
     pub fn put_draft(&self, review_id: i64, new: NewDraft) -> Result<Draft> {
-        self.write_draft(review_id, new, DraftWriter::Session)
+        self.write_draft(review_id, new, DraftWriter::Session, None)
     }
 
     /// [`Store::put_draft`], saying whose version it is.
+    ///
+    /// `kept` are the blocks of an earlier version to write as they were, in place of `new`'s.
     pub(crate) fn write_draft(
         &self,
         review_id: i64,
         new: NewDraft,
         by: DraftWriter,
+        kept: Option<&[KeptSection]>,
     ) -> Result<Draft> {
         if !matches!(new.status, DraftStatus::Drafting | DraftStatus::Ready) {
             return Err(StoreError::InvalidValue {
@@ -180,8 +184,12 @@ impl Store {
         // honest thing to send. What the check still guarantees is the thing it was added
         // for — one answer to what gets posted — and `house_style.rs` is where the shape
         // of that answer lives.
-        match &new.sections {
-            Some(sections) => {
+        match (&new.sections, kept) {
+            (_, Some(blocks)) => {
+                composition::put_back(&tx, review_id, blocks)?;
+                composition::recompose(&tx, review_id, composition::Lint::Keep, by, self.now())?;
+            }
+            (Some(sections), None) => {
                 composition::write(&tx, review_id, sections)?;
                 let composed = composition::recompose(
                     &tx,
@@ -209,7 +217,7 @@ impl Store {
             // One prose block holding the whole body. Trimmed of the newlines around it
             // and composed back with exactly one, so that the column and the blocks agree
             // from the first write rather than from the second.
-            None => {
+            (None, None) => {
                 let whole = new.body.trim_matches('\n');
                 let sections = if whole.is_empty() {
                     Vec::new()

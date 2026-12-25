@@ -44,6 +44,7 @@ import type {
   ReviewsShown,
   Disposition,
   DraftDetail,
+  DraftHistory,
   EvidenceRun,
   Finding,
   FindingDecisionMade,
@@ -358,6 +359,11 @@ export function getDraft(reviewId: number): Promise<DraftDetail> {
   return send<DraftDetail>('GET', `/reviews/${reviewId}/draft`)
 }
 
+/** `GET /reviews/{id}/draft/versions` — what the draft was before, oldest first. */
+export function getDraftVersions(reviewId: number): Promise<DraftHistory> {
+  return send<DraftHistory>('GET', `/reviews/${reviewId}/draft/versions`)
+}
+
 /**
  * `GET /reviews/{id}/session` — what the review's Allele session is doing.
  *
@@ -550,6 +556,11 @@ export function sendBackDraft(
 ): Promise<DraftDetail> {
   const request: SendBackDraftRequest = { note, shown }
   return send<DraftDetail>('POST', `/reviews/${reviewId}/draft/send-back`, request)
+}
+
+/** `POST /reviews/{id}/draft/versions/{version}/bring-back` — the developer's act. */
+export function bringBackDraft(reviewId: number, version: number): Promise<DraftDetail> {
+  return send<DraftDetail>('POST', `/reviews/${reviewId}/draft/versions/${version}/bring-back`, {})
 }
 
 /**

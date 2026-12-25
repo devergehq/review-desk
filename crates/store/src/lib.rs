@@ -64,7 +64,10 @@ pub use crate::entities::provenance::{
 };
 pub use crate::entities::session::SessionReply;
 pub use crate::entities::shown::{brief_hash, sha256_hex, shown_of};
-pub use crate::entities::versions::{DraftEdit, DraftVersion, KeptSection, WrittenDraft};
+pub use crate::entities::versions::{
+    ChangedSince, DraftEdit, DraftHistory, DraftStory, DraftVersion, FindingChange, KeptSection,
+    WrittenDraft,
+};
 pub use crate::error::{Result, StoreError};
 pub use crate::migrations::newest_version;
 pub use crate::model::{
