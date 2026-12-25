@@ -56,7 +56,7 @@ pub enum StoreError {
     ///
     /// It always says what to read and what to do, because a session that only hears "no" tries
     /// the same thing again.
-    #[error("{}", draft_edited(*review_id, *version, problem.as_deref()))]
+    #[error("{}", draft_edited(*review_id, *version, problem.as_deref(), true))]
     DraftEdited {
         review_id: i64,
         version: i64,
@@ -332,28 +332,55 @@ pub enum StoreError {
 pub type Result<T> = std::result::Result<T, StoreError>;
 
 /// What a session is told when it writes over the developer's edit of a draft.
-fn draft_edited(review_id: i64, version: i64, problem: Option<&str>) -> String {
+///
+/// `shell` is whether to name the command too. A session that called a tool may have no shell.
+fn draft_edited(review_id: i64, version: i64, problem: Option<&str>, shell: bool) -> String {
     let show = format!("review-desk draft show --review {review_id}");
+    let (text, both) = if shell {
+        (
+            format!("`{show} --version {version}`, or "),
+            format!(
+                ": `{show} --version {version}` for the text and `{show}` for the note, or the \
+                 `draft` part of review_read for both"
+            ),
+        )
+    } else {
+        (
+            String::new(),
+            ", both in the `draft` part of review_read".to_string(),
+        )
+    };
     match problem {
         Some(problem) => format!(
             "the developer edited the draft of review {review_id}, and version {version} is their \
-             text. {problem}. To read it: `{show} --version {version}`, or the `draft` part of \
-             review_read. Then write the draft again, naming version {version} as the edit it \
-             follows. If a change of theirs cannot stay, leave the draft as it is and ask them in \
+             text. {problem}. To read it: {text}the `draft` part of review_read. Then \
+             write the draft again, naming version {version} as the edit it follows. If a change of theirs cannot stay, leave the draft as it is and ask them in \
              a message on the review"
         ),
         None => format!(
             "the developer edited the draft of review {review_id} before they sent it back, and \
-             version {version} is their text. Read that version and their note first: `{show} \
-             --version {version}` for the text and `{show}` for the note, or the `draft` part of \
-             review_read for both. Then change the draft as the note asks, naming version \
-             {version} as the edit it follows. Their words may change now, except in a finding \
-             they rewrote on the page"
+             version {version} is their text. Read that version and their note first{both}. \
+             Then change the draft as the note asks, naming version {version} as the edit it follows. \
+             Their words may change now, except in a finding they rewrote on the page"
         ),
     }
 }
 
 impl StoreError {
+    /// What a session is told that called a tool: the same, without what only a shell can use.
+    pub fn for_a_tool(&self) -> String {
+        match self {
+            StoreError::DraftEdited {
+                review_id,
+                version,
+                problem,
+            } => draft_edited(*review_id, *version, problem.as_deref(), false),
+            // `--to` names the message that a reply answers. The tool calls it `message`.
+            StoreError::NotTheContract { .. } => self.to_string().replace("(--to)", "(`message`)"),
+            _ => self.to_string(),
+        }
+    }
+
     /// A short, stable name for this failure, for a caller that must branch on the
     /// reason rather than read the message.
     ///

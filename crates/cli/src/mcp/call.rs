@@ -15,14 +15,22 @@ use crate::error::{CliError, Result};
 /// The most characters in one answer. Claude Code puts one above 50,000 in a file.
 const MOST: usize = 48_000;
 
+/// An empty list alone does not say whether there are no reviews, or none for an agent.
+const NOTHING_WAITS: &str = "Nothing waits for an agent. Reviews that wait for the user are not \
+listed here. With `repo` and `pr` you get every round of one pull request.";
+
 /// Do what a tool was called for. The error is the text the session reads.
 pub(super) fn call(name: &str, given: &Value) -> std::result::Result<String, String> {
     let given = check::fitting(name, given)?;
     done(name, &given).map_err(|error| {
+        let said = match &error {
+            CliError::Store(error) => error.for_a_tool(),
+            other => other.to_string(),
+        };
         if error.is_refusal() {
-            format!("{error}. Nothing was recorded.")
+            format!("{said}. Nothing was recorded.")
         } else {
-            format!("Review Desk could not do this: {error}")
+            format!("Review Desk could not do this: {said}")
         }
     })
 }
@@ -104,7 +112,12 @@ fn find(store: &Store, given: &Value) -> Result<Value> {
                 review_id: None,
                 repo,
             })?;
-            Ok(json!({ "work": waiting.iter().map(work::document).collect::<Vec<_>>() }))
+            let mut found =
+                json!({ "work": waiting.iter().map(work::document).collect::<Vec<_>>() });
+            if waiting.is_empty() {
+                found["note"] = json!(NOTHING_WAITS);
+            }
+            Ok(found)
         }
     }
 }
