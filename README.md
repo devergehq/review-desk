@@ -730,7 +730,8 @@ rewrites the finding afterwards, that counts, and the older words are not asked 
 session moved their words elsewhere first and then holds the finding back, they are still asked for.
 
 This holds for every later draft of the round too, until the developer sends the draft back. Then
-their words may change, because their note may ask for that, and their version is still kept.
+their words may change, because their note may ask for that, and their version is still kept. The
+first draft after a send-back still names the version it read with `--after-edit`.
 
 `draft handover` prints what to post: the approved body, and one thread per finding with
 a line inside the diff. **Refused until the developer has signed the draft off** — the

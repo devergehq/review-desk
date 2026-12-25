@@ -592,6 +592,71 @@ fn the_command_refuses_a_draft_the_developer_edited_as_the_tool_does() {
 }
 
 #[test]
+fn after_a_send_back_the_refusal_says_to_read_their_text_and_their_note() {
+    let desk = Desk::new();
+    let id = a_review(&desk);
+    let review = id.to_string();
+    let typed = NewDraft {
+        body: "All of it mine.".to_string(),
+        status: DraftStatus::Ready,
+        lint: None,
+        sections: None,
+    };
+    let store = desk.store();
+    store.save_edited_draft(id, typed, None).unwrap();
+    let file = desk.write_file("draft.md", "Short.");
+    let put = [
+        "draft",
+        "put",
+        "--review",
+        &review,
+        "--file",
+        file.to_str().unwrap(),
+    ];
+    let refusals = || {
+        let command = desk.refused_json(&put);
+        let tool = json!({ "review": id, "blocks": blocks() });
+        [command.to_string(), refused(&desk, "review_draft", tool)]
+    };
+    for said in refusals() {
+        assert!(said.contains("Take their changes in: "), "{said}");
+        assert!(said.contains("If a change of theirs cannot stay"), "{said}");
+    }
+
+    let sent = store.send_back_draft(id, "Half as long, please.", &common::shown(&store, id));
+    sent.unwrap();
+    for said in refusals() {
+        assert!(said.contains("before they sent it back"), "{said}");
+        assert!(said.contains("Their words may change now"), "{said}");
+        assert!(!said.contains("Take their changes in"), "{said}");
+        assert!(!said.contains("cannot stay"), "{said}");
+        // Each way it names is there, and together they show the text and the note.
+        let commands: Vec<&str> = said
+            .split('`')
+            .filter_map(|part| part.strip_prefix("review-desk "))
+            .collect();
+        assert_eq!(commands.len(), 2, "{said}");
+        let [text, note] = [0, 1].map(|n| {
+            let words: Vec<&str> = commands[n].split_whitespace().collect();
+            desk.run(&words)
+        });
+        assert!(text.contains("All of it mine."), "{text}");
+        assert!(note.contains("Half as long, please."), "{note}");
+    }
+    let read = done(
+        &desk,
+        "review_read",
+        json!({ "review": id, "parts": ["draft"] }),
+    );
+    let draft = &read["draft"];
+    assert_eq!(draft["draft"]["sent_back_note"], "Half as long, please.");
+    assert_eq!(draft["user_edit"]["text"], "All of it mine.\n");
+
+    desk.run(&[&put[..], &["--after-edit", "2"]].concat());
+    assert_eq!(store.get_draft(id).unwrap().body.trim(), "Short.");
+}
+
+#[test]
 fn an_approved_draft_is_not_written_over() {
     let desk = Desk::new();
     let id = a_review(&desk);

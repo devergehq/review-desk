@@ -682,12 +682,15 @@ impl Store {
         let edit = self.draft_edit(review_id)?;
         if let Some(edit) = &edit {
             // The status first: on an approved draft the edit is not what is in the way.
-            if held
-                .as_ref()
-                .is_some_and(|draft| draft.status.is_writable())
-                && after_edit != Some(edit.version)
-            {
-                return Err(refusal(review_id, edit, not_read(edit)));
+            if let Some(status) = held.as_ref().map(|draft| draft.status) {
+                if status.is_writable() && after_edit != Some(edit.version) {
+                    let sent_back = status == DraftStatus::SentBack;
+                    return Err(StoreError::DraftEdited {
+                        review_id,
+                        version: edit.version,
+                        problem: (!sent_back).then(|| not_read(edit)),
+                    });
+                }
             }
         }
         self.refuse_to_undo_decisions(review_id, new.sections.as_deref(), edit.as_ref())?;
@@ -901,7 +904,7 @@ fn refusal(review_id: i64, edit: &DraftEdit, problem: String) -> StoreError {
     StoreError::DraftEdited {
         review_id,
         version: edit.version,
-        problem,
+        problem: Some(problem),
     }
 }
 
