@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 import { expect, test, type Page } from './test'
 
-import { cli, openSteps, scratch, serve, signedIn, stop, type Serving } from './harness'
+import { cli, decidedByTheDeveloper, openSteps, scratch, serve, signedIn, stop, type Serving } from './harness'
 
 /*
  * **Step 7's page at real density, measured at 1440 and 390.**
@@ -224,6 +224,10 @@ test.beforeAll(async () => {
   ]
 
   for (const [finding, kind, by, detail, when] of outcomes) {
+    if (by === 'developer') {
+      decidedByTheDeveloper(database, reviewId, finding, kind, detail, Number(at(when)))
+      continue
+    }
     cli(database, [
       'outcome', 'add',
       '--review', String(reviewId),

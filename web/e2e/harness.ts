@@ -7,6 +7,10 @@
  * that the whole path works, so a shortcut anywhere in the setup would be a shortcut
  * through the thing being tested. The seed is the commands an agent session would run, in
  * the order it would run them.
+ *
+ * **With one exception, `decidedByTheDeveloper` and `settledByTheDeveloper`** (DEV-1775): no
+ * command may say that the developer decided, and the page stamps its own decisions with the
+ * present moment, so a decision of last week is written into the made-up store here.
  */
 
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
@@ -15,6 +19,7 @@ import type { Page } from '@playwright/test'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 
 /** The contract's invented brief at real length, which the three step pages are seeded from. */
 const REAL_LENGTH_BRIEF = resolve('../contract/examples/confirmBrief.response.real-length.json')
@@ -265,6 +270,45 @@ export function cli(database: string, args: string[]): string {
 }
 
 /** Run one command and read its `--json` answer. */
+function write(database: string, sql: string, values: Array<string | number | null>) {
+  const store = new DatabaseSync(database)
+  try {
+    store.exec('PRAGMA busy_timeout = 5000')
+    const { changes } = store.prepare(sql).run(...values)
+    if (changes !== 1) throw new Error(`${changes} rows written, and not 1: ${sql}`)
+  }
+  finally {
+    store.close()
+  }
+}
+
+/** A decision the developer made earlier, as the page records it. `when` is in seconds. */
+export function decidedByTheDeveloper(
+  database: string,
+  reviewId: number,
+  finding: number,
+  kind: string,
+  detail: string | null,
+  when = Math.floor(Date.now() / 1000),
+) {
+  write(
+    database,
+    `INSERT INTO outcomes (review_id, finding_seq, kind, actor, occurred_at, detail)
+     VALUES (?, ?, ?, 'developer', ?, ?)`,
+    [reviewId, finding, kind, when, detail],
+  )
+}
+
+/** Make what became of a carried finding the developer's decision, and not the session's. */
+function settledByTheDeveloper(database: string, reviewId: number, finding: number) {
+  write(
+    database,
+    `UPDATE findings SET round_status_by = 'developer'
+     WHERE review_id = ? AND seq = ? AND round_status_by = 'agent'`,
+    [reviewId, finding],
+  )
+}
+
 export function cliJson(database: string, args: string[]): Record<string, never> {
   return JSON.parse(cli(database, [...args, '--json']))
 }
@@ -1610,9 +1654,8 @@ function seedHeldBack(directory: string, database: string): number {
    * **Five edits on one finding, which is the third defect.** The real review's own shape:
    * kept, kept, kept, cut, kept, inside twelve seconds. Four of them are recorded with no
    * detail, and `wire::draft_edit` writes the kind into `summary` when there is none — so
-   * the panel printed "Kept F1 · kept" four times over. Seeded through `outcome add`,
-   * because the developer's edits are outcomes with actor `developer` and that is the only
-   * way to put one in the record from outside the dashboard.
+   * the panel printed "Kept F1 · kept" four times over. The developer's
+   * edits are outcomes with actor `developer`, and these were made at a time of their own.
    */
   const at = Math.floor(Date.parse('2026-10-11T08:03:00Z') / 1000)
   const edits: Array<[string, string | null]> = [
@@ -1623,21 +1666,7 @@ function seedHeldBack(directory: string, database: string): number {
     ['kept', null],
   ]
   edits.forEach(([kind, detail], index) => {
-    cli(database, [
-      'outcome',
-      'add',
-      '--review',
-      String(reviewId),
-      '--finding',
-      '1',
-      '--kind',
-      kind,
-      '--by',
-      'developer',
-      '--at',
-      String(at + index * 3),
-      ...(detail == null ? [] : ['--detail', detail]),
-    ])
+    decidedByTheDeveloper(database, reviewId, 1, kind, detail, at + index * 3)
   })
 
   /* Step 6 waiting on the developer, so the queue's age cell has a time to read. */
@@ -2122,15 +2151,14 @@ export function seedRoundTwoDraft(database: string): { reviewId: number, previou
       '--finding', String(seq), '--status', status, '--by', by, ...more,
     ])
   carry(9, 'fixed', 'agent', ['--checked', 'a new test fails with the fix reverted', '--commit', '3c1e2a9'])
-  carry(5, 'accepted', 'developer', ['--checked', 'the author named the unique index'])
+  carry(5, 'accepted', 'agent', ['--checked', 'the author named the unique index'])
+  settledByTheDeveloper(database, reviewId, 5)
   carry(3, 'still_open', 'agent')
   carry(1, 'still_open', 'agent')
   carry(6, 'still_open', 'agent')
-  carry(10, 'ticketed', 'developer')
-  cli(database, [
-    'outcome', 'add', '--review', String(reviewId), '--finding', '3',
-    '--kind', 'raised_again', '--by', 'developer', '--detail', 'the code still allows it',
-  ])
+  carry(10, 'ticketed', 'agent')
+  settledByTheDeveloper(database, reviewId, 10)
+  decidedByTheDeveloper(database, reviewId, 3, 'raised_again', 'the code still allows it')
 
   const sections = join(directory, 'round-two-sections.json')
   writeFileSync(

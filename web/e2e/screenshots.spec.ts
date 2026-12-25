@@ -7,6 +7,7 @@ import { fakeAllele } from './fakeAllele'
 import {
   cli,
   cliJson,
+  decidedByTheDeveloper,
   draftStamps,
   fresh,
   openSteps,
@@ -877,6 +878,10 @@ test.describe('Overview', () => {
       [4, 'code_changed_after', 'harvester', JSON.stringify({ commit: '3c1e2a9d41', file: 'app/Reporting/ScheduleRunner.php', line: 41, lines_changed: true }), '2026-11-20T09:30:00Z'],
     ]
     for (const [finding, kind, by, detail, when] of outcomes) {
+      if (by === 'developer') {
+        decidedByTheDeveloper(database, replies, finding, kind, detail, Math.floor(Date.parse(when) / 1000))
+        continue
+      }
       cli(database, ['outcome', 'add', '--review', String(replies), '--finding', String(finding), '--kind', kind, '--by', by, '--detail', detail, '--at', String(Math.floor(Date.parse(when) / 1000))])
     }
 

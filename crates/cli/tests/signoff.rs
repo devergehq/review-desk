@@ -15,9 +15,14 @@
 //!
 //! What the command line still may do is *write the draft* — including the blocks it is
 //! composed of, with `draft put --sections` — and *record an outcome* with
-//! `outcome add`. Neither is a decision: writing a draft cannot approve it, and an outcome
-//! annotates a finding without moving it out of the draft, changing its severity or
-//! recomposing the body. The tests below hold both of those lines.
+//! `outcome add`: what the author did, or what was read off GitHub. Neither is a decision:
+//! writing a draft cannot approve it, and an outcome annotates a finding without moving it out
+//! of the draft, changing its severity or recomposing the body. The tests below hold both of
+//! those lines.
+//!
+//! **DEV-1775: nor may a command say that the developer decided.** `outcome add`,
+//! `finding became` and `finding carry` take who it was as an argument, so what they refuse is
+//! tested here by calling them, and the store functions that do not look are on the list below.
 //!
 //! **DEV-882 added twelve rows to the brief and one read of it, and neither is a
 //! decision.** A brief with a headline, two flows, numbered problems, a supporting table,
@@ -44,13 +49,19 @@ use review_desk_store::{
 /// sign-offs in everything but name — `ticket_rest_and_approve` approves a draft, and
 /// `decide_finding` changes what gets posted under the developer's name. The last two write
 /// the draft as the developer's own text, which a session then has to respect (DEV-1776).
-const SIGN_OFF: [&str; 6] = [
+///
+/// The last three record who decided without asking whether it is a session that says so
+/// (DEV-1775). The commands use the `_from_session` ones.
+const SIGN_OFF: [&str; 9] = [
     "confirm_brief",
     "approve_draft",
     "decide_finding",
     "ticket_rest_and_approve",
     "save_edited_draft",
     "bring_back_draft",
+    "add_outcome(",
+    "set_finding_round_status(",
+    "carry_finding(",
 ];
 
 /// The crates whose source may not name them.
@@ -663,4 +674,183 @@ fn the_hand_over_is_refused_until_the_developer_has_signed_the_draft_off() {
     let body = handed["body"].as_str().expect("the body");
     assert!(body.contains("| 🟠 Should · F1 |"), "{body}");
     assert!(!body.contains("### Should · F1 ·"), "{body}");
+}
+
+/// What a refused call says. Only a session reads it, so it says what to do instead.
+const NOT_AN_OUTCOME: &str = "Only the developer records a decision, on the review's page in the \
+     dashboard. Nothing was recorded. If they told you what they decided, ask them to choose it \
+     there.";
+const NOT_A_STATUS: &str = "Only the developer records a decision, on the review's page in the \
+     dashboard. Nothing was recorded. If you checked it yourself, use --by agent. If they told \
+     you, ask them to choose it there.";
+
+/// Everything the record says about a review, to compare before and after.
+fn all_of(desk: &Desk, review: &str) -> serde_json::Value {
+    desk.json(&["review", "show", "--review", review])
+}
+
+/// A review with one finding.
+fn with_a_finding(desk: &Desk, head: &str) -> String {
+    let review = open_review(desk, "acme/portal", "412", head);
+    desk.command()
+        .args(["finding", "add", "--review", &review, "--file", "-"])
+        .write_stdin(r#"{"lens":"correctness","severity":"should","claim":"a finding"}"#)
+        .assert()
+        .success();
+    review
+}
+
+fn refused_with(desk: &Desk, args: &[&str], text: &str) {
+    let said = desk.refused_json(args);
+    assert_eq!(said["error"]["code"], "developer_only", "{args:?}: {said}");
+    assert_eq!(said["error"]["message"], text, "{args:?}");
+}
+
+#[test]
+fn outcome_add_records_no_decision_whoever_it_names() {
+    let desk = Desk::new();
+    let review = with_a_finding(&desk, "3f9c2ab");
+    let add = |kind: &'static str, by: &'static str| {
+        [
+            "outcome",
+            "add",
+            "--review",
+            "1",
+            "--finding",
+            "1",
+            "--kind",
+            kind,
+            "--by",
+            by,
+        ]
+    };
+    assert_eq!(review, "1");
+    let before = all_of(&desk, &review);
+
+    // Spelled out, and not taken from the store: a list that lost a kind would agree with itself.
+    let decisions = [
+        "kept",
+        "cut",
+        "regraded",
+        "rewritten",
+        "raised_again",
+        "ticketed",
+        "withdrawn",
+    ];
+    let others = [
+        "rejected",
+        "replied",
+        "thread_resolved",
+        "code_changed_after",
+        "code_change_unknown",
+    ];
+    assert_eq!(decisions.len() + others.len(), OutcomeKind::ALL.len());
+    for kind in decisions {
+        for by in ["developer", "author", "harvester"] {
+            refused_with(&desk, &add(kind, by), NOT_AN_OUTCOME);
+        }
+    }
+    for kind in others {
+        refused_with(&desk, &add(kind, "developer"), NOT_AN_OUTCOME);
+    }
+    assert_eq!(
+        all_of(&desk, &review),
+        before,
+        "a refused call left a trace"
+    );
+
+    for kind in others {
+        for by in ["author", "harvester"] {
+            let made = desk.json(&add(kind, by));
+            assert_eq!(made["outcome"]["kind"], kind);
+            assert_eq!(made["outcome"]["actor"], by);
+        }
+    }
+}
+
+#[test]
+fn no_command_says_that_the_developer_decided_what_became_of_a_finding() {
+    let desk = Desk::new();
+    let first = with_a_finding(&desk, "3f9c2ab");
+    let id: i64 = first.parse().expect("an id");
+    common::post_round(&desk, &first);
+    let second = open_review(&desk, "acme/portal", "412", "8d10ff2");
+    assert_ne!(first, second);
+
+    for status in RoundStatus::ALL {
+        let became = |by: &'static str| {
+            [
+                "finding",
+                "became",
+                "--review",
+                &first,
+                "--finding",
+                "1",
+                "--status",
+                status.as_str(),
+                "--by",
+                by,
+            ]
+        };
+        let carry = |by: &'static str| {
+            [
+                "finding",
+                "carry",
+                "--review",
+                &second,
+                "--from",
+                &first,
+                "--finding",
+                "1",
+                "--status",
+                status.as_str(),
+                "--by",
+                by,
+            ]
+        };
+        let before = (all_of(&desk, &first), all_of(&desk, &second));
+        refused_with(&desk, &became("developer"), NOT_A_STATUS);
+        refused_with(&desk, &carry("developer"), NOT_A_STATUS);
+        let after = (all_of(&desk, &first), all_of(&desk, &second));
+        assert_eq!(after, before, "a refused call left a trace");
+    }
+
+    for by in ["agent", "author"] {
+        for args in [
+            [
+                "finding",
+                "became",
+                "--review",
+                &first,
+                "--finding",
+                "1",
+                "--status",
+                "accepted",
+                "--by",
+                by,
+                "--checked",
+                "read it",
+            ]
+            .to_vec(),
+            [
+                "finding",
+                "carry",
+                "--review",
+                &second,
+                "--from",
+                &first,
+                "--finding",
+                "1",
+                "--status",
+                "accepted",
+                "--by",
+                by,
+            ]
+            .to_vec(),
+        ] {
+            assert_eq!(desk.json(&args)["finding"]["round_status_by"], by);
+        }
+    }
+    let store = desk.store();
+    assert_eq!(store.developer_decided(id, 1).expect("the finding"), None);
 }

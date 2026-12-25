@@ -123,9 +123,9 @@ fn a_whole_review_is_recorded_and_read_back() {
         "--finding",
         "1",
         "--kind",
-        "kept",
+        "replied",
         "--by",
-        "developer",
+        "author",
         "--detail",
         "fixed in main.rs before the pull request opened",
     ]);
@@ -183,8 +183,8 @@ fn a_whole_review_is_recorded_and_read_back() {
     let outcomes = shown["outcomes"].as_array().expect("outcomes");
     assert_eq!(outcomes.len(), 1);
     assert_eq!(outcomes[0]["finding_seq"], 1);
-    assert_eq!(outcomes[0]["kind"], "kept");
-    assert_eq!(outcomes[0]["actor"], "developer");
+    assert_eq!(outcomes[0]["kind"], "replied");
+    assert_eq!(outcomes[0]["actor"], "author");
     assert_eq!(
         outcomes[0]["detail"],
         "fixed in main.rs before the pull request opened"

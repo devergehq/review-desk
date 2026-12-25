@@ -45,6 +45,13 @@ pub enum StoreError {
         act: &'static str,
     },
 
+    /// A session said that the developer decided, or recorded what only the developer decides.
+    #[error(
+        "Only the developer records a decision, on the review's page in the dashboard. Nothing \
+         was recorded. {way_on}"
+    )]
+    DeveloperOnly { way_on: &'static str },
+
     /// A session wrote the draft again without what the developer changed in it by hand.
     ///
     /// It always says what to read and what to do, because a session that only hears "no" tries
@@ -358,6 +365,7 @@ impl StoreError {
             StoreError::DuplicateGithubComment { .. } => "duplicate_github_comment",
             StoreError::DraftStatus { .. } => "draft_status",
             StoreError::DeveloperDecided { .. } => "developer_decided",
+            StoreError::DeveloperOnly { .. } => "developer_only",
             StoreError::DraftEdited { .. } => "draft_edited",
             StoreError::NoDraftSection { .. } => "no_draft_section",
             StoreError::AlreadyDismissed { .. } => "already_dismissed",
@@ -398,6 +406,7 @@ impl StoreError {
                 | StoreError::DuplicateGithubComment { .. }
                 | StoreError::DraftStatus { .. }
                 | StoreError::DeveloperDecided { .. }
+                | StoreError::DeveloperOnly { .. }
                 | StoreError::DraftEdited { .. }
                 | StoreError::NoDraftSection { .. }
                 | StoreError::AlreadyDismissed { .. }

@@ -214,7 +214,7 @@ fn a_carried_finding_keeps_its_number_and_reports_the_rounds_it_has_been_open() 
         "--status",
         "still_open",
         "--by",
-        "developer",
+        "author",
     ]);
 
     assert_eq!(
@@ -222,7 +222,7 @@ fn a_carried_finding_keeps_its_number_and_reports_the_rounds_it_has_been_open() 
         "F2 in round 1 is F2 in round 3: {document}"
     );
     assert_eq!(document["rounds_open"], 3, "open for three rounds");
-    assert_eq!(document["finding"]["round_status_by"], "developer");
+    assert_eq!(document["finding"]["round_status_by"], "author");
 }
 
 #[test]
@@ -318,7 +318,7 @@ fn finding_became_changes_the_status_of_a_finding_raised_in_this_round() {
         "--status",
         "withdrawn",
         "--by",
-        "developer",
+        "agent",
         "--checked",
         "a preference, and no rule names it",
     ]);

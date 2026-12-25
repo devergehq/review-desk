@@ -1196,7 +1196,8 @@ The closed sets `RoundStatus` and `DecidedBy` are `string_enum!` sets in
 `crates/store/src/model.rs`, so they name their own valid values in a refusal, as the note
 under "Not a store change" asks of the others.
 
-**Writing all of it is the command line's**, and none of it signs anything off:
+**Writing all of it is the command line's**, and none of it signs anything off or says that the
+developer decided:
 `review-desk finding carry` records what became of a carried finding,
 `review-desk finding became` changes it, `review-desk finding add` takes a new finding's
 attribution, `review-desk round commits` reads GitHub and records the commits, and
@@ -1528,11 +1529,7 @@ Recorded here rather than acted on, because DEV-854 says to specify and not to i
    because Review Desk files no ticket; only the session that files it can add that line.
    The endpoint records everything else. See "Every button".
 
-12. **`outcome add` on the command line can write an outcome of a decision's kind with
-   actor `developer`.** It cannot *make* a decision — it changes no disposition, no
-   severity, no round status and no block of the body, so the draft and what gets posted
-   are untouched — but a row saying "the developer cut F2" can be written by an agent, and
-   the Draft preview's `edits[]` would list it. The actor has been an argument since PR #1
-   and the harvester needs it, so DEV-877 left it alone rather than narrowing an interface
-   two other crates are written against. Worth closing when something needs the edits list
-   to be evidence rather than a display.
+12. **Closed by DEV-1775: no command writes a decision in the developer's name.**
+   `outcome add` refuses the actor `developer`, and the kinds that only the page records
+   whoever is named. `finding carry` and `finding became` refuse `--by developer`. A row
+   written by a command before that looks like one from the page, so it stays as it is.

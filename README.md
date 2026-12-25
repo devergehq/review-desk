@@ -560,8 +560,13 @@ review-desk finding set --review "$REVIEW" --finding "$SEQ" \
 
 ```sh
 review-desk outcome add --review "$REVIEW" --finding "$SEQ" \
-  --kind kept --by developer --detail "fixed before the pull request opened"
+  --kind replied --by author --detail "the retry passes the tenant now"
 ```
+
+Only the developer records what they decided, on the review's page in the dashboard. So `outcome add`
+refuses `--by developer`, and it refuses `kept`, `cut`, `regraded`, `rewritten`, `raised_again`,
+`ticketed` and `withdrawn` whoever is named. `finding became` and `finding carry` refuse
+`--by developer` too: a session that checked a finding itself says `--by agent`.
 
 `review show` prints the whole review: the layers, the brief with its options, the
 findings, the outcomes and the draft.
