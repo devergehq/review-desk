@@ -23,10 +23,12 @@ pub enum OutcomeCommand {
         ///
         /// Recording an outcome is not making a decision: it annotates a finding and
         /// cannot move it out of the draft, change its severity or recompose the body.
-        /// The developer's decisions are made in the dashboard.
+        /// The developer's decisions are made in the dashboard, so the first four, ticketed,
+        /// withdrawn and raised_again are refused here, whoever is named.
         #[arg(long, value_name = "VALUE")]
         kind: String,
-        /// Who brought it about. One of: developer, author, harvester.
+        /// Who brought it about: author or harvester. `developer` is refused, because only
+        /// they record what they decided, in the dashboard.
         #[arg(long = "by", value_name = "VALUE")]
         by: String,
         /// Anything worth saying beyond the kind.
@@ -54,7 +56,7 @@ pub fn run(command: &OutcomeCommand) -> Result<Report> {
             let actor: Actor = by.parse()?;
 
             let store = Store::open_default()?;
-            let outcome = store.add_outcome(
+            let outcome = store.add_outcome_from_session(
                 FindingRef {
                     review_id: *review,
                     seq: *finding,

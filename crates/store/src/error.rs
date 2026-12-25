@@ -45,21 +45,24 @@ pub enum StoreError {
         act: &'static str,
     },
 
+    /// A session said that the developer decided, or recorded what only the developer decides.
+    #[error(
+        "Only the developer records a decision, on the review's page in the dashboard. Nothing \
+         was recorded. {way_on}"
+    )]
+    DeveloperOnly { way_on: &'static str },
+
     /// A session wrote the draft again without what the developer changed in it by hand.
     ///
     /// It always says what to read and what to do, because a session that only hears "no" tries
     /// the same thing again.
-    #[error(
-        "the developer edited the draft of review {review_id}, and version {version} is their \
-         text. {problem}. To read it: `review-desk draft show --review {review_id} --version \
-         {version}`, or the `draft` part of review_read. Then write the draft again, naming \
-         version {version} as the edit it follows. If a change of theirs cannot stay, leave the \
-         draft as it is and ask them in a message on the review"
-    )]
+    #[error("{}", draft_edited(*review_id, *version, problem.as_deref()))]
     DraftEdited {
         review_id: i64,
         version: i64,
-        problem: String,
+        /// What of theirs is missing, or `None` after they sent the draft back: then their words
+        /// may change, and the session only has to have read them.
+        problem: Option<String>,
     },
 
     /// A decision was made about a finding the draft is not composed of.
@@ -328,6 +331,28 @@ pub enum StoreError {
 /// The store's result alias.
 pub type Result<T> = std::result::Result<T, StoreError>;
 
+/// What a session is told when it writes over the developer's edit of a draft.
+fn draft_edited(review_id: i64, version: i64, problem: Option<&str>) -> String {
+    let show = format!("review-desk draft show --review {review_id}");
+    match problem {
+        Some(problem) => format!(
+            "the developer edited the draft of review {review_id}, and version {version} is their \
+             text. {problem}. To read it: `{show} --version {version}`, or the `draft` part of \
+             review_read. Then write the draft again, naming version {version} as the edit it \
+             follows. If a change of theirs cannot stay, leave the draft as it is and ask them in \
+             a message on the review"
+        ),
+        None => format!(
+            "the developer edited the draft of review {review_id} before they sent it back, and \
+             version {version} is their text. Read that version and their note first: `{show} \
+             --version {version}` for the text and `{show}` for the note, or the `draft` part of \
+             review_read for both. Then change the draft as the note asks, naming version \
+             {version} as the edit it follows. Their words may change now, except in a finding \
+             they rewrote on the page"
+        ),
+    }
+}
+
 impl StoreError {
     /// A short, stable name for this failure, for a caller that must branch on the
     /// reason rather than read the message.
@@ -341,6 +366,7 @@ impl StoreError {
             StoreError::DuplicateGithubComment { .. } => "duplicate_github_comment",
             StoreError::DraftStatus { .. } => "draft_status",
             StoreError::DeveloperDecided { .. } => "developer_decided",
+            StoreError::DeveloperOnly { .. } => "developer_only",
             StoreError::DraftEdited { .. } => "draft_edited",
             StoreError::NoDraftSection { .. } => "no_draft_section",
             StoreError::AlreadyDismissed { .. } => "already_dismissed",
@@ -381,6 +407,7 @@ impl StoreError {
                 | StoreError::DuplicateGithubComment { .. }
                 | StoreError::DraftStatus { .. }
                 | StoreError::DeveloperDecided { .. }
+                | StoreError::DeveloperOnly { .. }
                 | StoreError::DraftEdited { .. }
                 | StoreError::NoDraftSection { .. }
                 | StoreError::AlreadyDismissed { .. }

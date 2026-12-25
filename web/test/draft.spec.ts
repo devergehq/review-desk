@@ -468,7 +468,7 @@ describe('an edit’s detail is never a stored record', () => {
    * **The third place an outcome's detail reaches a screen.** `DraftEdit.summary` is
    * `Outcome.detail` verbatim, so this panel prints one — and DEV-958's criterion is that
    * no page prints a stored detail as JSON, not that no page the harvester writes to does.
-   * Reachable through `outcome add --kind cut --detail '{"…":…}'`.
+   * In a record from before DEV-1775, through `outcome add --kind cut --detail '{"…":…}'`.
    */
   it('shows nothing where the summary is a JSON object', () => {
     expect(editDetail('cut', '{"reason":"formatting","by":"a script"}')).toBeNull()

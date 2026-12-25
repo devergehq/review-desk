@@ -155,8 +155,7 @@ pub enum FindingCommand {
     /// this round can be read without reading that one.
     ///
     /// Carrying the same finding again rewrites the status, which is how a status changes
-    /// later: an agent leaves it `still_open` and the developer accepts the author's
-    /// reason.
+    /// later: an agent leaves it `still_open`, and finds it `fixed` after the next push.
     ///
     /// **This is not a sign-off.** Saying a finding is fixed is not approving a review;
     /// `--by` records who decided, and `agent` is a value so that the record never says
@@ -174,7 +173,8 @@ pub enum FindingCommand {
         /// One of: new, fixed, still_open, accepted, withdrawn, ticketed.
         #[arg(long, value_name = "VALUE")]
         status: String,
-        /// Who decided: developer, agent or author.
+        /// Who decided: agent or author. `developer` is refused, because only they record
+        /// what they decided, in the dashboard.
         #[arg(long, value_name = "WHO")]
         by: String,
         /// How it was checked, in your own words.
@@ -199,7 +199,8 @@ pub enum FindingCommand {
         /// One of: new, fixed, still_open, accepted, withdrawn, ticketed.
         #[arg(long, value_name = "VALUE")]
         status: String,
-        /// Who decided: developer, agent or author.
+        /// Who decided: agent or author. `developer` is refused, because only they record
+        /// what they decided, in the dashboard.
         #[arg(long, value_name = "WHO")]
         by: String,
         /// How it was checked, in your own words.

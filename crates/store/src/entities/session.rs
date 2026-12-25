@@ -6,6 +6,8 @@
 //! - **A finding the developer has decided on is theirs** (DEV-1755). A session does not move
 //!   it, say what became of it, change its evidence, leave it out of the draft or replace the
 //!   words they wrote for it.
+//! - **A session does not say that the developer decided** (DEV-1775), nor record a decision
+//!   that only their page makes, whoever it names: the numbers on a rule count those by kind.
 //! - **A call that is made again records nothing twice** (DEV-1708). A session that never got
 //!   its answer calls again with the same words, so the words are what is compared.
 //!
@@ -19,8 +21,8 @@ use crate::entities::decision::DEVELOPER_DECISIONS;
 use crate::entities::shown::{brief_hash, sha256_hex};
 use crate::error::{Result, StoreError};
 use crate::model::{
-    Actor, Brief, DecidedBy, Disposition, Finding, FindingCarry, NewBrief, NewFinding,
-    ReviewLayerName, ReviewMessage,
+    Actor, Brief, DecidedBy, Disposition, Finding, FindingCarry, FindingRef, NewBrief, NewFinding,
+    NewOutcome, Outcome, OutcomeKind, ReviewLayerName, ReviewMessage,
 };
 use crate::write::Write;
 use crate::Store;
@@ -48,7 +50,37 @@ fn refuse_if_lost(finding: &Finding, theirs: bool, act: &'static str) -> Result<
     })
 }
 
+/// Refuse to record that the developer decided what became of a finding.
+fn refuse_in_their_name(carry: &FindingCarry) -> Result<()> {
+    if carry.by == DecidedBy::Developer {
+        return Err(StoreError::DeveloperOnly {
+            way_on: "If you checked it yourself, use --by agent. If they told you, ask them to \
+                     choose it there.",
+        });
+    }
+    Ok(())
+}
+
 impl Store {
+    /// [`Store::add_outcome`], for what the author did or what was read off GitHub.
+    ///
+    /// `rejected` is the one decision of the developer's that somebody else makes too: an author
+    /// rejects a finding by saying why.
+    pub fn add_outcome_from_session(
+        &self,
+        finding: FindingRef,
+        new: NewOutcome,
+    ) -> Result<Outcome> {
+        let only_theirs =
+            DEVELOPER_DECISIONS.contains(&new.kind) && new.kind != OutcomeKind::Rejected;
+        if only_theirs || new.actor == Actor::Developer {
+            return Err(StoreError::DeveloperOnly {
+                way_on: "If they told you what they decided, ask them to choose it there.",
+            });
+        }
+        self.add_outcome(finding, new)
+    }
+
     /// Do several writes as one: all of them land, or none.
     pub fn all_or_nothing<T, E: From<StoreError>>(
         &self,
@@ -153,6 +185,7 @@ impl Store {
         seq: i64,
         carry: &FindingCarry,
     ) -> Result<Finding> {
+        refuse_in_their_name(carry)?;
         let write = Write::begin(&self.conn)?;
         self.refuse_if_decided(review_id, seq, "say what became of it in this round")?;
         let theirs = self.has_their_words(review_id, seq)?;
@@ -173,6 +206,7 @@ impl Store {
         seq: i64,
         carry: &FindingCarry,
     ) -> Result<Finding> {
+        refuse_in_their_name(carry)?;
         let write = Write::begin(&self.conn)?;
         let mut theirs = false;
         if self.find_finding(into_review_id, seq)?.is_some() {

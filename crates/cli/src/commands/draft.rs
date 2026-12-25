@@ -90,7 +90,8 @@ pub enum DraftCommand {
         ///
         /// Needed after they edited the draft in the dashboard; a refusal names the number.
         /// Every line they added has to be in the new draft, word for word, and what they
-        /// removed has to stay out, until they send the draft back.
+        /// removed has to stay out, until they send the draft back. The first draft after that
+        /// still names their version, and may change their words.
         #[arg(long = "after-edit", value_name = "VERSION")]
         after_edit: Option<i64>,
     },

@@ -74,7 +74,7 @@ fn an_invalid_outcome_kind_exits_one_and_names_the_valid_kinds() {
         "--kind",
         "ignored",
         "--by",
-        "developer",
+        "author",
     ]);
 
     assert_eq!(document["error"]["code"], "invalid_value");
@@ -277,9 +277,9 @@ fn every_command_prints_exactly_one_json_document() {
             "--finding",
             "1",
             "--kind",
-            "cut",
+            "replied",
             "--by",
-            "developer",
+            "author",
         ],
         &["rules", "list", "--repo", "devergehq/review-desk"],
         &[

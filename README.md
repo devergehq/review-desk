@@ -560,8 +560,13 @@ review-desk finding set --review "$REVIEW" --finding "$SEQ" \
 
 ```sh
 review-desk outcome add --review "$REVIEW" --finding "$SEQ" \
-  --kind kept --by developer --detail "fixed before the pull request opened"
+  --kind replied --by author --detail "the retry passes the tenant now"
 ```
+
+Only the developer records what they decided, on the review's page in the dashboard. So `outcome add`
+refuses `--by developer`, and it refuses `kept`, `cut`, `regraded`, `rewritten`, `raised_again`,
+`ticketed` and `withdrawn` whoever is named. `finding became` and `finding carry` refuse
+`--by developer` too: a session that checked a finding itself says `--by agent`.
 
 `review show` prints the whole review: the layers, the brief with its options, the
 findings, the outcomes and the draft.
@@ -730,7 +735,8 @@ rewrites the finding afterwards, that counts, and the older words are not asked 
 session moved their words elsewhere first and then holds the finding back, they are still asked for.
 
 This holds for every later draft of the round too, until the developer sends the draft back. Then
-their words may change, because their note may ask for that, and their version is still kept.
+their words may change, because their note may ask for that, and their version is still kept. The
+first draft after a send-back still names the version it read with `--after-edit`.
 
 `draft handover` prints what to post: the approved body, and one thread per finding with
 a line inside the diff. **Refused until the developer has signed the draft off** — the

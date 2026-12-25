@@ -544,7 +544,7 @@ export function editDetail(kind: OutcomeKind | string, summary: string): string 
    * when there is none — so this panel is a third place an outcome's detail reaches a
    * screen, after the queue's row and the code review page's "What came back". It is the
    * least likely of the three to meet one, because a developer's own decision carries
-   * prose; it is reachable all the same through
+   * prose; a record from before DEV-1775 can hold one all the same, from
    * `outcome add --kind cut --detail '{"…":…}'`, and DEV-958's criterion is that no page
    * prints a stored detail as JSON rather than that no page the harvester writes to does.
    * `freeDetail` is the one rule, in the one place that decides it.
