@@ -1950,6 +1950,13 @@ fn a_line_of_a_rewrite_they_corrected_stays_in_the_finding() {
             "Send it three times.",
             "In my words.\n\n### How to see it",
         ),
+        // Upper and lower case do not make another word.
+        (
+            "In my words.\n\nAnd that is all.",
+            "And that is all.",
+            "That is all, and more.",
+            "In my words.",
+        ),
     ] {
         for sent_back in [false, true] {
             let (_dir, store) = temp_store();
@@ -2214,4 +2221,63 @@ fn a_corrected_line_keeps_its_place_when_they_edit_again() {
             .put_draft_from_session(id, as_they_left_it, Some(edit))
             .unwrap();
     }
+}
+
+/// The text between two rewritten findings is after the first one. Changing it lets go of
+/// nothing in the second one, also when the same line stands in both places.
+#[test]
+fn text_after_one_rewritten_finding_lets_go_of_nothing_in_another() {
+    let (old, new) = ("Please add a test.", "Please add a good test.");
+    for (second, lost) in [
+        // The line that was in between is a line of the second rewrite.
+        (format!("{REWRITTEN}\n\n{old}"), old),
+        // The new line in between was typed into the second finding as well.
+        (REWRITTEN.to_string(), new),
+    ] {
+        let (_dir, store) = temp_store();
+        let id = a_review(&store);
+        let first = with_prose_after(BOTH[0].1, old, BOTH[1].1, CLOSING);
+        store.put_draft_from_session(id, first, None).unwrap();
+        rewritten_to(&store, id, 1, "Mine for one.");
+        rewritten_to(&store, id, 2, &second);
+        let mut left = second.clone();
+        if lost == new {
+            left = format!("{second}\n\n{new}");
+            change(&store, id, &second, &left);
+        }
+        let edit = change(&store, id, old, new);
+        send_back(&store, id);
+        let without = left.replace(lost, "").trim().to_string();
+        let draft =
+            |between: &str, f2: &str| with_prose_after("Mine for one.", between, f2, CLOSING);
+        let said = refused(store.put_draft_from_session(id, draft("Done.", &without), Some(edit)));
+        assert!(said.contains(lost), "{said}");
+        store
+            .put_draft_from_session(id, draft("Done.", &left), Some(edit))
+            .unwrap();
+    }
+}
+
+/// They typed one new line in the middle of a rewritten finding and after it. The one in the
+/// finding stays theirs.
+#[test]
+fn a_line_typed_in_a_finding_and_after_it_stays_in_the_finding() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let new = "Not checked: the email and the PDF.";
+    let two = "The first line of mine.\n\nThe second line of mine.";
+    let three = format!("The first line of mine.\n\n{new}\n\nThe second line of mine.");
+    let draft = |f2: &str, last: &str| with_prose_after(BOTH[0].1, "Both matter.", f2, last);
+    store
+        .put_draft_from_session(id, draft(BOTH[1].1, CLOSING), None)
+        .unwrap();
+    rewritten_to(&store, id, 2, two);
+    change(&store, id, two, &three);
+    let edit = change(&store, id, CLOSING, new);
+    send_back(&store, id);
+    let said = refused(store.put_draft_from_session(id, draft(two, "Done."), Some(edit)));
+    assert!(said.contains(new), "{said}");
+    store
+        .put_draft_from_session(id, draft(&three, "Done."), Some(edit))
+        .unwrap();
 }

@@ -1268,7 +1268,8 @@ fn last_block(
 /// The last draft in which the finding is a block of its own says where it ended. A new line
 /// replaced an old one when both are between the same two lines that were left alone, and are
 /// alike. When it is like lines on both sides, or like none, it could be either, and is in
-/// neither set. A line of the block is never in the text after it, also when it stands there too.
+/// neither set. A line that stands anywhere else too, in this finding or in another one, is not
+/// in the text after it: it could be the other one that has to stay.
 fn took_the_place(versions: &[DraftVersion], typed: &DraftVersion, seq: i64) -> Split {
     let mut found = Split::default();
     let Some((before, block)) = last_block(versions, typed.version, seq) else {
@@ -1277,7 +1278,13 @@ fn took_the_place(versions: &[DraftVersion], typed: &DraftVersion, seq: i64) -> 
     let of_block: Vec<String> = lines(&block.text).iter().map(|line| same(line)).collect();
     let theirs: BTreeSet<String> = of_block.iter().cloned().collect();
     let (was, _) = from_its_heading(&before.body, seq, &theirs);
-    let (is, _) = from_its_heading(&typed.body, seq, &theirs);
+    let (is, mut elsewhere) = from_its_heading(&typed.body, seq, &theirs);
+    let blocks = versions.iter().flat_map(|one| &one.sections);
+    elsewhere.extend(
+        blocks
+            .filter(|block| block.finding_seq.is_some())
+            .flat_map(|block| block_lines(block.title.as_deref(), &block.text)),
+    );
     // Review Desk can put a line of its own between the heading and the text.
     let Some(start) = (0..was.len()).find(|at| was[*at..].starts_with(&of_block)) else {
         return found;
@@ -1299,11 +1306,13 @@ fn took_the_place(versions: &[DraftVersion], typed: &DraftVersion, seq: i64) -> 
                 found
                     .outside
                     .extend(after_it.iter().map(|at| was[*at].clone()));
+            } else {
+                elsewhere.insert(line.clone());
             }
         }
         (old, new) = (next_old + 1, next_new + 1);
     }
-    found.outside.retain(|line| !theirs.contains(line));
+    found.outside.retain(|line| !elsewhere.contains(line));
     found
 }
 
