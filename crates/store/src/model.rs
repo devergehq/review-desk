@@ -2368,8 +2368,20 @@ impl DraftSection {
     /// rule — the title or the paragraph differs from the writer's own — lives in one
     /// place.
     pub fn rewritten(&self) -> bool {
-        self.title != self.agent_title || self.text != self.agent_text
+        differs(
+            (&self.title, &self.text),
+            (&self.agent_title, &self.agent_text),
+        )
     }
+}
+
+/// Whether a block's title or paragraph is not the writer's own: the rule behind
+/// [`DraftSection::rewritten`], shared with the blocks a version keeps.
+pub(crate) fn differs(
+    (title, text): (&Option<String>, &String),
+    (agent_title, agent_text): (&Option<String>, &String),
+) -> bool {
+    title != agent_title || text != agent_text
 }
 
 /// One inline thread the draft hands over, for the session to post on the code.

@@ -9,7 +9,8 @@
 //! they added and removed are kept beside the draft. A session that writes the draft again has
 //! to name the version it read and to have taken those lines in. That lasts until the
 //! developer sends the draft back: then the session is asked to change it, and their words may
-//! change with it. [`check`] is the one place that decides whether a draft has taken them in.
+//! change with it, except in a finding they rewrote ([`Store::left_after_a_send_back`]).
+//! [`check`] is the one place that decides whether a draft has taken them in.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,8 +19,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Result, StoreError};
 use crate::model::{
-    Actor, DecidedBy, Draft, DraftSection, DraftSectionKind, DraftStatus, DraftWriter, NewDraft,
-    NewDraftSection, OutcomeKind, Severity, Timestamp,
+    differs, Actor, DecidedBy, Draft, DraftSection, DraftSectionKind, DraftStatus, DraftWriter,
+    NewDraft, NewDraftSection, OutcomeKind, Severity, Timestamp,
 };
 use crate::write::Write;
 use crate::Store;
@@ -500,7 +501,12 @@ impl Store {
         let told = match (theirs, agents) {
             (None, _) => None,
             (Some(theirs), Some(agents)) if agents.version > theirs.version => {
-                if let Some(edit) = &edit {
+                // Their words in a finding they rewrote can still be asked for then, and the draft
+                // is no less a new one.
+                let sent_back = draft.sent_back_at >= Some(theirs.written_at);
+                if sent_back && draft.status != DraftStatus::SentBack {
+                    Some((DraftStory::RewrittenAfterSendBack, agents.written_at))
+                } else if let Some(edit) = &edit {
                     // Asked of the draft as it is, not remembered from when it was written: a
                     // line can be let through then, and a decision can take one out since.
                     let posts = Posts::of(&draft, &self.draft_sections(review_id)?);
@@ -515,7 +521,7 @@ impl Store {
                         DraftStory::ChangesPartlyTakenIn
                     };
                     Some((story, agents.written_at))
-                } else if draft.sent_back_at >= Some(theirs.written_at) {
+                } else if sent_back {
                     Some((DraftStory::RewrittenAfterSendBack, agents.written_at))
                 } else {
                     None
@@ -594,13 +600,58 @@ impl Store {
 
     /// What a new change of the developer is added to.
     ///
-    /// A draft that was sent back is the session's to change. What they type after that counts
-    /// from there.
+    /// A draft that was sent back is the session's to change, except for the findings they
+    /// rewrote. What they type after that counts from there.
     fn edit_so_far(&self, held: &Draft) -> Result<DraftEdit> {
-        Ok(match held.status {
-            DraftStatus::SentBack => DraftEdit::default(),
-            _ => self.draft_edit(held.review_id)?.unwrap_or_default(),
-        })
+        let edit = self.draft_edit(held.review_id)?;
+        let edit = match held.status {
+            DraftStatus::SentBack => self.left_after_a_send_back(held.review_id, edit)?,
+            _ => edit,
+        };
+        Ok(edit.unwrap_or_default())
+    }
+
+    /// What is left of an edit once the developer has sent the draft back: the findings they
+    /// rewrote, as they left them (DEV-1804).
+    ///
+    /// The other words may change, because their note may ask for that. A finding whose block
+    /// still says that they rewrote it needs nothing here: [`Store::refuse_to_undo_decisions`]
+    /// reads the block. This is for the one whose block was dropped by a save in the editor.
+    fn left_after_a_send_back(
+        &self,
+        review_id: i64,
+        edit: Option<DraftEdit>,
+    ) -> Result<Option<DraftEdit>> {
+        let Some(mut edit) = edit else {
+            return Ok(None);
+        };
+        let in_its_block: BTreeSet<i64> = self
+            .draft_sections(review_id)?
+            .into_iter()
+            .filter(|block| block.posted && block.rewritten())
+            .filter_map(|block| block.finding_seq)
+            .collect();
+        let versions = self.draft_versions(review_id)?;
+        let kept = &edit.findings_kept;
+        let rewritten: BTreeSet<i64> = versions
+            .iter()
+            .flat_map(|one| &one.sections)
+            .filter(|block| block.rewritten())
+            .filter_map(|block| block.finding_seq)
+            .filter(|seq| kept.contains(seq) && !in_its_block.contains(seq))
+            .collect();
+        // Every version, because a line they took out of the finding is only in an older one.
+        let about: BTreeSet<String> = versions
+            .iter()
+            .flat_map(|one| split(&one.body, &one.sections, &rewritten).inside)
+            .collect();
+        edit.findings_kept.retain(|seq| rewritten.contains(seq));
+        edit.added.retain(|line| about.contains(&same(line)));
+        edit.removed.retain(|line| about.contains(&same(line)));
+        edit.findings_removed.clear();
+        edit.moved = false;
+        edit.meanwhile = None;
+        Ok(Some(edit).filter(|edit| !edit.is_empty()))
     }
 
     /// Keep what the developer just changed, beside what they changed before.
@@ -679,7 +730,7 @@ impl Store {
     ) -> Result<WrittenDraft> {
         let write = Write::begin(&self.conn)?;
         let held = self.find_draft(review_id)?;
-        let edit = self.draft_edit(review_id)?;
+        let mut edit = self.draft_edit(review_id)?;
         if let Some(edit) = &edit {
             // The status first: on an approved draft the edit is not what is in the way.
             if let Some(status) = held.as_ref().map(|draft| draft.status) {
@@ -694,6 +745,13 @@ impl Store {
             }
         }
         self.refuse_to_undo_decisions(review_id, new.sections.as_deref(), edit.as_ref())?;
+        if held.is_some_and(|draft| draft.status == DraftStatus::SentBack) {
+            // From the record and not from `edit`, so that raising a finding again still brings
+            // its words back. It stays for the drafts after this one.
+            let left = self.left_after_a_send_back(review_id, self.held_edit(review_id)?)?;
+            self.keep_edit(review_id, left.as_ref())?;
+            edit = self.draft_edit(review_id)?;
+        }
 
         let own = match &new.sections {
             Some(sections) => sections
@@ -704,9 +762,7 @@ impl Store {
         };
         let draft = self.write_draft(review_id, new, DraftWriter::Session, None)?;
         let mut let_through = LetThrough::default();
-        if held.is_some_and(|draft| draft.status == DraftStatus::SentBack) {
-            self.keep_edit(review_id, None)?;
-        } else if let Some(edit) = &edit {
+        if let Some(edit) = &edit {
             let posts = Posts::of(&draft, &self.draft_sections(review_id)?);
             let_through =
                 check(edit, &posts, &own).map_err(|problem| refusal(review_id, edit, problem))?;
@@ -1110,6 +1166,16 @@ impl From<DraftSection> for KeptSection {
             agent_text: block.agent_text,
             posted: block.posted,
         }
+    }
+}
+
+impl KeptSection {
+    /// [`DraftSection::rewritten`], for a block of a version.
+    fn rewritten(&self) -> bool {
+        differs(
+            (&self.title, &self.text),
+            (&self.agent_title, &self.agent_text),
+        )
     }
 }
 
