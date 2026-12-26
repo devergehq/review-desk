@@ -629,10 +629,18 @@ impl Store {
         let versions = self.draft_versions(review_id)?;
         let rewritten = self.rewritten_in_the_text(review_id, &edit, &versions)?;
         // Every version, because a line they took out of the finding is only in an older one.
-        let about: BTreeSet<String> = versions
+        let mut about: BTreeSet<String> = versions
             .iter()
             .flat_map(|one| split(&one.body, &one.sections, &rewritten).inside)
             .collect();
+        // What took the place of another line belongs where that one stood (DEV-1818).
+        if let Some(typed) = versions.iter().find(|one| one.version == edit.version) {
+            for seq in &rewritten {
+                let Split { inside, outside } = took_the_place(&versions, typed, *seq);
+                about.retain(|line| !outside.contains(line));
+                about.extend(inside);
+            }
+        }
         edit.findings_kept.retain(|seq| rewritten.contains(seq));
         edit.added.retain(|line| about.contains(&same(line)));
         edit.removed.retain(|line| about.contains(&same(line)));
@@ -682,7 +690,9 @@ impl Store {
                 .filter(|block| block.finding_seq == Some(seq) && block.rewritten())
                 .flat_map(|block| block_lines(block.title.as_deref(), &block.text))
                 .collect();
-            places.insert(seq, in_the_finding(&typed.body, seq, theirs));
+            let mut inside = in_the_finding(&typed.body, seq, theirs);
+            inside.extend(took_the_place(&versions, typed, seq).inside);
+            places.insert(seq, inside);
         }
         Ok(places)
     }
@@ -926,11 +936,9 @@ fn check(
         let Some(block) = posts.in_blocks.get(seq) else {
             continue;
         };
-        // Review Desk writes the heading itself, outside the block.
         let gone: Vec<&String> = edit
             .added
             .iter()
-            .filter(|line| !names(line, *seq))
             .filter(|line| theirs.contains(&same(line)) && !block.contains(&same(line)))
             .collect();
         if !gone.is_empty() {
@@ -1191,34 +1199,130 @@ fn in_the_index(line: &str, seq: i64) -> bool {
 /// heading that is not one of theirs ends the finding. A finding that is a comment on the code is
 /// not in the text at all, and then all of theirs are its lines.
 fn in_the_finding(body: &str, seq: i64, theirs: BTreeSet<String>) -> BTreeSet<String> {
+    let (its_lines, outside) = from_its_heading(body, seq, &theirs);
     let mut inside = BTreeSet::new();
-    let mut outside = BTreeSet::new();
     let mut maybe = Vec::new();
+    for line in its_lines {
+        if !theirs.contains(&line) {
+            maybe.push(line);
+            continue;
+        }
+        // A line as short as the end of a code block can be in the prose after it too.
+        if words(&line) >= 3 {
+            inside.extend(maybe.drain(..));
+        }
+        inside.insert(line);
+    }
+    let elsewhere = |line: &String| outside.contains(line);
+    inside.extend(theirs.into_iter().filter(|line| !elsewhere(line)));
+    inside
+}
+
+/// The lines under a finding's heading up to the next one, and all the other ones, as they are
+/// compared. A heading that is one of `theirs` is a part of the finding.
+fn from_its_heading(
+    body: &str,
+    seq: i64,
+    theirs: &BTreeSet<String>,
+) -> (Vec<String>, BTreeSet<String>) {
+    let (mut its_lines, mut outside) = (Vec::new(), BTreeSet::new());
     let (mut in_it, mut code) = (false, false);
     for line in lines(body) {
         if line.starts_with("```") {
             code = !code;
         }
         let level = line.chars().take_while(|c| *c == '#').count();
-        let line_of_theirs = theirs.contains(&same(&line));
+        let line = same(&line);
         if !code && (1..=3).contains(&level) {
-            in_it = headed(&line).contains(&seq) || (in_it && line_of_theirs);
-        }
-        if !in_it {
-            outside.insert(same(&line));
-        } else if line_of_theirs {
-            // A line as short as the end of a code block can be in the prose after it too.
-            if words(&line) >= 3 {
-                inside.extend(maybe.drain(..));
+            if headed(&line).contains(&seq) {
+                in_it = true;
+                continue;
             }
-            inside.insert(same(&line));
+            in_it = in_it && theirs.contains(&line);
+        }
+        if in_it {
+            its_lines.push(line);
         } else {
-            maybe.push(same(&line));
+            outside.insert(line);
         }
     }
-    let elsewhere = |line: &String| outside.contains(line);
-    inside.extend(theirs.into_iter().filter(|line| !elsewhere(line)));
-    inside
+    (its_lines, outside)
+}
+
+/// The lines the developer put in the place of another line, by where that line stood: in this
+/// finding, or in the text after it. The lines they replaced in the text after it are there too.
+///
+/// The last draft in which the finding is a block of its own says where it ended. Only as many new lines as old ones
+/// between two lines they left alone say which took the place of which. Any other change could
+/// be either, and is in neither set.
+fn took_the_place(versions: &[DraftVersion], typed: &DraftVersion, seq: i64) -> Split {
+    let mut found = Split::default();
+    let before = versions
+        .iter()
+        .rev()
+        .filter(|one| one.version < typed.version)
+        .find_map(|one| {
+            let mut blocks = one.sections.iter();
+            let block = blocks.find(|block| block.posted && block.finding_seq == Some(seq))?;
+            Some((one, block))
+        });
+    let Some((before, block)) = before else {
+        return found;
+    };
+    let of_block: Vec<String> = lines(&block.text).iter().map(|line| same(line)).collect();
+    let theirs: BTreeSet<String> = of_block.iter().cloned().collect();
+    let (was, _) = from_its_heading(&before.body, seq, &theirs);
+    let (is, _) = from_its_heading(&typed.body, seq, &theirs);
+    // Review Desk can put a line of its own between the heading and the text.
+    let Some(start) = (0..was.len()).find(|at| was[*at..].starts_with(&of_block)) else {
+        return found;
+    };
+    let end = start + of_block.len();
+
+    let (mut old, mut new) = (0, 0);
+    for (next_old, next_new) in in_both(&was, &is)
+        .into_iter()
+        .chain([(was.len(), is.len())])
+    {
+        if next_old - old == next_new - new {
+            for (at, line) in (old..next_old).zip(&is[new..next_new]) {
+                if at < end {
+                    found.inside.insert(line.clone());
+                } else {
+                    found.outside.extend([line.clone(), was[at].clone()]);
+                }
+            }
+        }
+        (old, new) = (next_old + 1, next_new + 1);
+    }
+    found
+}
+
+/// Where the lines are that two texts share, in the same order in both.
+fn in_both(was: &[String], is: &[String]) -> Vec<(usize, usize)> {
+    // The most lines that the rest of both texts share, from each pair of places.
+    let mut most = vec![vec![0; is.len() + 1]; was.len() + 1];
+    for old in (0..was.len()).rev() {
+        for new in (0..is.len()).rev() {
+            most[old][new] = if was[old] == is[new] {
+                most[old + 1][new + 1] + 1
+            } else {
+                most[old + 1][new].max(most[old][new + 1])
+            };
+        }
+    }
+    let (mut old, mut new, mut shared) = (0, 0, Vec::new());
+    while old < was.len() && new < is.len() {
+        if was[old] == is[new] {
+            shared.push((old, new));
+            (old, new) = (old + 1, new + 1);
+        } else if most[old + 1][new] >= most[old][new + 1] {
+            old += 1;
+        } else {
+            new += 1;
+        }
+    }
+    shared
 }
 
 /// The lines of a draft, by whether they are about some findings.

@@ -1912,3 +1912,179 @@ fn code_after_a_rewritten_finding_is_not_asked_for_in_it() {
         .put_draft_from_session(id, as_they_left_it, Some(edit))
         .unwrap();
 }
+
+// -- a line that takes the place of another one (DEV-1825, DEV-1818) ------------------
+
+fn rewritten_to(store: &Store, id: i64, seq: i64, text: &str) {
+    let decision = Decision {
+        text: Some(text.to_string()),
+        ..Decision::of(FindingDecision::Rewrite)
+    };
+    store
+        .decide_finding(id, seq, &decision, Actor::Developer)
+        .unwrap();
+}
+
+/// Save the draft in the editor with one text changed, and name the version.
+fn change(store: &Store, id: i64, from: &str, to: &str) -> i64 {
+    let body = store.get_draft(id).unwrap().body;
+    let text = body.replacen(from, to, 1);
+    assert_ne!(text, body);
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    store.draft_edit(id).unwrap().unwrap().version
+}
+
+#[test]
+fn a_line_of_a_rewrite_they_corrected_stays_in_the_finding() {
+    for (words, from, to, rest) in [
+        (REWRITTEN, REWRITTEN, "In my own words.", ""),
+        (
+            "In my words.\n\nAnd that is all.",
+            "And that is all.",
+            "And that is really all.",
+            "In my words.",
+        ),
+        (
+            "In my words.\n\n### How to see it\n\nSend it twice.",
+            "Send it twice.",
+            "Send it three times.",
+            "In my words.\n\n### How to see it",
+        ),
+    ] {
+        for sent_back in [false, true] {
+            let (_dir, store) = temp_store();
+            let id = a_review(&store);
+            let first = with_prose_after(BOTH[0].1, "Then:", BOTH[1].1, CLOSING);
+            store.put_draft_from_session(id, first, None).unwrap();
+            rewritten_to(&store, id, 1, words);
+            // Two saves, because the second one is compared with the draft before the first.
+            change(&store, id, from, "Not quite right yet.");
+            let edit = change(&store, id, "Not quite right yet.", to);
+            if sent_back {
+                send_back(&store, id);
+            }
+            let f1 = format!("The agent's.\n\n{rest}");
+            let f2 = format!("{}\n\n{to}", BOTH[1].1);
+            let moved = with_prose_after(f1.trim(), "Then:", &f2, CLOSING);
+            let not_moved = |moved: NewDraft| {
+                let said = refused(store.put_draft_from_session(id, moved, Some(edit)));
+                assert!(
+                    said.contains("The block about F1 lacks 1 line") && said.contains(to),
+                    "{said}"
+                );
+            };
+            not_moved(moved.clone());
+            let theirs = words.replace(from, to);
+            let as_they_left_it = with_prose_after(&theirs, "Then:", BOTH[1].1, CLOSING);
+            store
+                .put_draft_from_session(id, as_they_left_it, Some(edit))
+                .unwrap();
+            // Also in the draft after the one that had it in its place.
+            not_moved(moved);
+        }
+    }
+}
+
+/// The last line of the finding and the line after it, both corrected at once.
+#[test]
+fn a_corrected_line_and_a_corrected_closing_line_each_keep_to_their_own_side() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let first = with_prose_after(BOTH[0].1, "Then:", BOTH[1].1, CLOSING);
+    store.put_draft_from_session(id, first, None).unwrap();
+    rewritten_to(&store, id, 2, REWRITTEN);
+    let (mine, closing) = ("In my own words.", "Not checked: the email and the PDF.");
+    change(&store, id, REWRITTEN, mine);
+    let edit = change(&store, id, CLOSING, closing);
+    let f1 = format!("{}\n\n{mine}", BOTH[0].1);
+    let moved = with_prose_after(&f1, "Then:", "The agent's.", closing);
+    let said = refused(store.put_draft_from_session(id, moved, Some(edit)));
+    assert!(said.contains(mine) && !said.contains(closing), "{said}");
+    let as_they_left_it = with_prose_after(BOTH[0].1, "Then:", mine, closing);
+    store
+        .put_draft_from_session(id, as_they_left_it, Some(edit))
+        .unwrap();
+}
+
+#[test]
+fn a_closing_line_they_changed_may_change_after_a_send_back() {
+    let closing = "Not checked: the email and the PDF.";
+    for new in ["Everything is checked now.", CLOSING] {
+        let (_dir, store) = temp_store();
+        let id = a_review(&store);
+        let first = with_prose_after(BOTH[0].1, "Then:", BOTH[1].1, CLOSING);
+        store.put_draft_from_session(id, first, None).unwrap();
+        rewritten_to(&store, id, 2, REWRITTEN);
+        let edit = change(&store, id, CLOSING, closing);
+        let draft = |last: &str| with_prose_after(BOTH[0].1, "Then:", REWRITTEN, last);
+        refused(store.put_draft_from_session(id, draft(new), Some(edit)));
+        send_back(&store, id);
+        store
+            .put_draft_from_session(id, draft(new), Some(edit))
+            .unwrap();
+    }
+}
+
+/// Nothing says whether it is a part of the finding, so it stays, as before.
+#[test]
+fn a_line_they_added_after_a_rewrite_stays_after_a_send_back() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let first = with_prose_after(BOTH[0].1, "Then:", BOTH[1].1, CLOSING);
+    store.put_draft_from_session(id, first, None).unwrap();
+    rewritten_to(&store, id, 2, REWRITTEN);
+    let more = "It happens every night.";
+    let edit = change(&store, id, REWRITTEN, &format!("{REWRITTEN}\n\n{more}"));
+    send_back(&store, id);
+    let without = with_prose_after(BOTH[0].1, "Then:", REWRITTEN, CLOSING);
+    let said = refused(store.put_draft_from_session(id, without, Some(edit)));
+    assert!(said.contains(more), "{said}");
+}
+
+/// DEV-1826: a comment in a code block is no heading.
+#[test]
+fn a_comment_typed_into_the_code_of_a_rewrite_has_its_place() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), None)
+        .unwrap();
+    rewritten_to(
+        &store,
+        id,
+        1,
+        "In my words.\n\n```sh\nsend the mail twice\n```",
+    );
+    let more = "# as the customer does";
+    let edit = change(
+        &store,
+        id,
+        "send the mail twice",
+        &format!("{more}\nsend the mail twice"),
+    );
+    let f2 = format!("{}\n\n```sh\n{more}\n```", BOTH[1].1);
+    let moved = [
+        (1, "In my words.\n\n```sh\nsend the mail twice\n```"),
+        (2, f2.as_str()),
+    ];
+    let said = refused(store.put_draft_from_session(id, blocks(AGENTS, &moved), Some(edit)));
+    assert!(said.contains(more), "{said}");
+}
+
+/// They took out the last line of the finding and changed the line after it. Nothing says which
+/// of the two lines the new one replaced.
+#[test]
+fn one_line_in_the_place_of_two_may_stand_anywhere() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let first = with_prose_after(BOTH[0].1, "Then:", BOTH[1].1, CLOSING);
+    store.put_draft_from_session(id, first, None).unwrap();
+    rewritten_to(&store, id, 2, "In my words.\n\nAnd that is all.");
+    let closing = "Not checked: the email and the PDF.";
+    let both = format!("And that is all.\n\n{CLOSING}");
+    let edit = change(&store, id, &both, closing);
+    let as_they_left_it = with_prose_after(BOTH[0].1, "Then:", REWRITTEN, closing);
+    store
+        .put_draft_from_session(id, as_they_left_it, Some(edit))
+        .unwrap();
+}
