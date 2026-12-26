@@ -926,11 +926,11 @@ fn check(
         let Some(block) = posts.in_blocks.get(seq) else {
             continue;
         };
-        // Review Desk writes the heading and the row of the index itself, outside the block.
+        // Review Desk writes the heading itself, outside the block.
         let gone: Vec<&String> = edit
             .added
             .iter()
-            .filter(|line| !names(line, *seq) && !in_the_index(line, *seq))
+            .filter(|line| !names(line, *seq))
             .filter(|line| theirs.contains(&same(line)) && !block.contains(&same(line)))
             .collect();
         if !gone.is_empty() {
@@ -1203,9 +1203,6 @@ fn in_the_finding(body: &str, seq: i64, theirs: BTreeSet<String>) -> BTreeSet<St
         let line_of_theirs = theirs.contains(&same(&line));
         if !code && (1..=3).contains(&level) {
             in_it = headed(&line).contains(&seq) || (in_it && line_of_theirs);
-            if !in_it {
-                maybe.clear();
-            }
         }
         if !in_it {
             outside.insert(same(&line));
