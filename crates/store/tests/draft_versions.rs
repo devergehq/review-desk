@@ -2091,22 +2091,53 @@ fn a_changed_closing_line_is_not_taken_for_the_last_line_of_the_finding() {
 /// A new line that is not like the one that was there replaces nothing.
 #[test]
 fn a_new_line_where_the_last_one_was_may_stand_anywhere() {
-    let (_dir, store) = temp_store();
-    let id = a_review(&store);
-    let first = with_prose_after(BOTH[0].1, "Then:", BOTH[1].1, CLOSING);
-    store.put_draft_from_session(id, first, None).unwrap();
-    rewritten_to(&store, id, 2, "In my words.\n\nAnd that is all.");
-    let new = "Both can wait until Monday.";
-    let edit = change(&store, id, "And that is all.", new);
-    let as_they_left_it = with_prose_after(
-        BOTH[0].1,
-        "Then:",
-        REWRITTEN,
-        &format!("{new}\n\n{CLOSING}"),
-    );
-    store
-        .put_draft_from_session(id, as_they_left_it, Some(edit))
-        .unwrap();
+    let code = "```sh\nsend it twice\n```";
+    for (last, new) in [
+        ("And that is all.", "Both can wait until Monday."),
+        // Some of the same words, but fewer than half of the longer line.
+        (
+            "And that is all.",
+            "That is something for the next release.",
+        ),
+        // Lines without any words are not alike.
+        (code, "---"),
+    ] {
+        let (_dir, store) = temp_store();
+        let id = a_review(&store);
+        let first = with_prose_after(BOTH[0].1, "Then:", BOTH[1].1, CLOSING);
+        store.put_draft_from_session(id, first, None).unwrap();
+        rewritten_to(&store, id, 2, &format!("{REWRITTEN}\n\n{last}"));
+        let edit = change(&store, id, last, new);
+        let after = format!("{new}\n\n{CLOSING}");
+        let as_they_left_it = with_prose_after(BOTH[0].1, "Then:", REWRITTEN, &after);
+        store
+            .put_draft_from_session(id, as_they_left_it, Some(edit))
+            .unwrap();
+    }
+}
+
+/// One line made of the last line of the finding and the line after it could belong to either.
+#[test]
+fn a_line_that_is_like_both_sides_may_stand_anywhere_and_stays() {
+    for sent_back in [false, true] {
+        let (_dir, store) = temp_store();
+        let id = a_review(&store);
+        let (last, closing) = ("Please add a test.", "Please add a note.");
+        let first = with_prose_after(BOTH[0].1, "Then:", BOTH[1].1, closing);
+        store.put_draft_from_session(id, first, None).unwrap();
+        rewritten_to(&store, id, 2, &format!("{REWRITTEN}\n\n{last}"));
+        let one = "Please add a test and a note.";
+        let edit = change(&store, id, &format!("{last}\n\n{closing}"), one);
+        if sent_back {
+            send_back(&store, id);
+        }
+        let draft = |after: &str| with_prose_after(BOTH[0].1, "Then:", REWRITTEN, after);
+        let said = refused(store.put_draft_from_session(id, draft("Done."), Some(edit)));
+        assert!(said.contains(one), "{said}");
+        store
+            .put_draft_from_session(id, draft(one), Some(edit))
+            .unwrap();
+    }
 }
 
 /// What they do to the text after a rewritten finding never lets go of a line in it.
