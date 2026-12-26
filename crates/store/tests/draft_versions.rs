@@ -2071,10 +2071,9 @@ fn a_comment_typed_into_the_code_of_a_rewrite_has_its_place() {
     assert!(said.contains(more), "{said}");
 }
 
-/// They took out the last line of the finding and changed the line after it. Nothing says which
-/// of the two lines the new one replaced.
+/// They took out the last line of the finding and changed the line after it.
 #[test]
-fn one_line_in_the_place_of_two_may_stand_anywhere() {
+fn a_changed_closing_line_is_not_taken_for_the_last_line_of_the_finding() {
     let (_dir, store) = temp_store();
     let id = a_review(&store);
     let first = with_prose_after(BOTH[0].1, "Then:", BOTH[1].1, CLOSING);
@@ -2087,4 +2086,101 @@ fn one_line_in_the_place_of_two_may_stand_anywhere() {
     store
         .put_draft_from_session(id, as_they_left_it, Some(edit))
         .unwrap();
+}
+
+/// A new line that is not like the one that was there replaces nothing.
+#[test]
+fn a_new_line_where_the_last_one_was_may_stand_anywhere() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let first = with_prose_after(BOTH[0].1, "Then:", BOTH[1].1, CLOSING);
+    store.put_draft_from_session(id, first, None).unwrap();
+    rewritten_to(&store, id, 2, "In my words.\n\nAnd that is all.");
+    let new = "Both can wait until Monday.";
+    let edit = change(&store, id, "And that is all.", new);
+    let as_they_left_it = with_prose_after(
+        BOTH[0].1,
+        "Then:",
+        REWRITTEN,
+        &format!("{new}\n\n{CLOSING}"),
+    );
+    store
+        .put_draft_from_session(id, as_they_left_it, Some(edit))
+        .unwrap();
+}
+
+/// What they do to the text after a rewritten finding never lets go of a line in it.
+#[test]
+fn a_changed_closing_line_lets_go_of_nothing_in_the_finding() {
+    let words = "In my words.\n\nPlease add a test.";
+    for (closing, from, to, lost) in [
+        // The same line in the finding and after it.
+        (
+            "Please add a test.",
+            "Please add a test.\n\nPlease add a test.",
+            "Please add a test.\n\nPlease add two tests.",
+            "Please add a test.",
+        ),
+        // The last line corrected, one more above it, and the closing line taken out.
+        (
+            CLOSING,
+            "Please add a test.\n\nNot checked: the email.",
+            "It happens every night.\n\nPlease add a good test.",
+            "Please add a good test.",
+        ),
+        // A line added at the end, and the closing line taken out.
+        (
+            CLOSING,
+            CLOSING,
+            "It happens every night.",
+            "It happens every night.",
+        ),
+    ] {
+        let (_dir, store) = temp_store();
+        let id = a_review(&store);
+        let first = with_prose_after(BOTH[0].1, "Then:", BOTH[1].1, closing);
+        store.put_draft_from_session(id, first, None).unwrap();
+        rewritten_to(&store, id, 2, words);
+        let edit = change(&store, id, from, to);
+        send_back(&store, id);
+        let left = format!("{words}\n\n{closing}").replace(from, to);
+        let without = left.replacen(lost, "", 1);
+        let without = without
+            .replace("Please add two tests.", "")
+            .trim()
+            .to_string();
+        let draft = with_prose_after(BOTH[0].1, "Then:", &without, "Done.");
+        let said = refused(store.put_draft_from_session(id, draft, Some(edit)));
+        assert!(said.contains(lost), "{said}");
+    }
+}
+
+#[test]
+fn a_corrected_line_keeps_its_place_when_they_edit_again() {
+    for sent_back in [false, true] {
+        let (_dir, store) = temp_store();
+        let id = a_review(&store);
+        let first = with_prose_after(BOTH[0].1, "Then:", BOTH[1].1, CLOSING);
+        store.put_draft_from_session(id, first, None).unwrap();
+        rewritten_to(&store, id, 1, REWRITTEN);
+        let mine = "In my own words.";
+        let edit = change(&store, id, REWRITTEN, mine);
+        let taken_in = with_prose_after(mine, "Then:", BOTH[1].1, CLOSING);
+        store
+            .put_draft_from_session(id, taken_in, Some(edit))
+            .unwrap();
+        let closing = "Not checked: the email and the PDF.";
+        let edit = change(&store, id, CLOSING, closing);
+        if sent_back {
+            send_back(&store, id);
+        }
+        let f2 = format!("{}\n\n{mine}", BOTH[1].1);
+        let moved = with_prose_after("The agent's.", "Then:", &f2, closing);
+        let said = refused(store.put_draft_from_session(id, moved, Some(edit)));
+        assert!(said.contains("The block about F1 lacks 1 line"), "{said}");
+        let as_they_left_it = with_prose_after(mine, "Then:", BOTH[1].1, closing);
+        store
+            .put_draft_from_session(id, as_they_left_it, Some(edit))
+            .unwrap();
+    }
 }

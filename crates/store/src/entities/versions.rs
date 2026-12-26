@@ -633,7 +633,7 @@ impl Store {
             .iter()
             .flat_map(|one| split(&one.body, &one.sections, &rewritten).inside)
             .collect();
-        // What took the place of another line belongs where that one stood (DEV-1818).
+        // A corrected line belongs where the line it replaced stood (DEV-1818).
         if let Some(typed) = versions.iter().find(|one| one.version == edit.version) {
             for seq in &rewritten {
                 let Split { inside, outside } = took_the_place(&versions, typed, *seq);
@@ -688,6 +688,7 @@ impl Store {
                 .iter()
                 .flat_map(|one| &one.sections)
                 .filter(|block| block.finding_seq == Some(seq) && block.rewritten())
+                .chain(last_block(&versions, typed.version, seq).map(|(_, block)| block))
                 .flat_map(|block| block_lines(block.title.as_deref(), &block.text))
                 .collect();
             let mut inside = in_the_finding(&typed.body, seq, theirs);
@@ -1249,24 +1250,28 @@ fn from_its_heading(
     (its_lines, outside)
 }
 
-/// The lines the developer put in the place of another line, by where that line stood: in this
-/// finding, or in the text after it. The lines they replaced in the text after it are there too.
+/// The last draft before a text the developer typed in which this finding is a block of its own.
+fn last_block(
+    versions: &[DraftVersion],
+    typed: i64,
+    seq: i64,
+) -> Option<(&DraftVersion, &KeptSection)> {
+    let before = versions.iter().rev().filter(|one| one.version < typed);
+    before
+        .flat_map(|one| one.sections.iter().map(move |block| (one, block)))
+        .find(|(_, block)| block.posted && block.finding_seq == Some(seq))
+}
+
+/// The lines the developer corrected, by where the line they replaced stood: in this finding, or
+/// in the text after it. The lines they replaced in the text after it are there too.
 ///
-/// The last draft in which the finding is a block of its own says where it ended. Only as many new lines as old ones
-/// between two lines they left alone say which took the place of which. Any other change could
-/// be either, and is in neither set.
+/// The last draft in which the finding is a block of its own says where it ended. A new line
+/// replaced an old one when both are between the same two lines that were left alone, and are
+/// alike. When it is like lines on both sides, or like none, it could be either, and is in
+/// neither set. A line of the block is never in the text after it, also when it stands there too.
 fn took_the_place(versions: &[DraftVersion], typed: &DraftVersion, seq: i64) -> Split {
     let mut found = Split::default();
-    let before = versions
-        .iter()
-        .rev()
-        .filter(|one| one.version < typed.version)
-        .find_map(|one| {
-            let mut blocks = one.sections.iter();
-            let block = blocks.find(|block| block.posted && block.finding_seq == Some(seq))?;
-            Some((one, block))
-        });
-    let Some((before, block)) = before else {
+    let Some((before, block)) = last_block(versions, typed.version, seq) else {
         return found;
     };
     let of_block: Vec<String> = lines(&block.text).iter().map(|line| same(line)).collect();
@@ -1284,18 +1289,35 @@ fn took_the_place(versions: &[DraftVersion], typed: &DraftVersion, seq: i64) -> 
         .into_iter()
         .chain([(was.len(), is.len())])
     {
-        if next_old - old == next_new - new {
-            for (at, line) in (old..next_old).zip(&is[new..next_new]) {
-                if at < end {
-                    found.inside.insert(line.clone());
-                } else {
-                    found.outside.extend([line.clone(), was[at].clone()]);
-                }
+        for line in &is[new..next_new] {
+            let replaced = (old..next_old).filter(|at| alike(&was[*at], line));
+            let (in_it, after_it): (Vec<usize>, Vec<usize>) = replaced.partition(|at| *at < end);
+            if after_it.is_empty() && !in_it.is_empty() {
+                found.inside.insert(line.clone());
+            } else if in_it.is_empty() && !after_it.is_empty() {
+                found.outside.insert(line.clone());
+                found
+                    .outside
+                    .extend(after_it.iter().map(|at| was[*at].clone()));
             }
         }
         (old, new) = (next_old + 1, next_new + 1);
     }
+    found.outside.retain(|line| !theirs.contains(line));
     found
+}
+
+/// Whether one line can be the other one corrected: they share at least half of their words.
+fn alike(one: &str, other: &str) -> bool {
+    let words = |line: &str| -> BTreeSet<String> {
+        line.split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let (one, other) = (words(one), words(other));
+    let shared = one.intersection(&other).count();
+    shared > 0 && shared * 2 >= one.len().max(other.len())
 }
 
 /// Where the lines are that two texts share, in the same order in both.
