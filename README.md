@@ -731,7 +731,8 @@ Lines they only put in another order are an edit too. The session has to have re
 the order is not enforced, because Review Desk orders the findings itself.
 
 The words they gave a finding with Rewrite have to stay in that finding: under another one, or in the
-text around them, they do not count. Other lines may move.
+text around them, they do not count. A line they correct in the editor belongs where the line it
+replaced stood. Other lines may move.
 
 A session cannot take a finding with their words in it out of the draft. If the developer cuts or
 rewrites the finding afterwards, that counts, and the older words are not asked for any more. When a
