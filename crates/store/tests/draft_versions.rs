@@ -1779,3 +1779,136 @@ fn a_row_or_a_grade_they_changed_for_a_rewritten_finding_is_let_through() {
         .unwrap();
     assert_eq!(written.not_in.len(), 2, "{:?}", written.not_in);
 }
+
+const CLOSING: &str = "Not checked: the email.";
+
+/// Prose, F1, a paragraph, F2 and a closing line. A block without a heading says nothing about
+/// where the finding before it ends.
+fn with_prose_after(f1: &str, between: &str, f2: &str, closing: &str) -> NewDraft {
+    NewDraft {
+        sections: Some(vec![
+            NewDraftSection::prose(AGENTS),
+            NewDraftSection::finding(1, "Title 1", f1),
+            NewDraftSection::prose(between),
+            NewDraftSection::finding(2, "Title 2", f2),
+            NewDraftSection::prose(closing),
+        ]),
+        ..blocks("", &[])
+    }
+}
+
+#[test]
+fn text_after_a_rewritten_finding_is_not_asked_for_in_it() {
+    let between = "Both have the same cause.";
+    let (new_between, new_closing) = (
+        "Both have one and the same cause.",
+        "Not checked: the email and the PDF.",
+    );
+    for sent_back in [false, true] {
+        let (_dir, store) = temp_store();
+        let id = a_review(&store);
+        let first = with_prose_after(BOTH[0].1, between, BOTH[1].1, CLOSING);
+        store.put_draft_from_session(id, first, None).unwrap();
+        let theirs = ["In my words.", "In my words too."];
+        for (seq, text) in [(1, theirs[0]), (2, theirs[1])] {
+            let decision = Decision {
+                text: Some(text.to_string()),
+                ..Decision::of(FindingDecision::Rewrite)
+            };
+            store
+                .decide_finding(id, seq, &decision, Actor::Developer)
+                .unwrap();
+        }
+        let body = store.get_draft(id).unwrap().body;
+        let text = body
+            .replace(between, new_between)
+            .replace(CLOSING, new_closing);
+        store.save_edited_draft(id, typed(text), None).unwrap();
+        let edit = store.draft_edit(id).unwrap().unwrap().version;
+        if sent_back {
+            send_back(&store, id);
+        }
+        let swapped = with_prose_after(theirs[1], new_between, theirs[0], new_closing);
+        let said = refused(store.put_draft_from_session(id, swapped, Some(edit)));
+        assert!(said.contains("The block about F1 lacks"), "{said}");
+        let as_they_left_it = with_prose_after(theirs[0], new_between, theirs[1], new_closing);
+        store
+            .put_draft_from_session(id, as_they_left_it, Some(edit))
+            .unwrap();
+    }
+}
+
+#[test]
+fn a_line_of_a_rewrite_they_put_into_a_section_of_their_own_may_stay_there() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), None)
+        .unwrap();
+    let words = "In my words.\n\nThis belongs to all of it.";
+    let decision = Decision {
+        text: Some(words.to_string()),
+        ..Decision::of(FindingDecision::Rewrite)
+    };
+    store
+        .decide_finding(id, 2, &decision, Actor::Developer)
+        .unwrap();
+    let section = "### In general\n\nThis belongs to all of it.";
+    let body = store.get_draft(id).unwrap().body;
+    let text = body.replace("This belongs to all of it.", section);
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    let edit = store.draft_edit(id).unwrap().unwrap().version;
+    let mut draft = blocks(AGENTS, &[BOTH[0], (2, "In my words.")]);
+    let sections = draft.sections.as_mut().unwrap();
+    sections.push(NewDraftSection::prose(section));
+    store.put_draft_from_session(id, draft, Some(edit)).unwrap();
+}
+
+/// A line they typed between two lines of the rewrite is in the finding without a doubt.
+#[test]
+fn a_line_typed_into_the_middle_of_a_rewrite_has_its_place() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), None)
+        .unwrap();
+    rewrite(&store, id, "In my words.\n\nAnd that is all.");
+    let more = "It happens every night.";
+    let body = store.get_draft(id).unwrap().body;
+    let text = body.replace(REWRITTEN, &format!("{REWRITTEN}\n\n{more}"));
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    let edit = store.draft_edit(id).unwrap().unwrap().version;
+    let f2 = format!("{}\n\n{more}", BOTH[1].1);
+    let moved = [(1, "In my words.\n\nAnd that is all."), (2, f2.as_str())];
+    let said = refused(store.put_draft_from_session(id, blocks(AGENTS, &moved), Some(edit)));
+    assert!(said.contains("“It happens every night.”"), "{said}");
+}
+
+/// The end of a code block looks the same in the finding and in the prose after it, so it does
+/// not show where the finding ends.
+#[test]
+fn code_after_a_rewritten_finding_is_not_asked_for_in_it() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let closing = "Run this:\n\n```sh\nmake check\n```";
+    let first = with_prose_after(BOTH[0].1, "Then:", BOTH[1].1, closing);
+    store.put_draft_from_session(id, first, None).unwrap();
+    let theirs = "In my words.\n\n```sh\nsend twice\n```";
+    let decision = Decision {
+        text: Some(theirs.to_string()),
+        ..Decision::of(FindingDecision::Rewrite)
+    };
+    store
+        .decide_finding(id, 2, &decision, Actor::Developer)
+        .unwrap();
+    let new_closing = closing.replace("Run this:", "Run this before the merge:");
+    let body = store.get_draft(id).unwrap().body;
+    let text = body.replace(closing, &new_closing);
+    assert_ne!(text, body);
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    let edit = store.draft_edit(id).unwrap().unwrap().version;
+    let as_they_left_it = with_prose_after(BOTH[0].1, "Then:", theirs, &new_closing);
+    store
+        .put_draft_from_session(id, as_they_left_it, Some(edit))
+        .unwrap();
+}

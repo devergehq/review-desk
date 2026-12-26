@@ -665,11 +665,10 @@ impl Store {
             .collect())
     }
 
-    /// The lines of an edit that belong to a finding the developer rewrote, by finding: a
-    /// session has to keep them there (DEV-1810).
+    /// The lines that have to stay in a finding the developer rewrote, by finding (DEV-1810).
     ///
     /// Where they left a line is what counts. One they moved out of the finding themselves, or
-    /// typed somewhere else, may stand anywhere.
+    /// typed somewhere else, may stand anywhere, and so may one that could be either.
     fn lines_with_a_place(&self, review_id: i64, edit: &DraftEdit) -> Result<Places> {
         let versions = self.draft_versions(review_id)?;
         let Some(typed) = versions.iter().find(|one| one.version == edit.version) else {
@@ -677,21 +676,13 @@ impl Store {
         };
         let mut places = Places::new();
         for seq in self.rewritten_in_the_text(review_id, edit, &versions)? {
-            let Split {
-                mut inside,
-                outside,
-            } = split(&typed.body, &typed.sections, &BTreeSet::from([seq]));
-            // The text does not say whose a line is when the finding is a comment on the code, or
-            // when the line is under a heading in the finding. The block they rewrote does.
-            inside.extend(
-                versions
-                    .iter()
-                    .flat_map(|one| &one.sections)
-                    .filter(|block| block.finding_seq == Some(seq) && block.rewritten())
-                    .flat_map(|block| block_lines(block.title.as_deref(), &block.text))
-                    .filter(|line| !outside.contains(line)),
-            );
-            places.insert(seq, inside);
+            let theirs: BTreeSet<String> = versions
+                .iter()
+                .flat_map(|one| &one.sections)
+                .filter(|block| block.finding_seq == Some(seq) && block.rewritten())
+                .flat_map(|block| block_lines(block.title.as_deref(), &block.text))
+                .collect();
+            places.insert(seq, in_the_finding(&typed.body, seq, theirs));
         }
         Ok(places)
     }
@@ -1190,6 +1181,47 @@ fn names(line: &str, seq: i64) -> bool {
 /// Whether a line is this finding's row of the index: `| Should · F1 | … |`.
 fn in_the_index(line: &str, seq: i64) -> bool {
     line.starts_with('|') && line.contains(&format!("· F{seq} |"))
+}
+
+/// The lines that are in this finding without a doubt, in a text the developer typed.
+///
+/// `theirs` are the lines of the blocks they rewrote. In the text nothing says where a finding
+/// ends: a paragraph after it can be a part of it or the next piece of prose. So a line that is
+/// not one of theirs is in the finding only when one of theirs still follows it there, and a
+/// heading that is not one of theirs ends the finding. A finding that is a comment on the code is
+/// not in the text at all, and then all of theirs are its lines.
+fn in_the_finding(body: &str, seq: i64, theirs: BTreeSet<String>) -> BTreeSet<String> {
+    let mut inside = BTreeSet::new();
+    let mut outside = BTreeSet::new();
+    let mut maybe = Vec::new();
+    let (mut in_it, mut code) = (false, false);
+    for line in lines(body) {
+        if line.starts_with("```") {
+            code = !code;
+        }
+        let level = line.chars().take_while(|c| *c == '#').count();
+        let line_of_theirs = theirs.contains(&same(&line));
+        if !code && (1..=3).contains(&level) {
+            in_it = headed(&line).contains(&seq) || (in_it && line_of_theirs);
+            if !in_it {
+                maybe.clear();
+            }
+        }
+        if !in_it {
+            outside.insert(same(&line));
+        } else if line_of_theirs {
+            // A line as short as the end of a code block can be in the prose after it too.
+            if words(&line) >= 3 {
+                inside.extend(maybe.drain(..));
+            }
+            inside.insert(same(&line));
+        } else {
+            maybe.push(same(&line));
+        }
+    }
+    let elsewhere = |line: &String| outside.contains(line);
+    inside.extend(theirs.into_iter().filter(|line| !elsewhere(line)));
+    inside
 }
 
 /// The lines of a draft, by whether they are about some findings.
