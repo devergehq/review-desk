@@ -510,7 +510,8 @@ impl Store {
                     // Asked of the draft as it is, not remembered from when it was written: a
                     // line can be let through then, and a decision can take one out since.
                     let posts = Posts::of(&draft, &self.draft_sections(review_id)?);
-                    let all_in = check(edit, &posts, &[]).is_ok_and(|passed| {
+                    let places = self.lines_with_a_place(review_id, edit)?;
+                    let all_in = check(edit, &places, &posts, &[]).is_ok_and(|passed| {
                         passed.came_back.is_empty()
                             && passed.not_in.is_empty()
                             && !(edit.moved && moved(&theirs.body, &draft.body))
@@ -625,21 +626,8 @@ impl Store {
         let Some(mut edit) = edit else {
             return Ok(None);
         };
-        let in_its_block: BTreeSet<i64> = self
-            .draft_sections(review_id)?
-            .into_iter()
-            .filter(|block| block.posted && block.rewritten())
-            .filter_map(|block| block.finding_seq)
-            .collect();
         let versions = self.draft_versions(review_id)?;
-        let kept = &edit.findings_kept;
-        let rewritten: BTreeSet<i64> = versions
-            .iter()
-            .flat_map(|one| &one.sections)
-            .filter(|block| block.rewritten())
-            .filter_map(|block| block.finding_seq)
-            .filter(|seq| kept.contains(seq) && !in_its_block.contains(seq))
-            .collect();
+        let rewritten = self.rewritten_in_the_text(review_id, &edit, &versions)?;
         // Every version, because a line they took out of the finding is only in an older one.
         let about: BTreeSet<String> = versions
             .iter()
@@ -652,6 +640,60 @@ impl Store {
         edit.moved = false;
         edit.meanwhile = None;
         Ok(Some(edit).filter(|edit| !edit.is_empty()))
+    }
+
+    /// The findings of an edit that the developer rewrote, and whose block does not say so any
+    /// more because a save in the editor dropped it.
+    fn rewritten_in_the_text(
+        &self,
+        review_id: i64,
+        edit: &DraftEdit,
+        versions: &[DraftVersion],
+    ) -> Result<BTreeSet<i64>> {
+        let in_its_block: BTreeSet<i64> = self
+            .draft_sections(review_id)?
+            .into_iter()
+            .filter(|block| block.posted && block.rewritten())
+            .filter_map(|block| block.finding_seq)
+            .collect();
+        Ok(versions
+            .iter()
+            .flat_map(|one| &one.sections)
+            .filter(|block| block.rewritten())
+            .filter_map(|block| block.finding_seq)
+            .filter(|seq| edit.findings_kept.contains(seq) && !in_its_block.contains(seq))
+            .collect())
+    }
+
+    /// The lines of an edit that belong to a finding the developer rewrote, by finding: a
+    /// session has to keep them there (DEV-1810).
+    ///
+    /// Where they left a line is what counts. One they moved out of the finding themselves, or
+    /// typed somewhere else, may stand anywhere.
+    fn lines_with_a_place(&self, review_id: i64, edit: &DraftEdit) -> Result<Places> {
+        let versions = self.draft_versions(review_id)?;
+        let Some(typed) = versions.iter().find(|one| one.version == edit.version) else {
+            return Ok(Places::new());
+        };
+        let mut places = Places::new();
+        for seq in self.rewritten_in_the_text(review_id, edit, &versions)? {
+            let Split {
+                mut inside,
+                outside,
+            } = split(&typed.body, &typed.sections, &BTreeSet::from([seq]));
+            // The text does not say whose a line is when the finding is a comment on the code, or
+            // when the line is under a heading in the finding. The block they rewrote does.
+            inside.extend(
+                versions
+                    .iter()
+                    .flat_map(|one| &one.sections)
+                    .filter(|block| block.finding_seq == Some(seq) && block.rewritten())
+                    .flat_map(|block| block_lines(block.title.as_deref(), &block.text))
+                    .filter(|line| !outside.contains(line)),
+            );
+            places.insert(seq, inside);
+        }
+        Ok(places)
     }
 
     /// Keep what the developer just changed, beside what they changed before.
@@ -764,8 +806,9 @@ impl Store {
         let mut let_through = LetThrough::default();
         if let Some(edit) = &edit {
             let posts = Posts::of(&draft, &self.draft_sections(review_id)?);
-            let_through =
-                check(edit, &posts, &own).map_err(|problem| refusal(review_id, edit, problem))?;
+            let places = self.lines_with_a_place(review_id, edit)?;
+            let_through = check(edit, &places, &posts, &own)
+                .map_err(|problem| refusal(review_id, edit, problem))?;
         }
         write.commit()?;
         Ok(WrittenDraft {
@@ -824,12 +867,17 @@ impl Store {
     }
 }
 
+/// The lines that have to stay in a finding, by finding, as they are compared.
+type Places = BTreeMap<i64, BTreeSet<String>>;
+
 /// What a draft posts, as lines: its body, and the comments that go on the code.
 struct Posts {
     lines: BTreeSet<String>,
     findings: BTreeSet<i64>,
     /// The title of each finding that is a block of its own.
     titles: BTreeMap<i64, String>,
+    /// The lines of each of those blocks.
+    in_blocks: Places,
 }
 
 impl Posts {
@@ -837,10 +885,14 @@ impl Posts {
         let mut text = vec![draft.body.clone()];
         let mut findings = headed(&draft.body);
         let mut titles = BTreeMap::new();
+        let mut in_blocks = Places::new();
         for block in blocks.iter().filter(|block| block.posted) {
             text.extend(block.title.clone());
             text.push(block.text.clone());
             findings.extend(block.finding_seq);
+            if let Some(seq) = block.finding_seq {
+                in_blocks.insert(seq, block_lines(block.title.as_deref(), &block.text));
+            }
             if let (Some(seq), Some(title)) = (block.finding_seq, &block.title) {
                 titles.insert(seq, same(title));
             }
@@ -852,6 +904,7 @@ impl Posts {
                 .collect(),
             findings,
             titles,
+            in_blocks,
         }
     }
 }
@@ -860,7 +913,8 @@ impl Posts {
 ///
 /// **The one place that decides it**, so that how strict it is can be changed here:
 ///
-/// - every line they added is in it, word for word;
+/// - every line they added is in it, word for word, and one they wrote for a finding with Rewrite
+///   is in that finding (`places`);
 /// - a finding they removed is not in it;
 /// - a line they removed is not in what the session wrote.
 ///
@@ -870,11 +924,28 @@ impl Posts {
 /// developer can see them.
 fn check(
     edit: &DraftEdit,
+    places: &Places,
     posts: &Posts,
     own: &[String],
 ) -> std::result::Result<LetThrough, String> {
     let mut absent: Vec<&String> = Vec::new();
     let mut not_in: Vec<String> = Vec::new();
+    for (seq, theirs) in places {
+        // Without a block there is only the whole draft to look in.
+        let Some(block) = posts.in_blocks.get(seq) else {
+            continue;
+        };
+        // Review Desk writes the heading and the row of the index itself, outside the block.
+        let gone: Vec<&String> = edit
+            .added
+            .iter()
+            .filter(|line| !names(line, *seq) && !in_the_index(line, *seq))
+            .filter(|line| theirs.contains(&same(line)) && !block.contains(&same(line)))
+            .collect();
+        if !gone.is_empty() {
+            return Err(format!("The block about F{seq} lacks {}", put_in(&gone)));
+        }
+    }
     for line in &edit.added {
         if posts.lines.contains(&same(line)) {
             continue;
@@ -893,13 +964,7 @@ fn check(
         }
     }
     if !absent.is_empty() {
-        return Err(format!(
-            "This draft lacks {} they wrote. Put {} in word for word, each on a line of its \
-             own: {}",
-            counted(absent.len()),
-            if absent.len() == 1 { "it" } else { "them" },
-            quoted(&absent)
-        ));
+        return Err(format!("This draft lacks {}", put_in(&absent)));
     }
     if let Some(seq) = edit
         .findings_removed
@@ -971,6 +1036,15 @@ fn counted(lines: usize) -> String {
     }
 }
 
+fn put_in(lines: &[&String]) -> String {
+    format!(
+        "{} they wrote. Put {} in word for word, each on a line of its own: {}",
+        counted(lines.len()),
+        if lines.len() == 1 { "it" } else { "them" },
+        quoted(lines)
+    )
+}
+
 /// The first few lines whole, because they have to be copied word for word.
 fn quoted(lines: &[&String]) -> String {
     let shown: Vec<String> = lines
@@ -990,6 +1064,16 @@ fn lines(text: &str) -> Vec<String> {
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .map(str::to_string)
+        .collect()
+}
+
+/// The lines of a finding's block, as they are compared.
+fn block_lines(title: Option<&str>, text: &str) -> BTreeSet<String> {
+    title
+        .into_iter()
+        .chain([text])
+        .flat_map(lines)
+        .map(|line| same(&line))
         .collect()
 }
 

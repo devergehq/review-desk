@@ -28,6 +28,7 @@ fn a_review(store: &Store) -> i64 {
                     lens: "correctness".to_string(),
                     severity: Severity::Should,
                     claim: claim.to_string(),
+                    why_it_matters: Some("It reaches the customer.".to_string()),
                     ..Default::default()
                 },
             )
@@ -409,6 +410,16 @@ fn rewritten_words_that_sit_on_a_code_line_outlive_a_save_in_the_editor() {
     let said = refused(store.put_draft_from_session(
         id,
         blocks(&prose, &findings("The agent's.")),
+        Some(edit),
+    ));
+    assert!(said.contains("“In my own words.”"), "{said}");
+    // In the text of the draft it is not on the line (DEV-1810).
+    let said = refused(store.put_draft_from_session(
+        id,
+        blocks(
+            &format!("{prose}\n\nIn my own words."),
+            &findings("The agent's."),
+        ),
         Some(edit),
     ));
     assert!(said.contains("“In my own words.”"), "{said}");
@@ -1638,4 +1649,133 @@ fn only_the_rewritten_finding_is_left_of_an_edit_after_a_send_back() {
     assert_eq!(left.added, [REWRITTEN]);
     assert_eq!(left.findings_kept, [1]);
     assert!(!left.moved && left.removed.is_empty(), "{left:?}");
+}
+
+// -- in the finding they wrote them for (DEV-1810) ----------------------------------
+
+/// Their words are in the draft, but under the other finding.
+fn under_f2(prose: &str, words: &str) -> NewDraft {
+    let f2 = format!("{}\n\n{words}", BOTH[1].1);
+    blocks(prose, &[(1, "The agent's."), (2, &f2)])
+}
+
+#[test]
+fn rewritten_words_under_another_finding_are_not_in_the_draft() {
+    for sent_back in [false, true] {
+        let (_dir, store) = temp_store();
+        let id = a_review(&store);
+        let edit = rewritten_and_then_edited(&store, id);
+        if sent_back {
+            send_back(&store, id);
+        }
+        let said = refused(store.put_draft_from_session(id, under_f2(MINE, REWRITTEN), Some(edit)));
+        assert!(
+            said.contains("The block about F1 lacks 1 line they wrote")
+                && said.contains(&format!("“{REWRITTEN}”")),
+            "{said}"
+        );
+        f1_keeps(&store, id, REWRITTEN, MINE);
+    }
+}
+
+/// The page asks the same check what became of their changes.
+#[test]
+fn words_they_moved_out_of_a_finding_themselves_stay_where_they_put_them() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), None)
+        .unwrap();
+    rewrite(&store, id, "In my words.\n\nThis belongs to all of it.");
+    let moving = "This belongs to all of it.";
+    let body = store.get_draft(id).unwrap().body;
+    let text = body.replace(&format!("\n\n{moving}"), "");
+    let text = text.replace(AGENTS, &format!("{AGENTS}\n\n{moving}"));
+    assert_ne!(text, body);
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    let edit = store.draft_edit(id).unwrap().unwrap().version;
+    let prose = format!("{AGENTS}\n\n{moving}");
+    store
+        .put_draft_from_session(id, blocks(&prose, &[(1, REWRITTEN), BOTH[1]]), Some(edit))
+        .unwrap();
+}
+
+#[test]
+fn a_part_of_a_rewrite_under_a_heading_of_its_own_stays_in_the_finding() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), None)
+        .unwrap();
+    let words = "In my words.\n\n### How to see it\n\nSend it twice.";
+    rewrite(&store, id, words);
+    let edit = an_edited_draft_of(&store, id);
+    let f2 = format!("{}\n\nSend it twice.", BOTH[1].1);
+    let moved = [(1, "In my words.\n\n### How to see it"), (2, f2.as_str())];
+    let said = refused(store.put_draft_from_session(id, blocks(MINE, &moved), Some(edit)));
+    assert!(said.contains("“Send it twice.”"), "{said}");
+    f1_keeps(&store, id, words, MINE);
+}
+
+/// Only the words of a rewrite have a place. What they typed into another finding may move.
+#[test]
+fn words_only_typed_into_a_finding_may_stand_under_another_one() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), None)
+        .unwrap();
+    decide(&store, id, FindingDecision::Keep);
+    let body = store.get_draft(id).unwrap().body;
+    let mine = "Nobody can tell them apart.";
+    let text = body.replace(BOTH[1].1, mine);
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    let edit = store.draft_edit(id).unwrap().unwrap().version;
+    let f1 = format!("{}\n\n{mine}", BOTH[0].1);
+    store
+        .put_draft_from_session(id, blocks(AGENTS, &[(1, &f1), (2, "See F1.")]), Some(edit))
+        .unwrap();
+}
+
+/// DEV-1811: the words of a finding that was cut are not asked for, and are again once it is
+/// raised again, also when a draft was written after a send-back in between.
+#[test]
+fn a_rewritten_finding_that_was_cut_after_a_send_back_has_its_words_when_raised_again() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let edit = rewritten_and_then_edited(&store, id);
+    f1_keeps(&store, id, REWRITTEN, MINE);
+    send_back(&store, id);
+    let act = |decision| {
+        store
+            .decide_finding(id, 1, &Decision::of(decision), Actor::Developer)
+            .unwrap()
+    };
+    act(FindingDecision::Cut);
+    store
+        .put_draft_from_session(id, blocks("Short.", &BOTH[1..]), Some(edit))
+        .unwrap();
+    act(FindingDecision::RaiseAgain);
+    f1_keeps(&store, id, REWRITTEN, "Short.");
+}
+
+/// Review Desk writes the row of the index and the heading, so they are not asked for in the block.
+#[test]
+fn a_row_or_a_grade_they_changed_for_a_rewritten_finding_is_let_through() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    store
+        .put_draft_from_session(id, blocks(AGENTS, BOTH), None)
+        .unwrap();
+    rewrite(&store, id, REWRITTEN);
+    let body = store.get_draft(id).unwrap().body;
+    let text = body
+        .replace("### Should · F1 ·", "### Blocker · F1 ·")
+        .replace("| Title 1 | Open", "| Title 1, twice | Open");
+    store.save_edited_draft(id, typed(text), None).unwrap();
+    let edit = store.draft_edit(id).unwrap().unwrap().version;
+    let written = store
+        .put_draft_from_session(id, blocks(AGENTS, &[(1, REWRITTEN), BOTH[1]]), Some(edit))
+        .unwrap();
+    assert_eq!(written.not_in.len(), 2, "{:?}", written.not_in);
 }
