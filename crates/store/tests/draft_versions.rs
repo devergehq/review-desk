@@ -2281,3 +2281,26 @@ fn a_line_typed_in_a_finding_and_after_it_stays_in_the_finding() {
         .put_draft_from_session(id, draft(&three, "Done."), Some(edit))
         .unwrap();
 }
+
+/// They took a line out of the second finding, and corrected the same line in the text after
+/// the first one. It stays out of the second finding.
+#[test]
+fn a_line_they_took_out_of_another_finding_stays_out() {
+    let (_dir, store) = temp_store();
+    let id = a_review(&store);
+    let (old, new) = ("Please add a test.", "Please add a good test.");
+    let draft = |f2: &str| with_prose_after("Mine for one.", "Done.", f2, CLOSING);
+    let first = with_prose_after(BOTH[0].1, old, BOTH[1].1, CLOSING);
+    store.put_draft_from_session(id, first, None).unwrap();
+    rewritten_to(&store, id, 1, "Mine for one.");
+    let with_it = format!("{REWRITTEN}\n\n{old}");
+    rewritten_to(&store, id, 2, &with_it);
+    change(&store, id, &with_it, REWRITTEN);
+    let edit = change(&store, id, old, new);
+    send_back(&store, id);
+    let said = refused(store.put_draft_from_session(id, draft(&with_it), Some(edit)));
+    assert!(said.contains(old), "{said}");
+    store
+        .put_draft_from_session(id, draft(REWRITTEN), Some(edit))
+        .unwrap();
+}
