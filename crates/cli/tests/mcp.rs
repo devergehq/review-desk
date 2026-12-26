@@ -790,21 +790,71 @@ fn no_answer_to_a_tool_names_a_shell_command() {
     );
 }
 
+/// A repository that files screenshots by ticket, and a review with none: the way out that the
+/// tool names is a tool, and it works.
+#[test]
+fn a_draft_that_needs_a_ticket_says_which_tool_gives_it() {
+    let desk = Desk::new();
+    let repo = "example/larder";
+    let by_ticket = ["repo", "pr-assets", "--repo", repo, "--folder", "ticket"];
+    desk.run(&by_ticket);
+    let head = "9cf7e93";
+    let id = open_review(&desk, repo, "42", head);
+    let run = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../store/tests/fixtures/evidence/synthetic.evidence.json");
+    let run = run.to_str().unwrap();
+    desk.run(&["evidence", "put", "--review", &id, "--file", run]);
+    let claim = a_finding("It applies twice").to_string();
+    let claim = desk.write_file("finding.json", &claim);
+    let claim = claim.to_str().unwrap();
+    let cites = ["--evidence", "E-5"];
+    desk.run(
+        &[
+            &["finding", "add", "--review", &id, "--file", claim],
+            &cites[..],
+        ]
+        .concat(),
+    );
+
+    let id: i64 = id.parse().unwrap();
+    let draft =
+        json!({ "review": id, "blocks": [{ "kind": "finding", "finding": 1, "text": "Twice." }] });
+    let said = refused(&desk, "review_draft", draft.clone());
+    assert!(said.contains("`review_open` and `ticket`"), "{said}");
+    assert!(said.contains("ask the user"), "{said}");
+    assert!(for_a_shell(&said).is_empty(), "{said}");
+
+    let ticket = json!({ "repo": repo, "pr": 42, "head": head, "ticket": "BAKE-41" });
+    done(&desk, "review_open", ticket);
+    done(&desk, "review_draft", draft);
+}
+
 #[test]
 fn an_empty_find_says_what_it_leaves_out() {
     let desk = Desk::new();
     let found = done(&desk, "review_find", json!({}));
     assert_eq!(found["work"], json!([]));
-    assert!(found["note"]
-        .as_str()
-        .unwrap()
-        .contains("wait for the user"));
-    a_review(&desk);
-    let found = done(
-        &desk,
-        "review_find",
-        json!({ "repo": "acme/portal", "pr": 7 }),
+    let note = found["note"].as_str().unwrap();
+    assert!(
+        note.starts_with("No review is waiting for an agent."),
+        "{note}"
     );
+    assert!(note.contains("a question for you"), "{note}");
+
+    // Work in one repository: the list of another claims nothing about it.
+    open_review(&desk, "acme/portal", "7", "aaaa111");
+    let found = done(&desk, "review_find", json!({}));
+    assert_eq!(found["work"].as_array().unwrap().len(), 1, "{found}");
+    assert!(found["note"].is_null(), "{found}");
+    let found = done(&desk, "review_find", json!({ "repo": "acme/other" }));
+    let note = found["note"].as_str().unwrap();
+    assert!(
+        note.starts_with("No review in this repository is waiting"),
+        "{note}"
+    );
+
+    let one = json!({ "repo": "acme/portal", "pr": 7 });
+    let found = done(&desk, "review_find", one);
     assert!(found["note"].is_null(), "{found}");
 }
 

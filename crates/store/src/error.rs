@@ -366,6 +366,9 @@ fn draft_edited(review_id: i64, version: i64, problem: Option<&str>, shell: bool
     }
 }
 
+/// How the command line gives a review its ticket. [`StoreError::for_a_tool`] finds it by this.
+pub(crate) const GIVE_THE_TICKET: &str = "Give it with `review open --ticket`";
+
 impl StoreError {
     /// What a session is told that called a tool: the same, without what only a shell can use.
     pub fn for_a_tool(&self) -> String {
@@ -376,7 +379,29 @@ impl StoreError {
                 problem,
             } => draft_edited(*review_id, *version, problem.as_deref(), false),
             // `--to` names the message that a reply answers. The tool calls it `message`.
-            StoreError::NotTheContract { .. } => self.to_string().replace("(--to)", "(`message`)"),
+            StoreError::NotTheContract { field, rule } => StoreError::NotTheContract {
+                field: field.clone(),
+                rule: rule.replace("(--to)", "(`message`)"),
+            }
+            .to_string(),
+            // No tool sets how a repository files its screenshots, so that is for the user.
+            StoreError::InvalidValue {
+                field,
+                value,
+                expected,
+            } => match expected.split_once(GIVE_THE_TICKET) {
+                Some((why, _)) => StoreError::InvalidValue {
+                    field,
+                    value: value.clone(),
+                    expected: format!(
+                        "{why}Give it with `review_open` and `ticket`, on the same head. Or ask \
+                         the user whether this repository should file its screenshots by pull \
+                         request"
+                    ),
+                }
+                .to_string(),
+                None => self.to_string(),
+            },
             _ => self.to_string(),
         }
     }

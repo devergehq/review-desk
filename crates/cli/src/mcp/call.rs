@@ -15,24 +15,29 @@ use crate::error::{CliError, Result};
 /// The most characters in one answer. Claude Code puts one above 50,000 in a file.
 const MOST: usize = 48_000;
 
-/// An empty list alone does not say whether there are no reviews, or none for an agent.
-const NOTHING_WAITS: &str = "Nothing waits for an agent. Reviews that wait for the user are not \
-listed here. With `repo` and `pr` you get every round of one pull request.";
+/// What an empty list leaves out, which the list alone does not say.
+const LEFT_OUT: &str = "Reviews that wait for the user are not listed, and one of them can hold \
+a question for you: see the `messages` part of review_read. With `repo` and `pr` you get every \
+round of one pull request.";
 
 /// Do what a tool was called for. The error is the text the session reads.
 pub(super) fn call(name: &str, given: &Value) -> std::result::Result<String, String> {
     let given = check::fitting(name, given)?;
     done(name, &given).map_err(|error| {
-        let said = match &error {
-            CliError::Store(error) => error.for_a_tool(),
-            other => other.to_string(),
-        };
+        let said = for_a_tool(&error);
         if error.is_refusal() {
             format!("{said}. Nothing was recorded.")
         } else {
             format!("Review Desk could not do this: {said}")
         }
     })
+}
+
+fn for_a_tool(error: &CliError) -> String {
+    match error {
+        CliError::Store(error) => error.for_a_tool(),
+        other => other.to_string(),
+    }
 }
 
 fn done(name: &str, given: &Value) -> Result<String> {
@@ -93,7 +98,7 @@ fn read_as<T: DeserializeOwned>(given: Value, place: &str) -> Result<T> {
 fn at<T>(place: &str, result: Result<T>) -> Result<T> {
     result.map_err(|error| {
         if error.is_refusal() {
-            CliError::bad_input(place, error)
+            CliError::bad_input(place, for_a_tool(&error))
         } else {
             error
         }
@@ -108,6 +113,11 @@ fn find(store: &Store, given: &Value) -> Result<Value> {
         (Some(pr), Some(repo)) => Ok(review::find(store, &repo, pr)?.into_document()),
         (Some(_), None) => Err(CliError::bad_input("pr", "it needs `repo` beside it")),
         (None, repo) => {
+            let place = if repo.is_some() {
+                " in this repository"
+            } else {
+                ""
+            };
             let waiting = store.work_list(&WorkFilter {
                 review_id: None,
                 repo,
@@ -115,7 +125,9 @@ fn find(store: &Store, given: &Value) -> Result<Value> {
             let mut found =
                 json!({ "work": waiting.iter().map(work::document).collect::<Vec<_>>() });
             if waiting.is_empty() {
-                found["note"] = json!(NOTHING_WAITS);
+                found["note"] = json!(format!(
+                    "No review{place} is waiting for an agent. {LEFT_OUT}"
+                ));
             }
             Ok(found)
         }
