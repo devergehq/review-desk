@@ -626,7 +626,7 @@ fn after_a_send_back_the_refusal_says_to_read_their_text_and_their_note() {
 
     let sent = store.send_back_draft(id, "Half as long, please.", &common::shown(&store, id));
     sent.unwrap();
-    for said in refusals() {
+    for (said, by_command) in refusals().into_iter().zip([true, false]) {
         assert!(said.contains("before they sent it back"), "{said}");
         assert!(
             said.contains("Their words may change now, except in"),
@@ -634,12 +634,17 @@ fn after_a_send_back_the_refusal_says_to_read_their_text_and_their_note() {
         );
         assert!(!said.contains("Take their changes in"), "{said}");
         assert!(!said.contains("cannot stay"), "{said}");
-        // Each way it names is there, and together they show the text and the note.
+        assert!(said.contains("`draft` part of review_read"), "{said}");
+        // Each command it names is there, and together they show the text and the note. The
+        // tool's answer names none.
         let commands: Vec<&str> = said
             .split('`')
             .filter_map(|part| part.strip_prefix("review-desk "))
             .collect();
-        assert_eq!(commands.len(), 2, "{said}");
+        assert_eq!(commands.len(), if by_command { 2 } else { 0 }, "{said}");
+        if !by_command {
+            continue;
+        }
         let [text, note] = [0, 1].map(|n| {
             let words: Vec<&str> = commands[n].split_whitespace().collect();
             desk.run(&words)
@@ -700,6 +705,157 @@ fn after_a_send_back_a_finding_they_rewrote_keeps_their_words() {
         "{body}"
     );
     assert!(!body.contains("to repair"), "{body}");
+}
+
+/// What in this text is for a shell: a command of the program, or a flag.
+fn for_a_shell(text: &str) -> Vec<String> {
+    let words: Vec<&str> = text
+        .split(|c: char| c.is_whitespace() || "`(),.:;\"".contains(c))
+        .collect();
+    let named = words
+        .windows(2)
+        .filter(|w| ["review-desk", "rulebook"].contains(&w[0]) && !w[1].is_empty())
+        .map(|w| w.join(" "));
+    let flags = words
+        .iter()
+        .filter(|w| w.starts_with("--") && w.len() > 2)
+        .map(|w| w.to_string());
+    named.chain(flags).collect()
+}
+
+#[test]
+fn no_answer_to_a_tool_names_a_shell_command() {
+    assert_eq!(
+        for_a_shell("`review-desk draft show --review 1`, or review_read"),
+        ["review-desk draft", "--review"]
+    );
+    let look = |desk: &Desk, tool: &str, given: Value, says: &str| {
+        let (text, _) = call_with(desk, None, tool, given.clone());
+        assert!(text.contains(says), "{tool} {given}: {text}");
+        let named = for_a_shell(&text);
+        assert!(named.is_empty(), "{tool} {given} names {named:?}: {text}");
+    };
+
+    let desk = Desk::new();
+    let id = a_decided_review(&desk);
+    for (tool, given) in every_call(id) {
+        look(&desk, tool, given, "");
+    }
+    // Refused for its arguments, for a review that is not there, and by the store.
+    for tool in tools(&desk) {
+        look(
+            &desk,
+            tool["name"].as_str().unwrap(),
+            json!({ "nonsense": 1 }),
+            "Nothing was done",
+        );
+    }
+    look(&desk, "review_read", json!({ "review": 99 }), "99");
+    look(
+        &desk,
+        "review_read",
+        json!({ "review": id, "parts": ["handover"] }),
+        "draft",
+    );
+    look(
+        &desk,
+        "review_findings",
+        json!({ "review": id, "change": [{ "finding": 1, "disposition": "suppressed", "reason": "x" }] }),
+        "the developer has decided",
+    );
+    let working = json!({ "kind": "working", "headline": "Reading the code", "activity": ["Reading the tests"] });
+    look(
+        &desk,
+        "review_message",
+        json!({ "review": id, "step": "draft", "answer": working }),
+        "(`message`)",
+    );
+
+    // After the developer edited the draft, and after they sent it back.
+    let desk = Desk::new();
+    let id = a_review(&desk);
+    let typed = NewDraft {
+        body: "All of it mine.".to_string(),
+        status: DraftStatus::Ready,
+        lint: None,
+        sections: None,
+    };
+    desk.store().save_edited_draft(id, typed, None).unwrap();
+    let again = json!({ "review": id, "blocks": blocks() });
+    look(
+        &desk,
+        "review_draft",
+        again,
+        "To read it: the `draft` part of review_read",
+    );
+}
+
+/// A repository that files screenshots by ticket, and a review with none: the way out that the
+/// tool names is a tool, and it works.
+#[test]
+fn a_draft_that_needs_a_ticket_says_which_tool_gives_it() {
+    let desk = Desk::new();
+    let repo = "example/larder";
+    let by_ticket = ["repo", "pr-assets", "--repo", repo, "--folder", "ticket"];
+    desk.run(&by_ticket);
+    let head = "9cf7e93";
+    let id = open_review(&desk, repo, "42", head);
+    let run = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../store/tests/fixtures/evidence/synthetic.evidence.json");
+    let run = run.to_str().unwrap();
+    desk.run(&["evidence", "put", "--review", &id, "--file", run]);
+    let claim = a_finding("It applies twice").to_string();
+    let claim = desk.write_file("finding.json", &claim);
+    let claim = claim.to_str().unwrap();
+    let cites = ["--evidence", "E-5"];
+    desk.run(
+        &[
+            &["finding", "add", "--review", &id, "--file", claim],
+            &cites[..],
+        ]
+        .concat(),
+    );
+
+    let id: i64 = id.parse().unwrap();
+    let draft =
+        json!({ "review": id, "blocks": [{ "kind": "finding", "finding": 1, "text": "Twice." }] });
+    let said = refused(&desk, "review_draft", draft.clone());
+    assert!(said.contains("`review_open` and `ticket`"), "{said}");
+    assert!(said.contains("ask the user"), "{said}");
+    assert!(for_a_shell(&said).is_empty(), "{said}");
+
+    let ticket = json!({ "repo": repo, "pr": 42, "head": head, "ticket": "BAKE-41" });
+    done(&desk, "review_open", ticket);
+    done(&desk, "review_draft", draft);
+}
+
+#[test]
+fn an_empty_find_says_what_it_leaves_out() {
+    let desk = Desk::new();
+    let found = done(&desk, "review_find", json!({}));
+    assert_eq!(found["work"], json!([]));
+    let note = found["note"].as_str().unwrap();
+    assert!(
+        note.starts_with("No review is waiting for an agent."),
+        "{note}"
+    );
+    assert!(note.contains("a question for you"), "{note}");
+
+    // Work in one repository: the list of another claims nothing about it.
+    open_review(&desk, "acme/portal", "7", "aaaa111");
+    let found = done(&desk, "review_find", json!({}));
+    assert_eq!(found["work"].as_array().unwrap().len(), 1, "{found}");
+    assert!(found["note"].is_null(), "{found}");
+    let found = done(&desk, "review_find", json!({ "repo": "acme/other" }));
+    let note = found["note"].as_str().unwrap();
+    assert!(
+        note.starts_with("No review in this repository is waiting"),
+        "{note}"
+    );
+
+    let one = json!({ "repo": "acme/portal", "pr": 7 });
+    let found = done(&desk, "review_find", one);
+    assert!(found["note"].is_null(), "{found}");
 }
 
 #[test]

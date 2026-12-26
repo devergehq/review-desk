@@ -26,7 +26,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::error::{Result, StoreError};
+use crate::error::{Result, StoreError, GIVE_THE_TICKET};
 use crate::evidence::find_secrets;
 use crate::Store;
 
@@ -292,7 +292,7 @@ fn folder(style: PrAssetsFolder, pr: i64, ticket: Option<&str>, repo: &str) -> R
                     expected: format!(
                         "a ticket key on this review: {repo} files review screenshots under \
                          pr-assets/<ticket>/, and this review cites a screenshot but has no \
-                         ticket. Give it with `review open --ticket` on the same head, or set the repository \
+                         ticket. {GIVE_THE_TICKET} on the same head, or set the repository \
                          back with `repo pr-assets --repo {repo} --folder pr`"
                     ),
                 });
