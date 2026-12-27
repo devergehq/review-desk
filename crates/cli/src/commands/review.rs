@@ -195,7 +195,7 @@ pub enum ReviewCommand {
         #[arg(long = "ledger", value_name = "ID")]
         ledger: Option<String>,
         /// The dispatcher's own session. Without it, the session this command runs in.
-        /// It does not count on a call from another Mac: that Mac says which session it is.
+        /// It does not count when the Millryte app says who is calling.
         #[arg(long = "session", value_name = "ID")]
         session: Option<String>,
     },
@@ -620,8 +620,10 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
                 "{}{}\n{}",
                 show_lines(&full),
                 taken.map_or(String::new(), |taken| format!(
-                    "\n  taken by {}, session {}, at {}",
-                    taken.mac_name, taken.session, taken.taken_at
+                    "\n  taken on {}, {}, at {}",
+                    taken.mac_name,
+                    taken.agent(),
+                    taken.taken_at
                 )),
                 super::provenance::show_lines(&provenance, &findings_by_path)
             );

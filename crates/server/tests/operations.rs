@@ -342,8 +342,8 @@ pub fn call(
         // Taken first, because there is nothing to release otherwise.
         Operation::ReleaseReview { .. } => {
             let caller = review_desk_store::Caller {
-                mac: None,
                 session: Some("s-1".to_string()),
+                ..Default::default()
             };
             let taken = harness
                 .store

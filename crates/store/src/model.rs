@@ -844,9 +844,32 @@ pub struct Taken {
     pub mac_name: String,
     /// Whether whoever asked is on that Mac.
     pub same_mac: bool,
-    /// The session of the dispatcher that took it.
-    pub session: String,
+    /// The Allele project and workspace of the dispatcher, or `None` outside Allele.
+    pub project: Option<String>,
+    pub workspace: Option<String>,
+    /// Its session. In Allele it is only shown: it changes after `/clear`.
+    pub session: Option<String>,
     pub taken_at: Timestamp,
+}
+
+impl Taken {
+    /// Where it is, for whoever asked: `Laptop`, or another session on their own Mac.
+    pub fn by_whom(&self) -> &str {
+        if self.same_mac {
+            "another session on this Mac"
+        } else {
+            &self.mac_name
+        }
+    }
+
+    /// The dispatcher in a few words: `bakery/9f2c1a7b`, or its session outside Allele.
+    pub fn agent(&self) -> String {
+        match (&self.project, &self.workspace, &self.session) {
+            (Some(project), Some(workspace), _) => format!("{project}/{workspace}"),
+            (None, Some(workspace), _) => workspace.clone(),
+            (_, None, session) => format!("session {}", session.as_deref().unwrap_or("unknown")),
+        }
+    }
 }
 
 /// What became of a call that wanted a review.
@@ -855,9 +878,9 @@ pub struct Taken {
 pub enum TakeOutcome {
     /// It was free, and this call took it.
     Taken,
-    /// This Mac and session had it already. Nothing was taken twice.
+    /// This dispatcher had it already. Nothing was taken twice.
     AlreadyYours,
-    /// Somebody else has it, on another Mac or in another session of this one.
+    /// Somebody else has it, on another Mac or another dispatcher on this one.
     Held,
 }
 
@@ -868,6 +891,9 @@ pub struct TakenReview {
     /// Who has it now, which is the caller unless `outcome` is [`TakeOutcome::Held`].
     pub taken: Taken,
     pub review: Review,
+    /// Whether anybody has begun on it, as on `review open`: work that somebody started by
+    /// hand, or that a session left behind. Look at that session before starting another.
+    pub started: bool,
     /// As on [`OpenedReview`]. False and `None` when somebody else has the review.
     pub created: bool,
     pub head_moved_from: Option<String>,

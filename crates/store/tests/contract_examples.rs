@@ -1815,6 +1815,8 @@ fn review_detail(store: &Store, review_id: i64) -> Value {
         "not_for_signing".to_string(),
         not_for_signing_document(store.not_for_signing(review_id).expect("the standing")),
     );
+    // The server's: only a page on another Mac is refused.
+    document.insert("release_refused".to_string(), Value::Null);
     document.insert(
         "taken".to_string(),
         store
@@ -2034,7 +2036,10 @@ fn dispatcher() -> Caller {
             id: "key-b".to_string(),
             name: "Laptop".to_string(),
             here: false,
+            sign_off: false,
         }),
+        project: Some("bakery".to_string()),
+        workspace: Some("9f2c1a7b".to_string()),
         session: Some("0b6c2f1e-6a55-4c39-9d3e-2f1f5f0f6a10".to_string()),
     }
 }
@@ -2043,6 +2048,8 @@ fn taken_document(taken: &Taken) -> Value {
     json!({
         "id": taken.id,
         "mac_name": taken.mac_name,
+        "project": taken.project,
+        "workspace": taken.workspace,
         "session": taken.session,
         "taken_at": taken.taken_at,
     })

@@ -5,7 +5,8 @@ mod common;
 
 use common::{db_path, posted, temp_store};
 use review_desk_store::{
-    newest_version, Caller, CallingMac, ReviewFacts, Store, StoreError, TakeOutcome, TakenReview,
+    newest_version, Caller, CallingMac, OutOfPlay, ReviewFacts, ReviewLinks, Store, StoreError,
+    TakeOutcome, TakenReview,
 };
 use rusqlite::Connection;
 use tempfile::TempDir;
@@ -14,8 +15,8 @@ const REPO: &str = "acme/portal";
 
 fn never_joined(session: &str) -> Caller {
     Caller {
-        mac: None,
         session: Some(session.to_string()),
+        ..Default::default()
     }
 }
 
@@ -25,8 +26,10 @@ fn on(id: &str, name: &str, here: bool, session: &str) -> Caller {
             id: id.to_string(),
             name: name.to_string(),
             here,
+            sign_off: false,
         }),
         session: Some(session.to_string()),
+        ..Default::default()
     }
 }
 
@@ -137,7 +140,8 @@ fn another_session_on_the_same_mac_does_not_get_it_and_can_release_it() {
     let held = take(&store, "aaa1111", &never_joined("s-2")).unwrap();
     assert_eq!(held.outcome, TakeOutcome::Held);
     assert!(held.taken.same_mac);
-    assert_eq!(held.taken.session, "s-1");
+    assert_eq!(held.taken.session.as_deref(), Some("s-1"));
+    assert_eq!(held.taken.mac_name, "this Mac", "no other one is known");
 
     assert!(store
         .release_review(1, &never_joined("s-2"))
@@ -145,6 +149,38 @@ fn another_session_on_the_same_mac_does_not_get_it_and_can_release_it() {
         .is_some());
     let now = take(&store, "aaa1111", &never_joined("s-2")).unwrap();
     assert_eq!(now.outcome, TakeOutcome::Taken);
+}
+
+#[test]
+fn in_allele_the_workspace_says_who_it_is_and_the_session_does_not() {
+    let (dir, store) = temp_store();
+    let in_workspace = |workspace: &str, session: Option<&str>| Caller {
+        project: Some("bakery".to_string()),
+        workspace: Some(workspace.to_string()),
+        session: session.map(str::to_string),
+        ..laptop()
+    };
+    take(&store, "aaa1111", &in_workspace("9f2c1a7b", Some("s-1"))).unwrap();
+    let before = rows(&dir);
+
+    // `/clear` gives a new session, and a call may name none.
+    for session in [Some("s-2"), None] {
+        let again = take(&store, "aaa1111", &in_workspace("9f2c1a7b", session)).unwrap();
+        assert_eq!(again.outcome, TakeOutcome::AlreadyYours, "{session:?}");
+    }
+    // Another workspace with the same session, the same workspace on another Mac, and an
+    // agent outside Allele with the same session.
+    let elsewhere = Caller {
+        mac: studio().mac,
+        ..in_workspace("9f2c1a7b", Some("s-1"))
+    };
+    let outside = on("key-b", "Laptop", false, "s-1");
+    for other in [in_workspace("0000aaaa", Some("s-1")), elsewhere, outside] {
+        let held = take(&store, "aaa1111", &other).unwrap();
+        assert_eq!(held.outcome, TakeOutcome::Held, "{other:?}");
+        assert_eq!(held.taken.agent(), "bakery/9f2c1a7b");
+    }
+    assert_eq!(rows(&dir), before);
 }
 
 #[test]
@@ -196,6 +232,81 @@ fn a_commit_the_pull_request_has_moved_on_from_opens_no_round() {
         Err(StoreError::OldHead { .. })
     ));
     assert_eq!(rows(&dir), before);
+}
+
+#[test]
+fn a_posted_review_that_nobody_took_is_not_started_again() {
+    let (dir, store) = temp_store();
+    let review = store.open_review(REPO, 7, "aaa1111").unwrap().review;
+    posted(&store, review.id);
+    let before = rows(&dir);
+    assert!(matches!(
+        take(&store, "aaa1111", &studio()),
+        Err(StoreError::AlreadyPosted { review_id: 1 })
+    ));
+    let by_id = store.take_review(1, &studio(), &ReviewFacts::default(), None);
+    assert!(matches!(by_id, Err(StoreError::AlreadyPosted { .. })));
+    assert_eq!(rows(&dir), before);
+    // A new commit is a round of its own.
+    assert_eq!(take(&store, "bbb2222", &studio()).unwrap().review.round, 2);
+}
+
+#[test]
+fn the_answer_says_when_somebody_is_at_work_on_it_already() {
+    let (_dir, store) = temp_store();
+    assert!(!take(&store, "aaa1111", &studio()).unwrap().started);
+
+    let other = store.open_review(REPO, 8, "aaa1111").unwrap().review;
+    store
+        .set_review_links(
+            other.id,
+            ReviewLinks {
+                session_id: Some("working-now".to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let facts = ReviewFacts::default();
+    let won = store
+        .take_review(other.id, &studio(), &facts, None)
+        .unwrap();
+    assert_eq!((won.outcome, won.started), (TakeOutcome::Taken, true));
+    assert_eq!(won.review.session_id.as_deref(), Some("working-now"));
+    assert!(
+        store
+            .take_review(other.id, &laptop(), &facts, None)
+            .unwrap()
+            .started
+    );
+}
+
+#[test]
+fn a_commit_that_was_pushed_back_can_be_taken_after_it_is_opened() {
+    let (_dir, store) = temp_store();
+    store.open_review(REPO, 7, "aaa1111").unwrap();
+    store.open_review(REPO, 7, "bbb2222").unwrap();
+    let refused = take(&store, "aaa1111", &studio()).unwrap_err();
+    assert!(refused
+        .to_string()
+        .contains("run `review open` with that commit first"));
+    store.open_review(REPO, 7, "aaa1111").unwrap();
+    assert_eq!(
+        take(&store, "aaa1111", &studio()).unwrap().outcome,
+        TakeOutcome::Taken
+    );
+}
+
+/// It does not decide whether a pull request is worth a review: the dispatcher reads that.
+#[test]
+fn a_draft_pull_request_can_be_taken_and_the_answer_says_that_it_is_out_of_play() {
+    let (_dir, store) = temp_store();
+    store.open_review(REPO, 7, "aaa1111").unwrap();
+    store
+        .set_pr_out_of_play(REPO, 7, Some(OutOfPlay::Draft))
+        .unwrap();
+    let won = take(&store, "aaa1111", &studio()).unwrap();
+    assert_eq!(won.outcome, TakeOutcome::Taken);
+    assert!(won.review.out_of_play_at.is_some());
 }
 
 #[test]

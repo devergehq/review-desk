@@ -23,7 +23,7 @@ pub enum CliError {
 
     /// Somebody else has the review that was to be taken -- DEV-2002. A refusal, so that a
     /// caller that looks only at the exit code starts nothing.
-    #[error("nothing was taken: review {} is taken by {}, session {}", .0.review.id, .0.taken.mac_name, .0.taken.session)]
+    #[error("nothing was taken: review {} is taken by {}, {}", .0.review.id, .0.taken.by_whom(), .0.taken.agent())]
     Held(Box<TakenReview>),
 
     /// The harvester refused, or could not read GitHub. An absent or logged-out `gh`
@@ -93,6 +93,12 @@ impl CliError {
             CliError::BadInput { .. } | CliError::Held(_) => true,
             CliError::Json(_) | CliError::Assets { .. } => false,
         }
+    }
+
+    /// True when the app says who is calling in words this build cannot read. The agreement
+    /// with the app gives that an exit code of its own.
+    pub fn is_unknown_caller(&self) -> bool {
+        matches!(self, CliError::Store(StoreError::UnknownCaller { .. }))
     }
 
     /// This failure as the one JSON document `--json` promises, on any exit code.

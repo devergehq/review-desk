@@ -1071,7 +1071,7 @@ step.** A dispatcher that takes nothing works as before.
 review-desk review take --repo acme/portal --pr 777 --head 4f1a9c2 \
   --title "Give a scheduled export its own context" --ledger ledger-9f2 --json
 # {"outcome":"taken","taken":{"id":4,"mac":"…","mac_name":"Laptop","same_mac":true,
-#  "session":"…","taken_at":1791520282},"review":{"id":13,…},"created":true,
+#  "project":"bakery","workspace":"9f2c1a7b","session":"…","taken_at":1791520282},"review":{"id":13,…},"started":false,"created":true,
 #  "head_moved_from":null}
 ```
 
@@ -1079,19 +1079,27 @@ The review is opened when the desk does not hold it yet. `--review ID` takes one
 
 | `outcome` | Exit | What it means | Start a session? |
 | -- | -- | -- | -- |
-| `taken` | 0 | It was free and is yours | Yes |
-| `already_yours` | 0 | This Mac and session took it before; nothing was taken twice | Only if you know that none was started |
-| `held` | 1 | Somebody else has it. `taken.mac_name` and `taken.session` say who, and `taken.same_mac` whether that is on this Mac. Nothing about the review was changed | No |
+| `taken` | 0 | It was free and is yours | Yes, unless `started` is true |
+| `already_yours` | 0 | The same dispatcher took it before; nothing was taken twice | Only if you know that none was started |
+| `held` | 1 | Somebody else has it. `taken.mac_name` and `taken.workspace` say who, and `taken.same_mac` whether that is on this Mac. Nothing about the review was changed | No |
 
-Every other refusal is exit 1 as well, without an `outcome` and with its reason in
+**`started` is true when somebody has begun on it already**: a session started by hand, one
+from before dispatchers took reviews, or one that ended halfway. Look at `review.session_id`
+in Allele first. Start a session only when that one is gone.
+
+**A draft or merged pull request can be taken.** Whether one is worth a review is for the
+dispatcher to read, from `review.out_of_play_at` and `review.pr_state` or from GitHub.
+
+**`MILLRYTE_CALLER` that cannot be read ends every command with exit 78**, before a store is
+opened. Every other refusal is exit 1 as well, without an `outcome` and with its reason in
 `error.code`:
 
 | `error.code` | Why nothing was taken |
 | -- | -- |
-| `old_head` | The pull request has moved on from that commit. A dispatcher can hold a request for hours, and `review open` would start a new round for it |
+| `old_head` | The pull request has moved on from that commit. A dispatcher can hold a request for hours, and `review open` would start a new round for it. After a push back to that very commit, run `review open` with it first |
+| `already_posted` | The review of this commit is posted. A new commit opens a new round |
 | `dismissed_review` | The developer dismissed it |
-| `no_session` | The call names no session. Two dispatchers on one Mac are told apart by it |
-| `unknown_caller` | Who is calling could not be read |
+| `no_session` | The call names no workspace and no session, so two dispatchers could not be told apart |
 | `usage` | The arguments do not fit, or this Review Desk is older than the command |
 
 **It stays taken until somebody releases it. Never because time passed**: a time limit could
@@ -1099,7 +1107,7 @@ start the same review twice.
 
 - The Mac that took it, for when no session could be started: `review-desk review release
   --review 13`. `outcome` is `released`, or `not_taken` when nobody has it. Another Mac is
-  refused, with `taken_elsewhere`. The session is not compared, so a dispatcher that was
+  refused, with `taken_elsewhere`. The dispatcher is not compared, so a dispatcher that was
   started again can release what the one before it took.
 - The developer, on the review's page, for a Mac that is switched off. No command and no
   agent tool does that.
@@ -1112,9 +1120,13 @@ request was picked up. A review that is taken cannot be deleted before it is rel
 permission to start: only `review take` decides.
 
 **Who is calling** is read in one place, `crates/store/src/caller.rs`. The Millryte app hands
-it over in `MILLRYTE_CALLER`. On a call from another Mac nothing else counts, `--session`
-included. Without the variable the call was made on this Mac, by `--session` or else by
-`CLAUDE_CODE_SESSION_ID`.
+it over in `MILLRYTE_CALLER`, and then nothing else counts, `--session` included. Without the
+variable the call was made on this Mac. The folder says which Allele workspace it is, and
+`--session` or else `CLAUDE_CODE_SESSION_ID` says the session.
+
+**The same dispatcher is the same Mac and the same Allele workspace.** Its session id is only
+shown, because it changes after `/clear`. Outside Allele there is no workspace, and the session
+is compared.
 
 ### Asking what is waiting
 

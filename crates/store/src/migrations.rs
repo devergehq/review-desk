@@ -2278,11 +2278,16 @@ CREATE TABLE review_takings (
     review_id   INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
     -- Null for one made before this Mac was joined with another. See `macs`.
     mac         TEXT REFERENCES macs (id),
-    session     TEXT    NOT NULL CHECK (length(trim(session)) > 0),
+    -- The dispatcher: its Allele workspace, or its session when it works outside Allele. The
+    -- session of one in Allele is only shown, because it changes after `/clear`.
+    project     TEXT,
+    workspace   TEXT,
+    session     TEXT,
     taken_at    INTEGER NOT NULL,
     released_at INTEGER,
     released_by TEXT CHECK (released_by IN ('mac', 'developer')),
-    CHECK ((released_at IS NULL) = (released_by IS NULL))
+    CHECK ((released_at IS NULL) = (released_by IS NULL)),
+    CHECK (workspace IS NOT NULL OR session IS NOT NULL)
 );
 CREATE UNIQUE INDEX review_takings_one_holder
     ON review_takings (review_id) WHERE released_at IS NULL;
@@ -2303,6 +2308,10 @@ CREATE UNIQUE INDEX macs_one_has_unnamed_rows ON macs (has_unnamed_rows)
 -- Two new tables: no row that is there changes. To undo it, which loses the takings and
 -- nothing else:
 --   DROP TABLE review_takings; DROP TABLE macs; PRAGMA user_version = 34;
+--
+-- When this step gets another number, the undo above and its test in `tests/taking.rs` name
+-- the one before it, and have to change too. Two steps with one number do not: a store that
+-- ran the other one skips this one.
 "#,
     },
 ];

@@ -110,7 +110,7 @@ first column. Nine rules it keeps, each in the file that holds it:
   look: on a row of its own under the wordmark, and in the bar under 700px. It is the server's last answer, asked
   every five seconds, and nothing at all while there is none. *Not signed in* is pressed to read
   how to sign in. It decides nothing: the server checks every sign-off. `SignInTag.vue`.
-- **Who took a review is one line under the session's**, on every tab (DEV-2002): *Taken by*
+- **Who took a review is one line under the session's**, on every tab (DEV-2002): *Taken on*
   the Mac, since when, and *Release it*, which asks once more. Nothing at all when nobody took
   it. `TakenBy.vue`.
 - **The conversation's column holds *Ask this review*** on a review's pages (DEV-1333): the

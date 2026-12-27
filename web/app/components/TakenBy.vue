@@ -22,6 +22,12 @@ const taken = computed(() => props.detail.taken ?? null)
 const askedAbout = ref<number | null>(null)
 const asking = computed(() => taken.value != null && askedAbout.value === taken.value.id)
 
+/** The dispatcher: its Allele workspace, or its session when it works outside Allele. */
+const dispatcher = computed(() => {
+  const { project, workspace, session } = taken.value ?? {}
+  return workspace ? [project, workspace].filter(Boolean).join('/') : session
+})
+
 const working = ref(false)
 const said = ref<DeskNotice | null>(null)
 
@@ -46,15 +52,15 @@ async function release() {
       class="line"
     >
       <span>
-        <strong>Taken by {{ taken.mac_name }}</strong>
+        <strong>Taken on {{ taken.mac_name }}</strong>
         · {{ sinceLabel(taken.taken_at) }}
       </span>
       <span
         class="who"
-        title="The dispatcher's session"
-      >{{ taken.session }}</span>
+        title="The dispatcher that took it"
+      >{{ dispatcher }}</span>
       <DeskButton
-        v-if="!asking"
+        v-if="!asking && !detail.release_refused"
         kind="secondary"
         @click="askedAbout = taken.id; said = null"
       >
@@ -62,15 +68,22 @@ async function release() {
       </DeskButton>
     </div>
 
+    <p
+      v-if="taken && detail.release_refused"
+      class="refused rd-note rd-measure"
+    >
+      {{ detail.release_refused }}.
+    </p>
+
     <div
-      v-if="taken && asking"
+      v-if="taken && asking && !detail.release_refused"
       class="ask"
       role="group"
       aria-label="Release this review"
     >
       <p class="rd-note rd-measure">
-        Another dispatcher can then take it and start a session. A session that
-        {{ taken.mac_name }} already started is not stopped.
+        Another dispatcher can then take it and start a session. A session
+        already started on {{ taken.mac_name }} is not stopped.
       </p>
       <DeskButton
         kind="primary"
@@ -128,6 +141,11 @@ async function release() {
 .who {
   font-family: var(--rd-font-mono);
   font-size: 12.5px;
+}
+
+.refused {
+  margin: 0;
+  padding: 0 16px;
 }
 
 .ask {

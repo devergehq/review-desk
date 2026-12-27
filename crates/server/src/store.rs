@@ -185,8 +185,8 @@ impl Records {
     }
 
     /// Who has this review, if a dispatcher took it. For the page, which is on no Mac.
-    pub fn taken(&self, id: i64) -> Result<Option<Taken>, ApiError> {
-        self.with(|store| store.taken(id, &Caller::default()))
+    pub fn taken(&self, id: i64, caller: &Caller) -> Result<Option<Taken>, ApiError> {
+        self.with(|store| store.taken(id, caller))
     }
 
     /// Release a review the page showed as taken. `POST /reviews/{id}/release`.

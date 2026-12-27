@@ -10,9 +10,9 @@ use serde_json::{json, Value};
 /// What the app hands over for a call from this Mac.
 fn caller(mac: &str, name: &str, here: bool, session: Value) -> String {
     json!({
-        "format": 1, "mac": mac, "mac_name": name, "here": here, "project": "portal",
-        "workspace": "9f2c1a7b", "session": session, "agent": null, "sign_off": false,
-        "call": "c-1",
+        "format": 1, "mac": mac, "mac_name": name, "here": here, "project": null,
+        "workspace": null, "session": session, "agent": {"floor": null, "rulebook": null},
+        "sign_off": false, "call": "c-1", "lost": [],
     })
     .to_string()
 }
@@ -22,6 +22,8 @@ fn run_as(desk: &Desk, caller: Option<&str>, arguments: &[&str]) -> (i32, Value)
     let mut command = desk.command();
     command.env_remove("CLAUDE_CODE_SESSION_ID");
     command.env_remove("MILLRYTE_CALLER");
+    // A folder outside Allele, wherever the tests run.
+    command.current_dir(desk.db().parent().unwrap());
     if let Some(caller) = caller {
         command.env("MILLRYTE_CALLER", caller);
     }
@@ -160,6 +162,11 @@ fn a_mac_that_was_never_joined_takes_with_its_own_session() {
     assert_eq!(run_as(&desk, None, &one).1["outcome"], "already_yours");
     let (code, held) = run_as(&desk, None, &two);
     assert_eq!((code, &held["taken"]["same_mac"]), (1, &json!(true)));
+    let message = held["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("taken by another session on this Mac"),
+        "{message}"
+    );
 
     let (code, refused) = run_as(&desk, None, TAKE);
     assert_eq!((code, &refused["error"]["code"]), (1, &json!("no_session")));
@@ -173,33 +180,72 @@ fn a_call_from_another_mac_cannot_say_who_it_is() {
     let (_, won) = run_as(&desk, Some(&laptop), &made_up);
     assert_eq!(won["taken"]["session"], "s-b");
 
-    let desk = Desk::new();
-    for (handed, code) in [
-        (caller("key-b", "Laptop", false, Value::Null), "no_session"),
-        ("{}".to_string(), "unknown_caller"),
-        ("not json".to_string(), "unknown_caller"),
-        (String::new(), "unknown_caller"),
-        (
-            r#"{"format":1,"here":false,"session":"s"}"#.to_string(),
-            "unknown_caller",
-        ),
-        (
-            r#"{"format":2,"mac":"key-b","here":false,"session":"s"}"#.to_string(),
-            "unknown_caller",
-        ),
-    ] {
-        let (exit, refused) = run_as(&desk, Some(&handed), &made_up);
-        assert_eq!(
-            (exit, &refused["error"]["code"]),
-            (1, &json!(code)),
-            "{handed}"
-        );
+    // Nor on the Mac with the records, once the app says who calls.
+    for here in [true, false] {
+        let desk = Desk::new();
+        let nameless = caller("key-b", "Laptop", here, Value::Null);
+        let (exit, refused) = run_as(&desk, Some(&nameless), &made_up);
+        assert_eq!((exit, &refused["error"]["code"]), (1, &json!("no_session")));
+        assert!(desk
+            .store()
+            .list_reviews("acme/portal", 7)
+            .unwrap()
+            .is_empty());
     }
-    assert!(desk
-        .store()
-        .list_reviews("acme/portal", 7)
-        .unwrap()
-        .is_empty());
+}
+
+#[test]
+fn a_caller_that_cannot_be_read_ends_every_command_with_78_before_a_store_is_opened() {
+    let desk = Desk::new();
+    for handed in [
+        "",
+        "{}",
+        "not json",
+        r#"{"format":1,"here":false,"session":"s"}"#,
+        r#"{"format":2,"mac":"key-b","here":false,"session":"s"}"#,
+    ] {
+        for arguments in [
+            TAKE,
+            &["review", "release", "--review", "1"],
+            &["work", "list"],
+        ] {
+            let (exit, refused) = run_as(&desk, Some(handed), arguments);
+            assert_eq!(
+                (exit, &refused["error"]["code"]),
+                (78, &json!("unknown_caller")),
+                "{handed}: {arguments:?}"
+            );
+        }
+    }
+    assert!(!desk.db().exists(), "a store was made");
+}
+
+/// Never joined: the folder says which Allele session it is, also after `/clear`.
+#[test]
+fn on_one_mac_the_allele_folder_says_which_dispatcher_it_is() {
+    let desk = Desk::new();
+    let take_in = |workspace: &str, session: &str| {
+        let folder = desk
+            .db()
+            .parent()
+            .unwrap()
+            .join(".allele/sessions/bakery")
+            .join(workspace);
+        std::fs::create_dir_all(&folder).unwrap();
+        let output = desk
+            .command()
+            .env_remove("MILLRYTE_CALLER")
+            .env("CLAUDE_CODE_SESSION_ID", session)
+            .current_dir(folder)
+            .args(TAKE)
+            .arg("--json")
+            .output()
+            .unwrap();
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()["outcome"].clone()
+    };
+    assert_eq!(take_in("9f2c1a7b", "s-1"), "taken");
+    assert_eq!(take_in("9f2c1a7b", "s-2"), "already_yours");
+    assert_eq!(take_in("0000aaaa", "s-1"), "held");
 }
 
 #[test]

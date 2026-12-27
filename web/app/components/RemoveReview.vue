@@ -244,7 +244,7 @@ async function remove() {
         v-if="neverStarted && detail.taken"
         class="rd-note rd-measure"
       >
-        <strong>{{ detail.taken.mac_name }} has taken this review.</strong>
+        <strong>This review is taken on {{ detail.taken.mac_name }}.</strong>
         Release it before you delete it.
       </p>
       <template v-else-if="neverStarted">

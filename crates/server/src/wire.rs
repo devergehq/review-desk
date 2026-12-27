@@ -127,6 +127,8 @@ pub fn taken(taken: &Taken) -> Value {
     json!({
         "id": taken.id,
         "mac_name": taken.mac_name,
+        "project": taken.project,
+        "workspace": taken.workspace,
         "session": taken.session,
         "taken_at": rfc3339(taken.taken_at),
     })

@@ -259,6 +259,12 @@ impl Operation {
         !self.route().starts_with("GET ") && self != Operation::SignIn
     }
 
+    /// Whether another Mac needs the right to sign off for this, besides the sign-in. The
+    /// agreement with the Millryte app lists which acts do.
+    pub fn needs_sign_off_right(&self) -> bool {
+        matches!(self, Operation::ReleaseReview { .. })
+    }
+
     /// Whether this operation is held to what the developer was shown — DEV-1346.
     ///
     /// The four sign-offs. Each takes back a hash the page was served and is refused with

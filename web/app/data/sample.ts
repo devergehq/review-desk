@@ -2464,7 +2464,7 @@ function releaseReview(id: number, takingId: number): ReleasedReview {
     throw new DeskRequestError({
       code: 'changed_since_shown',
       message: `The holder of review ${id} changed while you were reading it: `
-        + `${taken == null ? 'nobody has it now' : `${taken.mac_name} has taken it since`}. `
+        + `${taken == null ? 'nobody has it now' : `it was taken on ${taken.mac_name} since`}. `
         + 'Nothing was written; read it again and review the change.',
       field: null,
       expected: null,

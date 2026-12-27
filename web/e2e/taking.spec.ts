@@ -25,6 +25,8 @@ function take(mac: string): { outcome: string, taken: { mac_name: string }, revi
     mac: `key-${mac}`,
     mac_name: mac,
     here: mac === 'Studio',
+    project: 'bakery',
+    workspace: `space-${mac}`,
     session: `session-${mac}`,
     sign_off: false,
   })
@@ -56,11 +58,11 @@ test('the developer frees a review, and only then does the other dispatcher get 
 
   await page.goto(`${desk.url}reviews/${won.review.id}`)
   const line = page.getByTestId('taken-by')
-  await expect(line).toContainText('Taken by Laptop')
+  await expect(line).toContainText('Taken on Laptop')
   await picture(page, 'taken')
 
   await line.getByRole('button', { name: 'Release it' }).click()
-  await expect(line).toContainText('A session that Laptop already started is not stopped.')
+  await expect(line).toContainText('A session already started on Laptop is not stopped.')
   expect(take('Studio').outcome, 'asking releases nothing').toBe('held')
   await picture(page, 'asked')
   await page.setViewportSize({ width: 390, height: 844 })
@@ -70,7 +72,7 @@ test('the developer frees a review, and only then does the other dispatcher get 
 
   await line.getByRole('button', { name: `Release review ${won.review.id}` }).click()
   await expect(line).toContainText('Released.')
-  await expect(line).not.toContainText('Taken by')
+  await expect(line).not.toContainText('Taken on')
   await picture(page, 'released')
 
   expect(take('Studio').outcome).toBe('taken')
@@ -95,7 +97,7 @@ test('a page that is out of date releases nobody else', async ({ page }) => {
 
   const release = line.getByRole('button', { name: `Release review ${id}` })
   if (await release.isVisible()) await release.click()
-  await expect(line).toContainText('Taken by Studio')
+  await expect(line).toContainText('Taken on Studio')
   await picture(page, 'out-of-date')
   expect(take('Laptop').outcome).toBe('held')
 })

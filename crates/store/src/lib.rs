@@ -43,7 +43,7 @@ pub use crate::answer::{
     About, Accepting, Answer, AnswerAbout, AnswerKind, Basis, FindingNumber, Point, ReplyCall,
     ReviewTab, Suggestion, SuggestionType,
 };
-pub use crate::caller::{Caller, CallingMac, CALLER_ENV_VAR};
+pub use crate::caller::{Caller, CallingMac, CALLER_ENV_VAR, CALLER_HEADER};
 pub use crate::clock::Clock;
 pub use crate::entities::brief_structure::{
     BlindPassState, BriefBlindPass, BriefDisagreement, BriefFlowBox, BriefFlowRow, BriefOpenChoice,

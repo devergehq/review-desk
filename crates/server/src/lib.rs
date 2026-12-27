@@ -568,8 +568,24 @@ async fn answer(State(desk): State<Desk>, request: Request) -> Response {
         // connection this thread is serving.
         let api = desk.api.clone();
         let cookie = developer::cookie_from(&headers);
+        // Two of them are as unreadable as a broken one: neither may win.
+        let mut callers = headers
+            .iter()
+            .filter(|(name, _)| name == review_desk_store::CALLER_HEADER)
+            .map(|(_, value)| value.clone());
+        let caller = match (callers.next(), callers.next()) {
+            (Some(_), Some(_)) => Some(String::new()),
+            (one, _) => one,
+        };
         let answered = tokio::task::spawn_blocking(move || {
-            api.answer(&method, &rest, &query, &body, cookie.as_deref())
+            api.answer(
+                &method,
+                &rest,
+                &query,
+                &body,
+                cookie.as_deref(),
+                caller.as_deref(),
+            )
         })
         .await;
 

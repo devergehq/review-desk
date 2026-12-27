@@ -593,7 +593,12 @@ paths:
         '401':
           $ref: '#/components/responses/NotTheDeveloper'
         '403':
-          $ref: '#/components/responses/WrongAddress'
+          description: |
+            `no_sign_off_right`: the page is open on another Mac, and the user has not let that
+            one sign off. Or `wrong_address`, as on every change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -2043,7 +2048,8 @@ components:
         record again and shows the change. `not_the_developer` is a `401`.
 
         `wrong_address` (`403`) and `updating` (`503`) happen only when the Millryte app runs
-        the server. After `updating` the same request can be sent again.
+        the server. `no_sign_off_right` (`403`) happens only for a page that is open on another
+        Mac, which the user has not let sign off. After `updating` the same request can be sent again.
       enum:
         - bad_request
         - invalid_value
@@ -2052,6 +2058,7 @@ components:
         - changed_since_shown
         - not_the_developer
         - wrong_address
+        - no_sign_off_right
         - updating
         - github_unavailable
         - store_unavailable
@@ -4439,7 +4446,7 @@ components:
     Taken:
       type: object
       additionalProperties: false
-      required: [id, mac_name, session, taken_at]
+      required: [id, mac_name, project, workspace, session, taken_at]
       description: Which dispatcher has a review.
       properties:
         id:
@@ -4451,12 +4458,20 @@ components:
           type: string
           minLength: 1
           description: |
-            The Mac that took it, by the name it has in the Millryte app, or "the Mac with
-            the records" when that one has never been joined with another.
+            The Mac that took it, by the name it has in the Millryte app. While that one has no
+            name there: "this Mac", or "the Mac with the records" on a page that is open on
+            another Mac.
+        project:
+          type: [string, "null"]
+          description: The Allele project of the dispatcher, or null outside Allele.
+        workspace:
+          type: [string, "null"]
+          description: |
+            The Allele workspace of the dispatcher, which it is known by, or null outside
+            Allele. Then `session` is not null.
         session:
-          type: string
-          minLength: 1
-          description: The dispatcher's session on that Mac.
+          type: [string, "null"]
+          description: The dispatcher's session. In Allele it changes while the workspace stays.
         taken_at: { type: string, format: date-time }
 
     ReleaseReviewRequest:
@@ -4517,6 +4532,12 @@ components:
           description: |
             Which dispatcher took this review, or null when none has it. Served always, not
             required, for the reason `rounds` is not.
+        release_refused:
+          type: [string, 'null']
+          description: |
+            Why the page may not release this review from the Mac it is open on, in words to
+            show in place of the button, or null when it may. Never null together with a
+            `403` `no_sign_off_right` from `releaseReview`.
         layers:
           type: array
           minItems: 7

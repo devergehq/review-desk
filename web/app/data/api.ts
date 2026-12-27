@@ -91,6 +91,7 @@ const CONTRACT_CODES = new Set([
   'changed_since_shown',
   'not_the_developer',
   'wrong_address',
+  'no_sign_off_right',
   'updating',
   'github_unavailable',
   'store_unavailable',

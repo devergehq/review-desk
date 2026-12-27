@@ -11,7 +11,7 @@ import type { ReviewDetail } from '../app/types/desk'
 
 /* Who has a review, and releasing it. The rules are the store's: `tests/taking.rs`. */
 
-const TAKEN = { id: 4, mac_name: 'Laptop', session: 's-b', taken_at: '2026-10-08T09:30:00Z' }
+const TAKEN = { id: 4, mac_name: 'Laptop', project: 'bakery', workspace: '9f2c1a7b', session: 's-b', taken_at: '2026-10-08T09:30:00Z' }
 const LATER = { ...TAKEN, id: 5, mac_name: 'Studio' }
 
 const ID = loadSource().reviews[0]!.review.id
@@ -55,7 +55,8 @@ describe('who has a review', () => {
 
   it('names the Mac, and releases it on the second press', async () => {
     const page = await mountSuspended(TakenBy, { props: { detail: await now() } })
-    expect(page.text()).toContain('Taken by Laptop')
+    expect(page.text()).toContain('Taken on Laptop')
+    expect(page.text()).toContain('bakery/9f2c1a7b')
     await button(page, 'Release it')!.trigger('click')
     await settle()
     expect((await now()).taken, 'the first press only asks').toEqual(TAKEN)
@@ -66,7 +67,20 @@ describe('who has a review', () => {
 
     await page.setProps({ detail: await now() })
     expect(page.text()).toContain('Released.')
-    expect(page.text()).not.toContain('Taken by')
+    expect(page.text()).not.toContain('Taken on')
+  })
+
+  it('shows the session of a dispatcher outside Allele', async () => {
+    await deskWith({ ...TAKEN, project: null, workspace: null })
+    const page = await mountSuspended(TakenBy, { props: { detail: await now() } })
+    expect(page.text()).toContain('s-b')
+  })
+
+  it('says where to switch signing off on, in place of the button', async () => {
+    const detail = { ...await now(), release_refused: 'Laptop may not sign off. Switch that on' }
+    const page = await mountSuspended(TakenBy, { props: { detail } })
+    expect(page.text()).toContain('Laptop may not sign off. Switch that on.')
+    expect(page.findAll('button')).toHaveLength(0)
   })
 
   it('releases nothing when somebody else took it since the page was read', async () => {
@@ -74,7 +88,7 @@ describe('who has a review', () => {
     await deskWith(LATER)
     await askAndRelease(page)
     expect((await now()).taken).toEqual(LATER)
-    expect(page.text()).toContain('Studio has taken it since')
+    expect(page.text()).toContain('it was taken on Studio since')
   })
 
   it('drops the question when the page is read again and shows another holder', async () => {
