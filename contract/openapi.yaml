@@ -4962,7 +4962,7 @@ components:
     DraftScreenshot:
       type: object
       additionalProperties: false
-      required: [finding_seq, id, run, head_sha, caption, file, asset_path, raw_url, refused]
+      required: [finding_seq, id, run, head_sha, caption, file, asset_path, raw_url, page_url, refused]
       description: One cited screenshot of a posted finding, and where it goes at sign-off.
       properties:
         finding_seq: { type: integer }
@@ -4978,12 +4978,20 @@ components:
           description: Where it is committed under the `pr-assets` branch, `pr-62/E-105-confirm-withdraw.png`.
         raw_url:
           type: string
-          description: The address the posted review links, on raw.githubusercontent.com.
+          description: |
+            The address the posted review links, on raw.githubusercontent.com. Not used when
+            `page_url` is set.
+        page_url:
+          type: [string, 'null']
+          description: |
+            The item on the run's evidence page, `<artifact_url>#E-105`, when the repository
+            takes links and not images. The review links it there and nothing is committed.
+            Null when the image itself is attached.
         refused:
           type: [string, 'null']
           description: |
             Why it is not attached — a credential in its item, named by where it is, or
-            its file no longer on this machine — or null when it is. A refused screenshot
+            its file no longer on this machine, or no page to link — or null when it is. A refused screenshot
             is not in the body and is never committed; the screen names it under
             *Screenshots, checked for secrets*.
 

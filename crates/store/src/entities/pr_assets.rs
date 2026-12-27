@@ -18,6 +18,12 @@
 //! the element it was cut to — and the same check `evidence put` runs on the document runs
 //! on it; a file no longer on this machine cannot be committed. Either way the screenshot is
 //! left out of the body and named, never posted as a broken or a leaking image.
+//!
+//! **A repository may take no images at all** (`repo pr-assets --folder link`): a client's,
+//! say, where a branch of screenshots is not ours to add. Its findings carry a link to the
+//! item on the run's page instead, and nothing is committed. The page stays as private as its
+//! owner keeps it, so sharing it with the pull request's author is the developer's to do. A run
+//! with no page has nothing to link, and the Draft's check says so rather than dropping it.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -52,7 +58,11 @@ pub struct PostedShot {
     pub asset_path: String,
     /// `https://raw.githubusercontent.com/<repo>/pr-assets/<asset_path>`.
     pub raw_url: String,
-    /// Why it is not attached: a credential in its item, or no file. `None` when attached.
+    /// The item on the run's page, `<artifact_url>#E-12`, when the repository takes links and
+    /// not images. The review then links this, and nothing is committed.
+    pub page_url: Option<String>,
+    /// Why it is not attached: a credential in its item, no file to commit, or no page to
+    /// link. `None` when attached.
     pub refused: Option<String>,
 }
 
@@ -63,19 +73,24 @@ impl PostedShot {
 
     /// The two lines a finding carries for it, under its text: the image, then its caption
     /// in small type — the id and the run, as S25 draws it.
+    ///
+    /// The same with a link in the image's place when the repository takes no images.
     pub fn markdown(&self) -> String {
+        let (mark, url) = match &self.page_url {
+            Some(page) => ("", page),
+            None => ("!", &self.raw_url),
+        };
         format!(
-            "![{id} · {caption}]({url})\n<sub>{id} · run {run} at {sha}</sub>",
+            "{mark}[{id} · {caption}]({url})\n<sub>{id} · run {run} at {sha}</sub>",
             id = self.id,
             caption = self.caption.replace(['[', ']'], ""),
-            url = self.raw_url,
             run = self.run,
             sha = short(&self.head_sha),
         )
     }
 }
 
-/// Which folder of `pr-assets` a repository's review screenshots go in.
+/// Which folder of `pr-assets` a repository's review screenshots go in, or that none do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PrAssetsFolder {
@@ -83,6 +98,8 @@ pub enum PrAssetsFolder {
     Pr,
     /// The review's ticket key, `BAKE-41/`, as `bakery/storefront` does.
     Ticket,
+    /// None: the repository takes no images, and a finding links the run's page instead.
+    Link,
 }
 
 impl PrAssetsFolder {
@@ -90,6 +107,7 @@ impl PrAssetsFolder {
         match self {
             PrAssetsFolder::Pr => "pr",
             PrAssetsFolder::Ticket => "ticket",
+            PrAssetsFolder::Link => "link",
         }
     }
 
@@ -97,10 +115,12 @@ impl PrAssetsFolder {
         match value {
             "pr" => Ok(PrAssetsFolder::Pr),
             "ticket" => Ok(PrAssetsFolder::Ticket),
+            "link" => Ok(PrAssetsFolder::Link),
             other => Err(StoreError::InvalidValue {
                 field: "pr_assets_folder",
                 value: other.to_string(),
-                expected: "pr (pr-<n>/, the default) or ticket (the review's ticket key)"
+                expected: "pr (pr-<n>/, the default), ticket (the review's ticket key) or link \
+                           (no images: a link to the evidence page)"
                     .to_string(),
             }),
         }
@@ -134,7 +154,7 @@ impl Store {
              ON CONFLICT (repo) DO UPDATE SET
                  pr_assets_folder = excluded.pr_assets_folder,
                  updated_at       = excluded.updated_at",
-            params![repo, folder.as_str(), self.now()],
+            params![crate::normalise::repo(repo), folder.as_str(), self.now()],
         )?;
         Ok(folder)
     }
@@ -154,9 +174,9 @@ pub(crate) fn shots_by_finding(
     conn: &Connection,
     review_id: i64,
 ) -> Result<BTreeMap<i64, Vec<PostedShot>>> {
-    let Some((document, dir, row_head)) = conn
+    let Some((document, dir, row_head, page)) = conn
         .query_row(
-            "SELECT document, dir, head_sha FROM evidence_runs
+            "SELECT document, dir, head_sha, artifact_url FROM evidence_runs
              WHERE review_id = ?1 ORDER BY run_n DESC LIMIT 1",
             params![review_id],
             |row| {
@@ -164,6 +184,7 @@ pub(crate) fn shots_by_finding(
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
+                    row.get::<_, Option<String>>(3)?,
                 ))
             },
         )
@@ -219,12 +240,17 @@ pub(crate) fn shots_by_finding(
         let caption = item["caption"].as_str().unwrap_or(&id).to_string();
         let asset_path = format!("{folder}/{id}-{}.png", slug(&caption));
         let source = Path::new(&dir).join(file);
+        let page_url = match style {
+            PrAssetsFolder::Link => page.as_deref().map(|page| item_on_page(page, &id)),
+            PrAssetsFolder::Pr | PrAssetsFolder::Ticket => None,
+        };
         shots.entry(seq).or_default().push(PostedShot {
             finding_seq: seq,
             raw_url: format!(
                 "https://raw.githubusercontent.com/{repo}/{PR_ASSETS_BRANCH}/{asset_path}"
             ),
-            refused: refusal(item, &source),
+            refused: refusal(style, item, &source, page_url.as_deref()),
+            page_url,
             id,
             run,
             head_sha: heads.get(&run).copied().unwrap_or(&row_head).to_string(),
@@ -237,8 +263,21 @@ pub(crate) fn shots_by_finding(
     Ok(shots)
 }
 
-/// Why a screenshot cannot be attached, or `None`.
-fn refusal(item: &Value, source: &Path) -> Option<String> {
+/// Where one item is on the run's page: `<page>#E-12`, which opens it there. A `(` or `)` in
+/// the address would end the markdown link early, so it is escaped.
+fn item_on_page(page: &str, id: &str) -> String {
+    let page = page.split('#').next().unwrap_or(page);
+    format!("{}#{id}", page.replace('(', "%28").replace(')', "%29"))
+}
+
+/// Why a screenshot cannot be attached, or `None`. The secret check comes first in every
+/// style: a link carries the caption too.
+fn refusal(
+    style: PrAssetsFolder,
+    item: &Value,
+    source: &Path,
+    page_url: Option<&str>,
+) -> Option<String> {
     if let Some(found) = find_secrets(item).first() {
         let at = found.at.trim_start_matches('$').trim_start_matches('.');
         return Some(format!(
@@ -247,17 +286,27 @@ fn refusal(item: &Value, source: &Path) -> Option<String> {
             if at.is_empty() { "the item" } else { at }
         ));
     }
+    // A link needs the page, and not this machine's copy of the file.
+    if style == PrAssetsFolder::Link {
+        return page_url.is_none().then(|| {
+            "this repository takes links and not images, and the run has no page to link \
+             (`evidence put --artifact`)"
+                .to_string()
+        });
+    }
     if !source.is_file() {
         return Some("file no longer on this machine".to_string());
     }
     None
 }
 
+/// Read under the name the record keys every repository on, whatever case it was typed in: a
+/// setting saved as `Acme/Portal` and looked up as `acme/portal` would do nothing and not say so.
 fn folder_style(conn: &Connection, repo: &str) -> Result<PrAssetsFolder> {
     let held: Option<String> = conn
         .query_row(
             "SELECT pr_assets_folder FROM repository_settings WHERE repo = ?1",
-            params![repo],
+            params![crate::normalise::repo(repo)],
             |row| row.get(0),
         )
         .optional()?;
@@ -275,7 +324,8 @@ fn folder_style(conn: &Connection, repo: &str) -> Result<PrAssetsFolder> {
 /// ticket (`review open --ticket` on the same head) or set the repository back to `pr`.
 fn folder(style: PrAssetsFolder, pr: i64, ticket: Option<&str>, repo: &str) -> Result<String> {
     match style {
-        PrAssetsFolder::Pr => Ok(format!("pr-{pr}")),
+        // `link` files nothing; the path is only what it would have been.
+        PrAssetsFolder::Pr | PrAssetsFolder::Link => Ok(format!("pr-{pr}")),
         PrAssetsFolder::Ticket => {
             let key: String = ticket
                 .unwrap_or_default()

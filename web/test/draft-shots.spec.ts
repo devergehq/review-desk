@@ -6,7 +6,7 @@ const RAW = 'https://raw.githubusercontent.com/acme/portal/pr-assets'
 function shot(id: string, finding_seq: number, folder = 'pr-62', refused: string | null = null): DraftScreenshot {
   return {
     finding_seq, id, run: 3, head_sha: '1c94be7', caption: 'Withdraw', file: `shots/${id}.png`,
-    asset_path: `${folder}/${id}-withdraw.png`, raw_url: `${RAW}/${folder}/${id}-withdraw.png`, refused,
+    asset_path: `${folder}/${id}-withdraw.png`, raw_url: `${RAW}/${folder}/${id}-withdraw.png`, page_url: null, refused,
   }
 }
 
@@ -53,6 +53,20 @@ describe('the screenshots a draft carries (DEV-1554, S25)', () => {
   it('says it was committed once posted', () => {
     expect(shotsNotice([shot('E-1', 1)], 'acme/portal', true))
       .toBe('E-1 was committed to pr-assets/pr-62/ in acme/portal, and the review links it.')
+  })
+
+  it('says a repository that takes links gets no image, and who can open them', () => {
+    const linked = (id: string, refused: string | null = null) =>
+      ({ ...shot(id, 1, 'pr-62', refused), page_url: `https://pages.test/run#${id}` })
+    const shots = [linked('E-1'), linked('E-2')]
+    expect(shotsNotice(shots, 'acme/portal', false))
+      .toBe('The review links E-1 and E-2 on the evidence page. No image is committed to acme/portal. Only people the page is shared with can open them.')
+    expect(shotsNotice([linked('E-1')], 'acme/portal', true)).not.toContain('committed to pr-assets')
+    expect(shotFolders(shots)).toEqual([])
+    expect(shotsCheck(shots)).toEqual({ value: '2 to link', failing: false, refused: [] })
+    expect(shotsCheck([linked('E-1'), linked('E-2', 'a token')])!.value).toBe('1 to link, 1 not')
+    const body = `[E-1](${shots[0]!.page_url})`
+    expect(previewShots(body, shots, () => '/local')).toBe(body)
   })
 
   it('leaves a refused image out of the notice', () => {
