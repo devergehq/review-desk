@@ -217,6 +217,7 @@ watch(() => route.fullPath, () => {
         <span class="rd-visually-hidden">Menu</span>
       </button>
       <span class="topbar-name">Review Desk</span>
+      <SignInTag />
       <SampleDataBadge />
       <!--
         **Ask opens the conversation**, on a review's pages: the bar is the one thing on a
@@ -448,6 +449,7 @@ watch(() => route.fullPath, () => {
 
   .menu {
     display: inline-flex;
+    flex: none;
     align-items: center;
     justify-content: center;
     width: var(--rd-control-min);
@@ -469,8 +471,12 @@ watch(() => route.fullPath, () => {
    * the app is that one element.
    */
   .topbar-name {
+    min-width: 0;
+    overflow: hidden;
     font-size: var(--rd-type-lead);
     font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .topbar :deep(.badge) {

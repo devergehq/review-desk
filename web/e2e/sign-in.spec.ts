@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 
 import { expect, test, type Page } from './test'
 
-import { fresh, scratch, serve, stop, type Serving } from './harness'
+import { fresh, openAFreshReview, scratch, serve, stop, type Serving } from './harness'
 
 /*
  * **A sign-in link works when the page is already open** — DEV-1676. Run in Chrome and in
@@ -306,5 +306,197 @@ test('an answer from before the sign-in does not undo it', async ({ page }) => {
   for (let look = 0; look < 15; look += 1) {
     await page.waitForTimeout(200)
     expect(await ended(page).count()).toBe(0)
+    expect(await says(page).count()).toBe(1)
   }
+})
+
+/*
+ * **Whether you are signed in is always on the page** — DEV-1941: at the head of the sidebar,
+ * and in the bar on a phone. It says neither when the desk does not answer.
+ */
+const says = (page: Page) => page.getByText('Signed in', { exact: true }).filter({ visible: true })
+const saysNot = (page: Page) => page.getByRole('button', { name: 'Not signed in' })
+const DEVELOPER = '**/api/v1/developer'
+
+for (const [name, viewport] of [['wide', { width: 1440, height: 900 }], ['a phone', { width: 390, height: 844 }]] as const) {
+  test(`every page says whether you are signed in, ${name}`, async ({ page, browser }) => {
+    const { reviewId } = openAFreshReview(database, 'Give a scheduled export its own context')
+    const paths = ['', 'rules', ...['', '/understanding', '/findings', '/draft', '/replies'].map(tab => `reviews/${reviewId}${tab}`)]
+    const other = await (await browser.newContext({ viewport })).newPage()
+    await page.setViewportSize(viewport)
+    await page.goto(`${desk.url}#sign-in=${link}`)
+    for (const path of paths) {
+      await page.goto(`${desk.url}${path}`)
+      await expect(says(page), path).toHaveCount(1)
+      await expect(saysNot(page), path).toHaveCount(0)
+      await other.goto(`${desk.url}${path}`)
+      await expect(saysNot(other), path).toHaveCount(1)
+      await expect(says(other), path).toHaveCount(0)
+    }
+    await other.context().close()
+  })
+}
+
+test('"Not signed in" says how to sign in, and signing in takes that away', async ({ page }) => {
+  await page.goto(desk.url)
+  await start(page).fill(pasted)
+  const how = page.getByText('To sign in, open the link that').filter({ visible: true })
+  await expect(saysNot(page)).toHaveAttribute('aria-expanded', 'false')
+  await expect(how).toHaveCount(0)
+  await saysNot(page).click()
+  await expect(how).toHaveText('To sign in, open the link that review-desk serve printed. '
+    + 'A link works once: restart it for a new one.')
+  await page.keyboard.press('Escape')
+  await expect(how).toHaveCount(0)
+  await expect(saysNot(page)).toBeFocused()
+  await saysNot(page).click()
+  await expect(how).toHaveCount(1)
+  await start(page).click()
+  await expect(how).toHaveCount(0)
+
+  await saysNot(page).click()
+  await follow(page, link)
+  await expect(says(page)).toBeVisible()
+  await expect(how).toHaveCount(0)
+  await expect(saysNot(page)).toHaveCount(0)
+  await expect(start(page)).toHaveValue(pasted)
+})
+
+test('run by the app, it sends you to the Millryte menu', async ({ page }) => {
+  await page.route(DEVELOPER, route => route.fulfill({ json: { developer: false, ended: false, app: true } }))
+  await page.goto(desk.url)
+  await saysNot(page).click()
+  await expect(page.getByText('To sign in, click Review Desk in the Millryte menu.').filter({ visible: true })).toBeVisible()
+})
+
+test('after a restart an open page stops saying "Signed in", and says it again after a new link', async ({ page }) => {
+  await page.goto(`${desk.url}#sign-in=${link}`)
+  await start(page).fill(pasted)
+  await expect(says(page)).toBeVisible()
+  const next = await restart()
+  await expect(saysNot(page)).toBeVisible({ timeout: 8_000 })
+  await expect(says(page)).toHaveCount(0)
+  await expect(start(page)).toHaveValue(pasted)
+  await follow(page, next)
+  await expect(says(page)).toBeVisible()
+  await expect(start(page)).toHaveValue(pasted)
+})
+
+test('a desk that cannot be reached is said to be neither, however it fails', async ({ page }) => {
+  await page.goto(`${desk.url}#sign-in=${link}`)
+  await start(page).fill(pasted)
+  await expect(says(page)).toBeVisible()
+  const neither = async (within: number) => {
+    await expect(says(page)).toHaveCount(0, { timeout: within })
+    await expect(saysNot(page)).toHaveCount(0)
+    await expect(start(page)).toHaveValue(pasted)
+  }
+  const back = async () => expect(says(page)).toBeVisible({ timeout: 12_000 })
+
+  await page.route(DEVELOPER, route => route.abort())
+  await neither(8_000)
+  await page.unroute(DEVELOPER)
+  await back()
+  await page.route(DEVELOPER, route => route.fulfill({
+    status: 503, contentType: 'text/plain', body: 'Review Desk is not running. Start it from the Millryte menu.\n',
+  }))
+  await neither(8_000)
+  await page.unroute(DEVELOPER)
+  await back()
+  /* It takes the question and never answers. */
+  desk.process.kill('SIGSTOP')
+  try {
+    await neither(13_000)
+  }
+  finally {
+    desk.process.kill('SIGCONT')
+  }
+  await back()
+})
+
+test('a tab you come back to does not show what it said before', async ({ page }) => {
+  await page.goto(`${desk.url}#sign-in=${link}`)
+  await expect(says(page)).toBeVisible()
+  const below = async () => (await page.getByRole('navigation', { name: 'Review Desk' }).boundingBox())!.y
+  const stood = await below()
+  const hide = (hidden: boolean) => page.evaluate((to) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => to })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+  /* Each question waits here until the test lets it through. */
+  const waiting: (() => void)[] = []
+  await page.route(DEVELOPER, async (route) => {
+    await new Promise<void>(done => waiting.push(done))
+    await route.continue()
+  })
+  const answer = () => waiting.splice(0).forEach(go => go())
+
+  /* One is asked, the tab is left, and the answer comes while nobody looks. */
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect.poll(() => waiting.length).toBeGreaterThan(0)
+  await hide(true)
+  expect(await says(page).count(), 'at once: a question without an answer clears it too, after five seconds').toBe(0)
+  const late = page.waitForResponse(DEVELOPER)
+  answer()
+  await late
+  await page.waitForTimeout(300)
+  await hide(false)
+  await page.waitForTimeout(500)
+  expect(await says(page).count()).toBe(0)
+  expect(await below(), 'the sidebar does not jump').toBe(stood)
+  await expect.poll(() => waiting.length).toBeGreaterThan(0)
+  answer()
+  await expect(says(page)).toBeVisible()
+})
+
+test('it fits beside the name on a phone and in the narrowest sidebar', async ({ page, browser }) => {
+  const { reviewId } = openAFreshReview(database, 'Give a scheduled export its own context')
+  const signedOut = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+  await page.goto(`${desk.url}#sign-in=${link}`)
+  await expect(says(page)).toBeVisible()
+  await signedOut.goto(desk.url)
+  await signedOut.evaluate(() => localStorage.clear())
+  for (const [one, tag] of [[page, says(page)], [signedOut, saysNot(signedOut)]] as const) {
+    for (const width of [320, 390, 699]) {
+      await one.setViewportSize({ width, height: 844 })
+      await one.goto(`${desk.url}reviews/${reviewId}`)
+      await expect(tag).toBeVisible()
+      const at = await one.evaluate(() => {
+        const box = (el: Element) => el.getBoundingClientRect()
+        const bar = document.querySelector('.topbar')!
+        const seen = [...bar.querySelectorAll('.menu, .topbar-name, .tag, .ask')].map(box)
+        const name = bar.querySelector('.topbar-name')!
+        return {
+          overlaps: seen.some((each, i) => i > 0 && each.left < seen[i - 1]!.right),
+          count: seen.length,
+          menu: seen[0]!.width,
+          right: Math.max(...seen.map(each => each.right)),
+          cut: name.scrollWidth > name.clientWidth,
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          height: box(bar).height,
+        }
+      })
+      expect(at, `at ${width}`).toMatchObject({ overlaps: false, count: 4, menu: 44, sideways: 0, height: 53 })
+      expect(at.right).toBeLessThanOrEqual(width)
+      if (width >= 390) expect(at.cut, `the name is whole at ${width}`).toBe(false)
+    }
+  }
+  /* What it says about signing in stays inside the narrowest phone. */
+  await signedOut.setViewportSize({ width: 320, height: 844 })
+  await saysNot(signedOut).click()
+  const how = (await signedOut.locator('.topbar .how').boundingBox())!
+  expect(how.x).toBeGreaterThanOrEqual(0)
+  expect(how.x + how.width).toBeLessThanOrEqual(320)
+  expect(how.y).toBeGreaterThanOrEqual(53)
+
+  /* The sidebar at its least, where the tag drops under the name whole. */
+  await signedOut.setViewportSize({ width: 1280, height: 900 })
+  await signedOut.getByRole('separator', { name: 'Resize the sidebar' }).press('Home')
+  await expect.poll(async () => Math.round((await signedOut.locator('#sidebar').boundingBox())!.width)).toBe(180)
+  const tag = (await saysNot(signedOut).boundingBox())!
+  expect(tag.x + tag.width).toBeLessThanOrEqual(180 - 14)
+  /* One line of it, and as tall to press as every control. */
+  expect((await signedOut.locator('#sidebar .tag').boundingBox())!.height).toBeLessThan(26)
+  expect(tag.height).toBeGreaterThanOrEqual(44)
+  await signedOut.context().close()
 })

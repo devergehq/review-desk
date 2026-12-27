@@ -16,6 +16,21 @@ export interface SignInNotice {
   problem: boolean
 }
 
+/** What the server last said about this browser. The page keeps null while it has no answer. */
+export interface SignInState {
+  developer: boolean
+  /** Whether the Millryte app runs this desk: then a sign-in link comes from its menu. */
+  app: boolean
+}
+
+/** How somebody who is not signed in gets to be. A link works once. */
+export function howToSignIn(app: boolean): string {
+  return app
+    ? 'To sign in, click Review Desk in the Millryte menu.'
+    : 'To sign in, open the link that `review-desk serve` printed. A link works once: '
+      + 'restart it for a new one.'
+}
+
 /** What the page says while the sign-in is ended. Drafting Desk says the same of itself. */
 export function endedWords(app: boolean): string {
   const how = app

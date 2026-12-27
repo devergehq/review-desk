@@ -63,7 +63,7 @@ workflow are settled; typography and styling may still move. The screens are in
 
 | Column | Default width | Limits | What it holds |
 | -- | -- | -- | -- |
-| Sidebar | 232px | 180–480px | The wordmark; **Pull requests** and **Rules**; pull requests grouped as being reviewed, waiting on the author, done this week; the GitHub and agent status lines |
+| Sidebar | 232px | 180–480px | The wordmark, and beside it whether you are signed in; **Pull requests** and **Rules**; pull requests grouped as being reviewed, waiting on the author, done this week; the GitHub and agent status lines |
 | Main | the rest | never under 480px | The page: a review header and its tabs, or the list |
 | Conversation | 380px | 300px to half the window, or 720px if that is smaller | **Ask this review**, on every review tab. Absent on the list and on Rules |
 | Pull requests preview | 380px | the conversation's | The selected row, on the list (below) |
@@ -82,7 +82,7 @@ conversation has no handle; under 700px nothing does, and the phone's sidebar is
 `web/test/columns.spec.ts` the rules, and `web/e2e/shell.spec.ts` drags each handle.
 
 **How it is built** (DEV-1323). `web/app/layouts/default.vue` is the grid; `AppSidebar` is the
-first column. Seven rules it keeps, each in the file that holds it:
+first column. Eight rules it keeps, each in the file that holds it:
 
 - **The groups are read off the record**, never worked out by the page: *Waiting on you* (which
   S1 and S2 draw first and open), *Being reviewed* and *Waiting on the author* from `GET /inbox`'s
@@ -106,6 +106,10 @@ first column. Seven rules it keeps, each in the file that holds it:
   pages and nowhere else; absent is silent, as on the review's own strip. `agentLine`.
 - **Two places in the navigation, Pull requests and Rules.** Reviews was a third until the
   one list landed (DEV-1325); `/reviews` redirects to that list's *Every review* view.
+- **Whether you are signed in is always on the page** (DEV-1941), in Drafting Desk's words and
+  look: beside the wordmark, and in the bar under 700px. It is the server's last answer, asked
+  every five seconds, and nothing at all while there is none. *Not signed in* is pressed to read
+  how to sign in. It decides nothing: the server checks every sign-off. `SignInTag.vue`.
 - **The conversation's column holds *Ask this review*** on a review's pages (DEV-1333): the
   layout draws the column and the review's page teleports `ConversationPanel` into it. Between
   700 and 1,100px it sits under the page, at the main column's width. Under 700px the shell is
