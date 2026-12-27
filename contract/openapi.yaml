@@ -554,6 +554,64 @@ paths:
         '503':
           $ref: '#/components/responses/Updating'
 
+  /reviews/{reviewId}/release:
+    parameters:
+      - $ref: '#/components/parameters/ReviewId'
+    post:
+      operationId: releaseReview
+      security:
+        - developerCookie: []
+      tags: [review]
+      summary: Release a review that a dispatcher took
+      description: |
+        A dispatcher takes a review before it starts a session for it, so that dispatchers on
+        two Macs never start the same one. The Mac that took it can release it again. This is
+        the other way: the developer's, for a Mac that is switched off or a dispatcher that
+        is gone. **Nothing releases a review because time passed.**
+
+        Afterwards any dispatcher may take it and start a session. A session that is already
+        at work on it is not stopped.
+
+        **It releases the taking the page drew.** If the review was released or taken again
+        since, the answer is a `409` `changed_since_shown` and nothing is written.
+
+        No command and no agent tool does this. `review-desk review release` releases only
+        what the calling Mac took.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReleaseReviewRequest' }
+      responses:
+        '200':
+          description: The taking that ended.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReleasedReview' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          description: |
+            `no_sign_off_right`: the page is open on another Mac, and the user has not let that
+            one sign off. Or `wrong_address`, as on every change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            `changed_since_shown`: nobody has the review now, or somebody took it since.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500':
+          $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
+
   /reviews/{reviewId}/brief/confirm:
     parameters:
       - $ref: '#/components/parameters/ReviewId'
@@ -1990,7 +2048,8 @@ components:
         record again and shows the change. `not_the_developer` is a `401`.
 
         `wrong_address` (`403`) and `updating` (`503`) happen only when the Millryte app runs
-        the server. After `updating` the same request can be sent again.
+        the server. `no_sign_off_right` (`403`) happens only for a page that is open on another
+        Mac, which the user has not let sign off. After `updating` the same request can be sent again.
       enum:
         - bad_request
         - invalid_value
@@ -1999,6 +2058,7 @@ components:
         - changed_since_shown
         - not_the_developer
         - wrong_address
+        - no_sign_off_right
         - updating
         - github_unavailable
         - store_unavailable
@@ -4383,6 +4443,55 @@ components:
       properties:
         ticket_id: { $ref: '#/components/schemas/ForeignId' }
 
+    Taken:
+      type: object
+      additionalProperties: false
+      required: [id, mac_name, project, workspace, session, taken_at]
+      description: Which dispatcher has a review.
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: This taking. Sent back to release it.
+        mac_name:
+          type: string
+          minLength: 1
+          description: |
+            The Mac that took it, by the name it has in the Millryte app. While that one has no
+            name there: "this Mac", or "the Mac with the records" on a page that is open on
+            another Mac.
+        project:
+          type: [string, "null"]
+          description: The Allele project of the dispatcher, or null outside Allele.
+        workspace:
+          type: [string, "null"]
+          description: |
+            The Allele workspace of the dispatcher, which it is known by, or null outside
+            Allele. Then `session` is not null.
+        session:
+          type: [string, "null"]
+          description: The dispatcher's session. In Allele it changes while the workspace stays.
+        taken_at: { type: string, format: date-time }
+
+    ReleaseReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [taking_id]
+      properties:
+        taking_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The `id` of the `taken` the page drew.
+
+    ReleasedReview:
+      type: object
+      additionalProperties: false
+      required: [released]
+      properties:
+        released: { $ref: '#/components/schemas/Taken' }
+
     ReviewDetail:
       type: object
       additionalProperties: false
@@ -4416,6 +4525,19 @@ components:
             something afterwards; so the screen that offers it needs the same answer the
             draft page has, or it offers a button the API refuses. Found by a review of the
             branch that widened the guard.
+        taken:
+          oneOf:
+            - $ref: '#/components/schemas/Taken'
+            - type: 'null'
+          description: |
+            Which dispatcher took this review, or null when none has it. Served always, not
+            required, for the reason `rounds` is not.
+        release_refused:
+          type: [string, 'null']
+          description: |
+            Why the page may not release this review from the Mac it is open on, in words to
+            show in place of the button, or null when it may. Never null together with a
+            `403` `no_sign_off_right` from `releaseReview`.
         layers:
           type: array
           minItems: 7

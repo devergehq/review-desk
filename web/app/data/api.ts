@@ -54,6 +54,8 @@ import type {
   RepoList,
   RepoSummary,
   RequestNitTicketRequest,
+  ReleasedReview,
+  ReleaseReviewRequest,
   Review,
   ReviewDetail,
   ReviewEvent,
@@ -89,6 +91,7 @@ const CONTRACT_CODES = new Set([
   'changed_since_shown',
   'not_the_developer',
   'wrong_address',
+  'no_sign_off_right',
   'updating',
   'github_unavailable',
   'store_unavailable',
@@ -619,6 +622,16 @@ export function dismissReview(reviewId: number, reason: string): Promise<Review>
 /** `POST /reviews/{id}/restore` — bring a dismissed review back. */
 export function restoreReview(reviewId: number): Promise<Review> {
   return send<Review>('POST', `/reviews/${reviewId}/restore`)
+}
+
+/**
+ * `POST /reviews/{id}/release` — free a review that a dispatcher took.
+ *
+ * Refused with `changed_since_shown` when `takingId` is not who has it now.
+ */
+export function releaseReview(reviewId: number, takingId: number): Promise<ReleasedReview> {
+  const request: ReleaseReviewRequest = { taking_id: takingId }
+  return send<ReleasedReview>('POST', `/reviews/${reviewId}/release`, request)
 }
 
 /**

@@ -7,7 +7,7 @@
 //!
 
 use review_desk_harvest::HarvestError;
-use review_desk_store::StoreError;
+use review_desk_store::{Caller, StoreError};
 use serde_json::{json, Value};
 
 /// The contract's `ErrorCode`, and nothing outside it.
@@ -25,6 +25,8 @@ pub enum Code {
     NotTheDeveloper,
     /// A change sent to an address the page is not served at. See [`crate::guard`].
     WrongAddress,
+    /// The page is open on another Mac, which may not do what the user signs for.
+    NoSignOffRight,
     /// The Millryte app is updating, and asked for changes to wait.
     Updating,
     GithubUnavailable,
@@ -42,6 +44,7 @@ impl Code {
             Code::ChangedSinceShown => "changed_since_shown",
             Code::NotTheDeveloper => "not_the_developer",
             Code::WrongAddress => "wrong_address",
+            Code::NoSignOffRight => "no_sign_off_right",
             Code::Updating => "updating",
             Code::GithubUnavailable => "github_unavailable",
             Code::StoreUnavailable => "store_unavailable",
@@ -57,7 +60,7 @@ impl Code {
         match self {
             Code::BadRequest | Code::InvalidValue => 400,
             Code::NotTheDeveloper => 401,
-            Code::WrongAddress => 403,
+            Code::WrongAddress | Code::NoSignOffRight => 403,
             Code::NotFound => 404,
             Code::Conflict | Code::ChangedSinceShown => 409,
             Code::StoreUnavailable => 500,
@@ -126,6 +129,18 @@ impl ApiError {
     /// A change sent to an address the page is not served at.
     pub fn wrong_address(message: impl Into<String>) -> Self {
         Self::new(Code::WrongAddress, message)
+    }
+
+    /// An act the user signs for, from a Mac that may not.
+    pub fn no_sign_off_right(caller: &Caller) -> Self {
+        let mac = caller.mac.as_ref().map_or("this Mac", |mac| &mac.name);
+        Self::new(
+            Code::NoSignOffRight,
+            format!(
+                "{mac} may not sign off. Switch that on for it in Millryte, on the Mac with the \
+                 records, or do this there"
+            ),
+        )
     }
 
     /// A change sent while the app is updating. Nothing was recorded.
@@ -201,7 +216,8 @@ impl From<StoreError> for ApiError {
             | StoreError::FinishedReview { .. }
             | StoreError::SupersededRound { .. }
             | StoreError::NotDismissed { .. }
-            | StoreError::ReviewStarted { .. } => ApiError::conflict(message),
+            | StoreError::ReviewStarted { .. }
+            | StoreError::ReviewTaken { .. } => ApiError::conflict(message),
             StoreError::ShownMoved { .. } => ApiError::new(Code::ChangedSinceShown, message),
             StoreError::InvalidValue {
                 field, expected, ..

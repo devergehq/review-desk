@@ -1183,6 +1183,7 @@ impl Store {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let review = self.get_review(id)?;
         self.refuse_if_started(&review)?;
+        self.refuse_if_taken(id)?;
         self.remove_review(id)?;
         tx.commit()?;
 

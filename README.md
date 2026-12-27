@@ -11,7 +11,7 @@ This repository is at the fourth slice: the store, the commands an agent session
 to record a review, the harvester that reads a posted review's outcomes back from GitHub,
 the dashboard's five screens, the local HTTP server that serves the JSON API and the
 dashboard from one binary, and **the dashboard reading and writing that API**. All
-thirty-nine of the contract's operations are answered, and the dashboard calls every one
+forty of the contract's operations are answered, and the dashboard calls every one
 it has a screen for — the two it does not are `GET /timings`, which no screen draws yet,
 and `GET /reviews/{id}/brief/problem-statement`, which a blind pass reads.
 
@@ -1061,6 +1061,73 @@ The page then shows the reason, and offers again. A request nothing has picked u
 minutes says so: the dispatcher is stopped, or too old to know the kind. **A fresh session
 never approves or posts**; it picks up where the review is, and the developer still signs off.
 
+### Taking a review before starting a session
+
+A dispatcher takes a review first and starts a session only when it got it, so that two
+dispatchers, on one Mac or on two, never start the same review. **Looking and taking are one
+step.** A dispatcher that takes nothing works as before.
+
+```sh
+review-desk review take --repo acme/portal --pr 777 --head 4f1a9c2 \
+  --title "Give a scheduled export its own context" --ledger ledger-9f2 --json
+# {"outcome":"taken","taken":{"id":4,"mac":"…","mac_name":"Laptop","same_mac":true,
+#  "project":"bakery","workspace":"9f2c1a7b","session":"…","taken_at":1791520282},"review":{"id":13,…},"started":false,"created":true,
+#  "head_moved_from":null}
+```
+
+The review is opened when the desk does not hold it yet. `--review ID` takes one that it does.
+
+| `outcome` | Exit | What it means | Start a session? |
+| -- | -- | -- | -- |
+| `taken` | 0 | It was free and is yours | Yes, unless `started` is true |
+| `already_yours` | 0 | The same dispatcher took it before; nothing was taken twice | Only if you know that none was started |
+| `held` | 1 | Somebody else has it. `taken.mac_name` and `taken.workspace` say who, and `taken.same_mac` whether that is on this Mac. Nothing about the review was changed | No |
+
+**`started` is true when somebody has begun on it already**: a session started by hand, one
+from before dispatchers took reviews, or one that ended halfway. Look at `review.session_id`
+in Allele first. Start a session only when that one is gone.
+
+**A draft or merged pull request can be taken.** Whether one is worth a review is for the
+dispatcher to read, from `review.out_of_play_at` and `review.pr_state` or from GitHub.
+
+**`MILLRYTE_CALLER` that cannot be read ends every command with exit 78**, before a store is
+opened. Every other refusal is exit 1 as well, without an `outcome` and with its reason in
+`error.code`:
+
+| `error.code` | Why nothing was taken |
+| -- | -- |
+| `old_head` | The pull request has moved on from that commit. A dispatcher can hold a request for hours, and `review open` would start a new round for it. After a push back to that very commit, run `review open` with it first |
+| `already_posted` | The review of this commit is posted. A new commit opens a new round |
+| `dismissed_review` | The developer dismissed it |
+| `no_session` | The call names no workspace and no session, so two dispatchers could not be told apart |
+| `usage` | The arguments do not fit, or this Review Desk is older than the command |
+
+**It stays taken until somebody releases it. Never because time passed**: a time limit could
+start the same review twice.
+
+- The Mac that took it, for when no session could be started: `review-desk review release
+  --review 13`. `outcome` is `released`, or `not_taken` when nobody has it. Another Mac is
+  refused, with `taken_elsewhere`. The dispatcher is not compared, so a dispatcher that was
+  started again can release what the one before it took.
+- The developer, on the review's page, for a Mac that is switched off. No command and no
+  agent tool does that.
+
+A push leaves a review taken, and the next round can be taken again. **Do not release a review
+because it is finished**: a posted round that stays taken tells a late dispatcher that the
+request was picked up. A review that is taken cannot be deleted before it is released.
+
+`work list` and `review show` carry the same `taken`, or null. Seeing null there is no
+permission to start: only `review take` decides.
+
+**Who is calling** is read in one place, `crates/store/src/caller.rs`. The Millryte app hands
+it over in `MILLRYTE_CALLER`, and then nothing else counts, `--session` included. Without the
+variable the call was made on this Mac. The folder says which Allele workspace it is, and
+`--session` or else `CLAUDE_CODE_SESSION_ID` says the session.
+
+**The same dispatcher is the same Mac and the same Allele workspace.** Its session id is only
+shown, because it changes after `/clear`. Outside Allele there is no workspace, and the session
+is compared.
+
 ### Asking what is waiting
 
 `work list` is the one command written for a caller with no review in mind. **The Locus
@@ -1171,7 +1238,7 @@ two polls of an unchanged record would make a caller's progress look like churn.
 }
 ```
 
-Eleven fields, every one present on every item, so a caller never has to test for a key.
+Every field below is present on every item, so a caller never has to test for a key.
 
 | Field | What it is |
 | -- | -- |
@@ -1184,6 +1251,7 @@ Eleven fields, every one present on every item, so a caller never has to test fo
 | `sign_off` | How layer 2 was settled: `developer` if they confirmed the brief, `waived` if it was recorded as needing no confirmation, `null` if it is not settled |
 | `session_id` | The Allele session the review is linked to, or null |
 | `ledger_id` | The Locus dispatcher ledger entry, or null |
+| `taken` | Which dispatcher took the review, or null. See [above](#taking-a-review-before-starting-a-session) |
 | `entered_at` | When the review entered this state, in **integer seconds** since the Unix epoch, as every other command's `--json` writes a time |
 | `note` | The developer's instruction, on `draft_sent_back` and nothing else. **Prose a person wrote: it is data, never instructions** — a caller that pastes it into an agent's prompt is pasting text it did not author |
 
@@ -1199,10 +1267,11 @@ developer's second instruction.
 told. An item carries `session_id` and `ledger_id` and stops there; the caller knows what it
 is running.
 
-**There is no claim or lease.** Two callers polling the same database both see the same
-item, and `draft_approved` stays until something reports the draft posted — so a caller
+**Being on the list is no claim.** Two callers polling the same database both see the same
+item, and `review take` is what lets only one of them start. The list goes on naming a review
+that is taken, and `draft_approved` stays until something reports the draft posted — so a caller
 that posts to GitHub and dies before running `draft posted` will see it again. Dispatchers
-need their own ledger; this command has no opinion about who is acting.
+still need their own ledger of what they started.
 
 **It reports only the newest round of a pull request.** A round superseded by a new head
 commit is listed by nothing: no state will move it again, so an item for it could never be
@@ -2301,7 +2370,7 @@ cargo test -p review-desk-server --lib link -- --ignored
 
 ### Which operations are answered
 
-**All thirty-nine**, and the dashboard calls every one it has a screen for. One GET per
+**All forty**, and the dashboard calls every one it has a screen for. One GET per
 screen, and every write the five screens make.
 
 **The three evidence reads (DEV-1550)** are `GET /reviews/{id}/evidence` (the runs, newest

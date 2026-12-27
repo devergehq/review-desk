@@ -165,6 +165,7 @@ export async function loadBackend(): Promise<DeskBackend> {
     listDuplicateRounds: api.listDuplicateRounds,
     foldRound: api.foldRound,
     restoreReview: api.restoreReview,
+    releaseReview: api.releaseReview,
     deleteReview: api.deleteReview,
     confirmBrief: api.confirmBrief,
     signIn: api.signIn,

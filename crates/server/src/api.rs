@@ -16,9 +16,9 @@
 //! methods and no write in it.
 
 use review_desk_store::{
-    About, Actor, Decision, Disposition, DraftSectionKind, DraftStatus, FindingDecision, NewDraft,
-    NewDraftSection, NewOutcome, OutcomeKind, ReviewEvent, ReviewFacts, ReviewLayerName, ReviewTab,
-    ReviewsShown, RuleStage, Severity, DEVELOPER_DECISIONS,
+    About, Actor, Caller, Decision, Disposition, DraftSectionKind, DraftStatus, FindingDecision,
+    NewDraft, NewDraftSection, NewOutcome, OutcomeKind, ReviewEvent, ReviewFacts, ReviewLayerName,
+    ReviewTab, ReviewsShown, RuleStage, Severity, DEVELOPER_DECISIONS,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -137,7 +137,8 @@ impl Api {
     }
 
     /// Answer one request. `path` is the part after [`API_PREFIX`], `query` the part
-    /// after the `?`, and `cookie` the developer cookie's value if the request sent one.
+    /// after the `?`, `cookie` the developer cookie's value if the request sent one, and
+    /// `caller` what the Millryte app says about a request from another Mac.
     pub fn answer(
         &self,
         method: &str,
@@ -145,9 +146,23 @@ impl Api {
         query: &str,
         body: &[u8],
         cookie: Option<&str>,
+        caller: Option<&str>,
     ) -> Answered {
         let mut set_cookie = None;
         let mut file = None;
+        let caller = match Caller::of_this_request(caller) {
+            Ok(caller) => caller,
+            // Never taken for a request from this Mac.
+            Err(error) => {
+                let error = ApiError::bad_request(error.to_string());
+                return Answered {
+                    status: error.status(),
+                    document: error.document(),
+                    set_cookie: None,
+                    file: None,
+                };
+            }
+        };
         let answered = match match_route(method, path) {
             Target::Operation(Operation::GetEvidenceFile { review_id, run }) => self
                 .evidence_file(review_id, run, path)
@@ -181,7 +196,12 @@ impl Api {
                      `review-desk serve` printed in its own terminal"
                 }))
             }
-            Target::Operation(operation) => self.operation(operation, query, body),
+            Target::Operation(operation)
+                if operation.needs_sign_off_right() && !caller.may_sign_off() =>
+            {
+                Err(ApiError::no_sign_off_right(&caller))
+            }
+            Target::Operation(operation) => self.operation(operation, query, body, &caller),
             Target::WrongMethod => Err(ApiError::bad_request(format!(
                 "{path} does not answer {method}"
             ))),
@@ -356,13 +376,14 @@ impl Api {
         operation: Operation,
         query: &str,
         body: &[u8],
+        caller: &Caller,
     ) -> Result<(u16, Value), ApiError> {
         match operation {
             Operation::GetInbox => self.inbox(),
             Operation::ListRepos => self.repos(),
             Operation::ListReviews => self.reviews(query),
             Operation::StartReview => self.start_review(body),
-            Operation::GetReview { review_id } => self.review(review_id),
+            Operation::GetReview { review_id } => self.review(review_id, caller),
             Operation::ListEvidenceRuns { review_id } => self.evidence_runs(review_id),
             Operation::GetEvidenceRun { review_id, run } => self.evidence_run(review_id, run),
             Operation::GetEvidenceFile { .. } => Err(ApiError::not_found(
@@ -370,6 +391,7 @@ impl Api {
             )),
             Operation::DismissReview { review_id } => self.dismiss_review(review_id, body),
             Operation::RestoreReview { review_id } => self.restore_review(review_id),
+            Operation::ReleaseReview { review_id } => self.release_review(review_id, body),
             Operation::DeleteReview { review_id } => self.delete_review(review_id),
             Operation::ListDuplicateRounds => self.duplicate_rounds(query),
             Operation::FoldRound { review_id } => self.fold_round(review_id),
@@ -1272,6 +1294,17 @@ impl Api {
         Ok((200, wire::review(&review)))
     }
 
+    /// `POST /reviews/{reviewId}/release`: the developer frees a review that a dispatcher took.
+    ///
+    /// The way out when the Mac that took it is switched off, because nothing frees a review
+    /// by itself. The body names the taking the page drew, and the store refuses any other.
+    fn release_review(&self, review_id: i64, body: &[u8]) -> Result<(u16, Value), ApiError> {
+        self.records.review(review_id)?;
+        let request: ReleaseReviewRequest = read_body(body)?;
+        let released = self.records.release_taking(review_id, request.taking_id)?;
+        Ok((200, json!({ "released": wire::taken(&released) })))
+    }
+
     /// `DELETE /reviews/{reviewId}`: remove a review that never got past being requested.
     ///
     /// **Offered only for a review that holds nothing** — no brief, no finding, no
@@ -1353,7 +1386,7 @@ impl Api {
     /// screen could render side by side are two records that will eventually say different
     /// things, so this handler picks one — `coverage.source` — and serves the other as
     /// null. See [`wire::coverage_source`] and [`wire::not_checked`].
-    fn review(&self, review_id: i64) -> Result<(u16, Value), ApiError> {
+    fn review(&self, review_id: i64, caller: &Caller) -> Result<(u16, Value), ApiError> {
         let full = self.records.full_review(review_id)?;
         let ticket = self.records.nit_ticket(review_id)?;
         let provenance = self.records.review_provenance(review_id)?;
@@ -1386,6 +1419,15 @@ impl Api {
                 "not_for_signing": wire::not_for_signing(
                     self.records.not_for_signing(review_id)?,
                 ),
+                // Which dispatcher has it, or null.
+                "taken": self
+                    .records
+                    .taken(review_id, caller)?
+                    .as_ref()
+                    .map_or(Value::Null, wire::taken),
+                // Why the page may not release it from the Mac it is open on, or null.
+                "release_refused": (!caller.may_sign_off())
+                    .then(|| ApiError::no_sign_off_right(caller).message),
                 "layers": full.layers.iter().map(wire::review_layer).collect::<Vec<_>>(),
                 "brief": full.brief.as_ref().map_or(Value::Null, wire::brief),
                 "findings": findings.iter().map(wire::finding_in_round).collect::<Vec<_>>(),
@@ -2410,6 +2452,13 @@ struct StartReviewRequest {
 #[serde(deny_unknown_fields)]
 struct DismissReviewRequest {
     reason: String,
+}
+
+/// `ReleaseReviewRequest` from the contract.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReleaseReviewRequest {
+    taking_id: i64,
 }
 
 /// `SetFindingDispositionRequest` from the contract.
