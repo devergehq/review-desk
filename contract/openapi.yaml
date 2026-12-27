@@ -554,6 +554,59 @@ paths:
         '503':
           $ref: '#/components/responses/Updating'
 
+  /reviews/{reviewId}/release:
+    parameters:
+      - $ref: '#/components/parameters/ReviewId'
+    post:
+      operationId: releaseReview
+      security:
+        - developerCookie: []
+      tags: [review]
+      summary: Release a review that a dispatcher took
+      description: |
+        A dispatcher takes a review before it starts a session for it, so that dispatchers on
+        two Macs never start the same one. The Mac that took it can release it again. This is
+        the other way: the developer's, for a Mac that is switched off or a dispatcher that
+        is gone. **Nothing releases a review because time passed.**
+
+        Afterwards any dispatcher may take it and start a session. A session that is already
+        at work on it is not stopped.
+
+        **It releases the taking the page drew.** If the review was released or taken again
+        since, the answer is a `409` `changed_since_shown` and nothing is written.
+
+        No command and no agent tool does this. `review-desk review release` releases only
+        what the calling Mac took.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReleaseReviewRequest' }
+      responses:
+        '200':
+          description: The taking that ended.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReleasedReview' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          $ref: '#/components/responses/WrongAddress'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            `changed_since_shown`: nobody has the review now, or somebody took it since.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500':
+          $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
+
   /reviews/{reviewId}/brief/confirm:
     parameters:
       - $ref: '#/components/parameters/ReviewId'
@@ -4383,6 +4436,47 @@ components:
       properties:
         ticket_id: { $ref: '#/components/schemas/ForeignId' }
 
+    Taken:
+      type: object
+      additionalProperties: false
+      required: [id, mac_name, session, taken_at]
+      description: Which dispatcher has a review.
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: This taking. Sent back to release it.
+        mac_name:
+          type: string
+          minLength: 1
+          description: |
+            The Mac that took it, by the name it has in the Millryte app, or "the Mac with
+            the records" when that one has never been joined with another.
+        session:
+          type: string
+          minLength: 1
+          description: The dispatcher's session on that Mac.
+        taken_at: { type: string, format: date-time }
+
+    ReleaseReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [taking_id]
+      properties:
+        taking_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The `id` of the `taken` the page drew.
+
+    ReleasedReview:
+      type: object
+      additionalProperties: false
+      required: [released]
+      properties:
+        released: { $ref: '#/components/schemas/Taken' }
+
     ReviewDetail:
       type: object
       additionalProperties: false
@@ -4416,6 +4510,13 @@ components:
             something afterwards; so the screen that offers it needs the same answer the
             draft page has, or it offers a button the API refuses. Found by a review of the
             branch that widened the guard.
+        taken:
+          oneOf:
+            - $ref: '#/components/schemas/Taken'
+            - type: 'null'
+          description: |
+            Which dispatcher took this review, or null when none has it. Served always, not
+            required, for the reason `rounds` is not.
         layers:
           type: array
           minItems: 7

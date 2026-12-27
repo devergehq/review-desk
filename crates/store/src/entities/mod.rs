@@ -28,6 +28,7 @@ mod rule;
 pub(crate) mod session;
 pub(crate) mod shown;
 pub(crate) mod suggestion;
+mod taking;
 mod tidy;
 mod timings;
 pub(crate) mod versions;

@@ -8,7 +8,7 @@
 use std::fmt;
 
 use review_desk_harvest::HarvestError;
-use review_desk_store::StoreError;
+use review_desk_store::{StoreError, TakenReview};
 use serde_json::{json, Value};
 
 /// The command line's result.
@@ -20,6 +20,11 @@ pub enum CliError {
     /// The store refused the request, or could not run.
     #[error(transparent)]
     Store(#[from] StoreError),
+
+    /// Somebody else has the review that was to be taken -- DEV-2002. A refusal, so that a
+    /// caller that looks only at the exit code starts nothing.
+    #[error("nothing was taken: review {} is taken by {}, session {}", .0.review.id, .0.taken.mac_name, .0.taken.session)]
+    Held(Box<TakenReview>),
 
     /// The harvester refused, or could not read GitHub. An absent or logged-out `gh`
     /// arrives here, and is Review Desk unable to run rather than a refusal.
@@ -71,6 +76,7 @@ impl CliError {
     pub fn code(&self) -> &'static str {
         match self {
             CliError::Store(error) => error.code(),
+            CliError::Held(_) => "held",
             CliError::Harvest(error) => error.code(),
             CliError::BadInput { .. } => "bad_input",
             CliError::Json(_) => "cannot_serialise",
@@ -84,14 +90,21 @@ impl CliError {
         match self {
             CliError::Store(error) => error.is_refusal(),
             CliError::Harvest(error) => error.is_refusal(),
-            CliError::BadInput { .. } => true,
+            CliError::BadInput { .. } | CliError::Held(_) => true,
             CliError::Json(_) | CliError::Assets { .. } => false,
         }
     }
 
     /// This failure as the one JSON document `--json` promises, on any exit code.
     pub fn document(&self) -> Value {
-        error_document(self.code(), &self.to_string(), self.is_refusal())
+        let mut document = error_document(self.code(), &self.to_string(), self.is_refusal());
+        // Who has it, in the fields the caller reads when it does get a review.
+        if let CliError::Held(held) = self {
+            document["outcome"] = json!(held.outcome);
+            document["taken"] = json!(held.taken);
+            document["review"] = json!(held.review);
+        }
+        document
     }
 }
 

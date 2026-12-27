@@ -370,6 +370,7 @@ impl Api {
             )),
             Operation::DismissReview { review_id } => self.dismiss_review(review_id, body),
             Operation::RestoreReview { review_id } => self.restore_review(review_id),
+            Operation::ReleaseReview { review_id } => self.release_review(review_id, body),
             Operation::DeleteReview { review_id } => self.delete_review(review_id),
             Operation::ListDuplicateRounds => self.duplicate_rounds(query),
             Operation::FoldRound { review_id } => self.fold_round(review_id),
@@ -1272,6 +1273,17 @@ impl Api {
         Ok((200, wire::review(&review)))
     }
 
+    /// `POST /reviews/{reviewId}/release`: the developer frees a review that a dispatcher took.
+    ///
+    /// The way out when the Mac that took it is switched off, because nothing frees a review
+    /// by itself. The body names the taking the page drew, and the store refuses any other.
+    fn release_review(&self, review_id: i64, body: &[u8]) -> Result<(u16, Value), ApiError> {
+        self.records.review(review_id)?;
+        let request: ReleaseReviewRequest = read_body(body)?;
+        let released = self.records.release_taking(review_id, request.taking_id)?;
+        Ok((200, json!({ "released": wire::taken(&released) })))
+    }
+
     /// `DELETE /reviews/{reviewId}`: remove a review that never got past being requested.
     ///
     /// **Offered only for a review that holds nothing** — no brief, no finding, no
@@ -1386,6 +1398,12 @@ impl Api {
                 "not_for_signing": wire::not_for_signing(
                     self.records.not_for_signing(review_id)?,
                 ),
+                // Which dispatcher has it, or null.
+                "taken": self
+                    .records
+                    .taken(review_id)?
+                    .as_ref()
+                    .map_or(Value::Null, wire::taken),
                 "layers": full.layers.iter().map(wire::review_layer).collect::<Vec<_>>(),
                 "brief": full.brief.as_ref().map_or(Value::Null, wire::brief),
                 "findings": findings.iter().map(wire::finding_in_round).collect::<Vec<_>>(),
@@ -2410,6 +2428,13 @@ struct StartReviewRequest {
 #[serde(deny_unknown_fields)]
 struct DismissReviewRequest {
     reason: String,
+}
+
+/// `ReleaseReviewRequest` from the contract.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReleaseReviewRequest {
+    taking_id: i64,
 }
 
 /// `SetFindingDispositionRequest` from the contract.

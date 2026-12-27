@@ -201,7 +201,8 @@ impl From<StoreError> for ApiError {
             | StoreError::FinishedReview { .. }
             | StoreError::SupersededRound { .. }
             | StoreError::NotDismissed { .. }
-            | StoreError::ReviewStarted { .. } => ApiError::conflict(message),
+            | StoreError::ReviewStarted { .. }
+            | StoreError::ReviewTaken { .. } => ApiError::conflict(message),
             StoreError::ShownMoved { .. } => ApiError::new(Code::ChangedSinceShown, message),
             StoreError::InvalidValue {
                 field, expected, ..

@@ -346,6 +346,7 @@ const CHANGES: &[(&str, &str, &str)] = &[
     ("deleteReview", "DELETE", "/reviews/{id}"),
     ("dismissReview", "POST", "/reviews/{id}/dismiss"),
     ("restoreReview", "POST", "/reviews/{id}/restore"),
+    ("releaseReview", "POST", "/reviews/{id}/release"),
     ("foldRound", "POST", "/reviews/{id}/fold"),
     ("confirmBrief", "POST", "/reviews/{id}/brief/confirm"),
     ("askSession", "POST", "/reviews/{id}/messages"),

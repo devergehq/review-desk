@@ -22,6 +22,7 @@
 #![deny(missing_debug_implementations)]
 
 pub mod answer;
+mod caller;
 pub mod clock;
 mod entities;
 pub mod error;
@@ -42,6 +43,7 @@ pub use crate::answer::{
     About, Accepting, Answer, AnswerAbout, AnswerKind, Basis, FindingNumber, Point, ReplyCall,
     ReviewTab, Suggestion, SuggestionType,
 };
+pub use crate::caller::{Caller, CallingMac, CALLER_ENV_VAR};
 pub use crate::clock::Clock;
 pub use crate::entities::brief_structure::{
     BlindPassState, BriefBlindPass, BriefDisagreement, BriefFlowBox, BriefFlowRow, BriefOpenChoice,
@@ -85,7 +87,8 @@ pub use crate::model::{
     ReviewRequest, ReviewStep, ReviewTimings, ReviewWork, ReviewsShown, RoundCommit, RoundRef,
     RoundStatus, RoundStatusCounts, RoundSummary, Rule, RuleCounts, RuleException, RuleScope,
     RuleStage, RulesSummary, Severity, SignOff, SuggestionAnswer, SuggestionVerdict, TagReading,
-    TidyAct, Timestamp, Verification, WorkFilter, WorkItem, WorkKind, ACTIVE_RULES_CAP,
+    TakeOutcome, Taken, TakenReview, TidyAct, Timestamp, Verification, WorkFilter, WorkItem,
+    WorkKind, ACTIVE_RULES_CAP,
 };
 /// Whether a string is a repository name — the one copy of that rule. See
 /// [`normalise::is_repo_name`].

@@ -15,7 +15,7 @@
 //! already has somebody on it.
 
 use clap::Subcommand;
-use review_desk_store::{NitTicketStatus, Store, WorkFilter, WorkItem};
+use review_desk_store::{Caller, NitTicketStatus, Store, WorkFilter, WorkItem};
 use serde_json::{json, Value};
 
 use crate::error::Result;
@@ -91,10 +91,19 @@ pub fn run(command: &WorkCommand) -> Result<Report> {
                 items.iter().map(work_line).collect::<Vec<_>>().join("\n")
             };
 
-            Ok(Report::new(
-                json!({ "work": items.iter().map(document).collect::<Vec<_>>() }),
-                plain,
-            ))
+            // Who has each, so that a dispatcher need not ask for one another Mac works on.
+            // Seeing nobody here is no permission to start: only `review take` decides that.
+            let caller = Caller::of_this_command(None)?;
+            let documents = items
+                .iter()
+                .map(|item| -> Result<Value> {
+                    let mut document = document(item);
+                    document["taken"] = json!(store.taken(item.review.id, &caller)?);
+                    Ok(document)
+                })
+                .collect::<Result<Vec<_>>>()?;
+
+            Ok(Report::new(json!({ "work": documents }), plain))
         }
     }
 }

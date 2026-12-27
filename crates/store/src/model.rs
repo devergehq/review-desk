@@ -833,6 +833,46 @@ pub struct OpenedReview {
     pub action: OpenedAction,
 }
 
+/// Who has a review: the open row of `review_takings`, with its Mac's name -- DEV-2002.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Taken {
+    /// This taking. A later one of the same review has another id.
+    pub id: i64,
+    /// The Mac's id, or `None` while the Mac with the records has never been joined.
+    pub mac: Option<String>,
+    /// What to call it.
+    pub mac_name: String,
+    /// Whether whoever asked is on that Mac.
+    pub same_mac: bool,
+    /// The session of the dispatcher that took it.
+    pub session: String,
+    pub taken_at: Timestamp,
+}
+
+/// What became of a call that wanted a review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TakeOutcome {
+    /// It was free, and this call took it.
+    Taken,
+    /// This Mac and session had it already. Nothing was taken twice.
+    AlreadyYours,
+    /// Somebody else has it, on another Mac or in another session of this one.
+    Held,
+}
+
+/// The answer to a dispatcher that wants a review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TakenReview {
+    pub outcome: TakeOutcome,
+    /// Who has it now, which is the caller unless `outcome` is [`TakeOutcome::Held`].
+    pub taken: Taken,
+    pub review: Review,
+    /// As on [`OpenedReview`]. False and `None` when somebody else has the review.
+    pub created: bool,
+    pub head_moved_from: Option<String>,
+}
+
 /// What the caller knows about the pull request's own diff at the head commit it is
 /// opening.
 ///

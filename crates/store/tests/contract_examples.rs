@@ -30,14 +30,14 @@ use common::temp_store;
 use review_desk_store::{
     finding_heading, now, Actor, BlindPassState, Brief, BriefBlindPass, BriefDisagreement,
     BriefFlowBox, BriefFlowRow, BriefOpenChoice, BriefOption, BriefOptionVerdict, BriefPart,
-    BriefPartFile, BriefProblem, BriefSupportTable, CriterionStatus, Decision,
+    BriefPartFile, BriefProblem, BriefSupportTable, Caller, CallingMac, CriterionStatus, Decision,
     DescriptionLintStatus, DiffAtHead, Disposition, Draft, DraftLint, DraftSection, FileCheck,
     Finding, FindingDecision, FindingHunk, FindingRef, HunkLine, HunkLineMarker, LeftTheDesk,
     NewAcceptanceCriterion, NewBrief, NewDescriptionLintResult, NewDraft, NewFileChange,
     NewFinding, NewOutcome, NewReview, NewReviewSource, NewRule, NitTicket, NotForSigning,
     OptionProposer, Outcome, OutcomeKind, ProblemStatement, ProblemVerdict, Review, ReviewEvent,
     ReviewFacts, ReviewLayer, ReviewLayerName, ReviewLayerRun, ReviewProvenance, ReviewTimings,
-    ReviewsShown, Rule, RuleScope, RuleStage, Severity, SourceKind, Store, Verification,
+    ReviewsShown, Rule, RuleScope, RuleStage, Severity, SourceKind, Store, Taken, Verification,
 };
 use serde_json::{json, Map, Value};
 
@@ -1816,6 +1816,14 @@ fn review_detail(store: &Store, review_id: i64) -> Value {
         not_for_signing_document(store.not_for_signing(review_id).expect("the standing")),
     );
     document.insert(
+        "taken".to_string(),
+        store
+            .taken(review_id, &dispatcher())
+            .expect("who has it")
+            .as_ref()
+            .map_or(Value::Null, taken_document),
+    );
+    document.insert(
         "layers".to_string(),
         Value::Array(full.layers.iter().map(layer_document).collect()),
     );
@@ -2016,6 +2024,27 @@ fn draft_thread_document(thread: &review_desk_store::DraftThread) -> Value {
         "line_sha": thread.line_sha,
         "side": thread.side,
         "body": thread.body,
+    })
+}
+
+/// The dispatcher that takes the seeded review.
+fn dispatcher() -> Caller {
+    Caller {
+        mac: Some(CallingMac {
+            id: "key-b".to_string(),
+            name: "Laptop".to_string(),
+            here: false,
+        }),
+        session: Some("0b6c2f1e-6a55-4c39-9d3e-2f1f5f0f6a10".to_string()),
+    }
+}
+
+fn taken_document(taken: &Taken) -> Value {
+    json!({
+        "id": taken.id,
+        "mac_name": taken.mac_name,
+        "session": taken.session,
+        "taken_at": taken.taken_at,
     })
 }
 
@@ -2510,10 +2539,23 @@ fn every_response_example_can_be_produced_from_the_store() {
     age(&common::db_path(&dir), seeded.stale_rule.id);
 
     let review = seeded.review.id;
+    store
+        .take_review(review, &dispatcher(), &ReviewFacts::default(), None)
+        .expect("a dispatcher takes it");
     let detail = review_detail(&store, review);
     let mut fields = 0;
 
     fields += check("getReview", &detail);
+    let taken = store
+        .taken(review, &dispatcher())
+        .expect("who has it")
+        .expect("the review is taken");
+    fields += check(
+        "releaseReview",
+        &json!({ "released": taken_document(
+            &store.release_taking(review, taken.id).expect("release it"),
+        ) }),
+    );
     fields += check("getInbox", &inbox(&store, &seeded));
     // **Signing in answers a constant**, and nothing about it is the store's: the token and
     // the cookie live in the server's memory and never in the record — DEV-1346. Checked
@@ -3193,6 +3235,7 @@ fn every_response_example_is_checked() {
         "ticketRestAndApprove",
         "dismissReview",
         "restoreReview",
+        "releaseReview",
         "deleteReview",
         "listDuplicateRounds",
         "foldRound",

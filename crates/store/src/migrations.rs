@@ -2259,6 +2259,52 @@ SELECT d.review_id, 1, d.body,
   FROM drafts d;
 "#,
     },
+    Migration {
+        version: 35,
+        name: "review-takings",
+        sql: r#"
+-- **Which dispatcher has a review** -- DEV-2002. A dispatcher takes a review before it starts
+-- a session for it, so that two of them never start the same one.
+--
+-- A taking belongs to one round. A push that moves the round's head leaves it taken, and the
+-- next round is a review of its own that nobody has taken. A release ends the taking and
+-- keeps the row. Nothing ends one because of its age.
+--
+-- The index over the open rows is what allows one holder: a second one cannot be written.
+-- AUTOINCREMENT, because the page releases the taking it drew by this id, and an id that was
+-- used again would let an old page release a newer taking.
+CREATE TABLE review_takings (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_id   INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
+    -- Null for one made before this Mac was joined with another. See `macs`.
+    mac         TEXT REFERENCES macs (id),
+    session     TEXT    NOT NULL CHECK (length(trim(session)) > 0),
+    taken_at    INTEGER NOT NULL,
+    released_at INTEGER,
+    released_by TEXT CHECK (released_by IN ('mac', 'developer')),
+    CHECK ((released_at IS NULL) = (released_by IS NULL))
+);
+CREATE UNIQUE INDEX review_takings_one_holder
+    ON review_takings (review_id) WHERE released_at IS NULL;
+
+-- The Macs that have called, by the id the app gives each, with the newest name seen.
+-- `has_unnamed_rows` marks the one Mac that rows without a Mac belong to: the first that
+-- called as the Mac with the records. It is never moved, so those rows keep their Mac when
+-- the records go to another one.
+CREATE TABLE macs (
+    id               TEXT    PRIMARY KEY,
+    name             TEXT    NOT NULL,
+    seen_at          INTEGER NOT NULL,
+    has_unnamed_rows INTEGER NOT NULL DEFAULT 0 CHECK (has_unnamed_rows IN (0, 1))
+);
+CREATE UNIQUE INDEX macs_one_has_unnamed_rows ON macs (has_unnamed_rows)
+    WHERE has_unnamed_rows = 1;
+
+-- Two new tables: no row that is there changes. To undo it, which loses the takings and
+-- nothing else:
+--   DROP TABLE review_takings; DROP TABLE macs; PRAGMA user_version = 34;
+"#,
+    },
 ];
 
 /// The version a freshly created database lands on.

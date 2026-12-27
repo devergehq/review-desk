@@ -240,7 +240,14 @@ async function remove() {
       something, the card says what, which is the same sentence the API's refusal carries.
     -->
     <div class="delete">
-      <template v-if="neverStarted">
+      <p
+        v-if="neverStarted && detail.taken"
+        class="rd-note rd-measure"
+      >
+        <strong>{{ detail.taken.mac_name }} has taken this review.</strong>
+        Release it before you delete it.
+      </p>
+      <template v-else-if="neverStarted">
         <p
           v-if="!claimed"
           class="rd-note rd-measure"

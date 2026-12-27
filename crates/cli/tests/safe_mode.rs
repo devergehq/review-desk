@@ -141,6 +141,8 @@ const COMMANDS: &[&str] = &[
     "review out-of-play --repo acme/portal --pr 7 --reason draft",
     "review in-play --repo acme/portal --pr 7",
     "review show --review 1",
+    "review take --repo acme/portal --pr 9 --head c0ffee3 --session session-1",
+    "review release --review 1",
     "brief put --review 1 --file -",
     "brief problem-statement --review 1",
     "layer set --review 1 --layer 1 --state done",

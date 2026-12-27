@@ -24,7 +24,7 @@ use review_desk_store::{
     LeftTheDesk, NitTicket, NotForSigning, Outcome, PostedReview, ProblemStatement, RepoSummary,
     Review, ReviewAtStep, ReviewLayer, ReviewLayerName, ReviewLayerRun, ReviewProvenance,
     ReviewSource, ReviewTimings, RoundCommit, RoundRef, RoundStatusCounts, RoundSummary, Rule,
-    RuleCounts, RuleScope, RuleStage, RulesSummary, Severity, Timestamp,
+    RuleCounts, RuleScope, RuleStage, RulesSummary, Severity, Taken, Timestamp,
 };
 use serde_json::{json, Value};
 
@@ -118,6 +118,17 @@ pub fn review(review: &Review) -> Value {
         // here refuses an act on the strength of it.
         "out_of_play": review.out_of_play.map(|why| why.as_str()),
         "out_of_play_at": rfc3339_or_null(review.out_of_play_at),
+    })
+}
+
+/// The contract's `Taken`: which dispatcher has a review. The Mac's id stays out: it is for
+/// comparing, and nothing on the page compares.
+pub fn taken(taken: &Taken) -> Value {
+    json!({
+        "id": taken.id,
+        "mac_name": taken.mac_name,
+        "session": taken.session,
+        "taken_at": rfc3339(taken.taken_at),
     })
 }
 

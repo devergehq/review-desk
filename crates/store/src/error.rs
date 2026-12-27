@@ -6,6 +6,8 @@
 
 use std::path::PathBuf;
 
+use crate::caller::CALLER_ENV_VAR;
+
 /// Everything the store can fail with.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -167,6 +169,41 @@ pub enum StoreError {
         review_id: i64,
         holds: String,
         lost: &'static str,
+    },
+
+    /// The calling Mac and session were handed over in a form that cannot be read.
+    #[error("nothing was done: who is calling could not be read from {CALLER_ENV_VAR}: {why}")]
+    UnknownCaller { why: String },
+
+    /// A review was to be taken by a caller that names no session.
+    #[error(
+        "nothing was taken: a review is taken by a session, and this call names none. On the \
+         Mac with the records, give it with --session"
+    )]
+    NoSession,
+
+    /// A dispatcher on another Mac has the review, so this one cannot release it.
+    #[error(
+        "review {review_id} was taken by {mac_name}. Only that Mac can release it, or the \
+         developer on the review's page"
+    )]
+    TakenElsewhere { review_id: i64, mac_name: String },
+
+    /// The review is taken, so its row cannot be removed: that would free it unseen.
+    #[error("review {review_id} is taken by {mac_name}; release it first")]
+    ReviewTaken { review_id: i64, mac_name: String },
+
+    /// The commit a dispatcher wants to take is one the pull request has moved on from.
+    #[error(
+        "nothing was taken: {head} is an older commit of {repo}#{pr}, which is at round \
+         {round}, commit {head_now}. Read the pull request again"
+    )]
+    OldHead {
+        repo: String,
+        pr: i64,
+        head: String,
+        round: i64,
+        head_now: String,
     },
 
     /// A row was requested, or referenced, that is not there.
@@ -428,6 +465,11 @@ impl StoreError {
             StoreError::SupersededRound { .. } => "superseded_round",
             StoreError::NotDismissed { .. } => "not_dismissed",
             StoreError::ReviewStarted { .. } => "review_started",
+            StoreError::UnknownCaller { .. } => "unknown_caller",
+            StoreError::NoSession => "no_session",
+            StoreError::TakenElsewhere { .. } => "taken_elsewhere",
+            StoreError::ReviewTaken { .. } => "review_taken",
+            StoreError::OldHead { .. } => "old_head",
             StoreError::ShownMoved { .. } => "changed_since_shown",
             StoreError::PostInFlight { .. } => "post_in_flight",
             StoreError::NoRandomness(_) => "no_randomness",
@@ -469,6 +511,11 @@ impl StoreError {
                 | StoreError::SupersededRound { .. }
                 | StoreError::NotDismissed { .. }
                 | StoreError::ReviewStarted { .. }
+                | StoreError::UnknownCaller { .. }
+                | StoreError::NoSession
+                | StoreError::TakenElsewhere { .. }
+                | StoreError::ReviewTaken { .. }
+                | StoreError::OldHead { .. }
                 | StoreError::ShownMoved { .. }
                 | StoreError::PostInFlight { .. }
                 | StoreError::ThreadOffHead { .. }

@@ -82,7 +82,7 @@ conversation has no handle; under 700px nothing does, and the phone's sidebar is
 `web/test/columns.spec.ts` the rules, and `web/e2e/shell.spec.ts` drags each handle.
 
 **How it is built** (DEV-1323). `web/app/layouts/default.vue` is the grid; `AppSidebar` is the
-first column. Eight rules it keeps, each in the file that holds it:
+first column. Nine rules it keeps, each in the file that holds it:
 
 - **The groups are read off the record**, never worked out by the page: *Waiting on you* (which
   S1 and S2 draw first and open), *Being reviewed* and *Waiting on the author* from `GET /inbox`'s
@@ -110,6 +110,9 @@ first column. Eight rules it keeps, each in the file that holds it:
   look: on a row of its own under the wordmark, and in the bar under 700px. It is the server's last answer, asked
   every five seconds, and nothing at all while there is none. *Not signed in* is pressed to read
   how to sign in. It decides nothing: the server checks every sign-off. `SignInTag.vue`.
+- **Who took a review is one line under the session's**, on every tab (DEV-2002): *Taken by*
+  the Mac, since when, and *Release it*, which asks once more. Nothing at all when nobody took
+  it. `TakenBy.vue`.
 - **The conversation's column holds *Ask this review*** on a review's pages (DEV-1333): the
   layout draws the column and the review's page teleports `ConversationPanel` into it. Between
   700 and 1,100px it sits under the page, at the main column's width. Under 700px the shell is

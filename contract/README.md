@@ -865,6 +865,7 @@ and the screen renders the ones that are present.
 | Rules | "Keep 60 more days" | `POST /rules/{ruleId}/defer` |
 | Reviews | repository picker, "In play" / "Dismissed" / "Finished" / "Everything" | `GET /reviews?repo=&show=` |
 | Understand | "Dismiss this review", with a reason | `POST /reviews/{reviewId}/dismiss` |
+| Every review tab | "Release it", on a review that a dispatcher took | `POST /reviews/{reviewId}/release` |
 | Understand | "Bring it back" | `POST /reviews/{reviewId}/restore` |
 | Understand | "Delete it" → "Delete it for good" | `DELETE /reviews/{reviewId}`, offered only for a review holding nothing: no brief, no findings, no draft, and no review posted on GitHub |
 | Reviews | "Tidy the duplicate rounds" | `GET /duplicate-rounds`, which decides nothing — it shows each pull request's extra unposted rounds and what would happen to each |

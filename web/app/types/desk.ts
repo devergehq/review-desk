@@ -195,6 +195,8 @@ export type HeadUpdate = Schema['HeadUpdate']
  */
 export type HeadUpdates = Schema['HeadUpdates']
 export type ReviewDetail = Schema['ReviewDetail']
+export type ReleaseReviewRequest = Schema['ReleaseReviewRequest']
+export type ReleasedReview = Schema['ReleasedReview']
 
 /* ---- Evidence runs (DEV-1550) ---- */
 

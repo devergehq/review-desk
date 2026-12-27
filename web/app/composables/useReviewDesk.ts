@@ -653,6 +653,21 @@ export function useReviewDesk() {
   }
 
   /**
+   * `POST /reviews/{id}/release` — free a review that a dispatcher took.
+   *
+   * A refusal reads the page again: the only one there is means that somebody else has the
+   * review now, or nobody, and the developer should see which.
+   */
+  async function releaseReview(id: number, takingId: number): Promise<WriteResult> {
+    const result = await write(
+      to => to.releaseReview(id, takingId),
+      () => 'Released. Any dispatcher can take this review now.',
+    )
+    if (!result.ok) await refreshEverything()
+    return result
+  }
+
+  /**
    * `DELETE /reviews/{id}` — remove a review that never got past being requested.
    *
    * **Nothing is checked here.** The store decides whether a review has been started and
@@ -995,6 +1010,7 @@ export function useReviewDesk() {
     startReview,
     dismissReview,
     restoreReview,
+    releaseReview,
     deleteReview,
     refreshReads,
     foldRound,
