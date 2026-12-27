@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Whether this browser is signed in, in Drafting Desk's words and look (DEV-1941): beside the
+ * Whether this browser is signed in, in Drafting Desk's words and look (DEV-1941): under the
  * wordmark, and in the bar under 700px. **Nothing while the server has not answered.**
  *
  * *Not signed in* is pressed to read how to sign in, because a tooltip is not there on a phone.
@@ -21,6 +21,17 @@ const how = computed(() => howToSignIn(state.value?.app ?? false))
 watch(() => state.value?.developer, () => {
   open.value = false
 })
+
+/* One missed answer takes the button away for a moment. The keyboard finds it where it was. */
+let held = false
+watch(state, () => {
+  held ||= button.value != null && document.activeElement === button.value
+}, { flush: 'pre' })
+watch(state, (now) => {
+  if (!now) return
+  if (held && document.activeElement === document.body) button.value?.focus()
+  held = false
+}, { flush: 'post' })
 watch(() => route.path, () => {
   open.value = false
 })
@@ -138,9 +149,7 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
-/* A row of its own under the name. */
 .how {
-  flex: 0 0 100%;
   margin: 0;
   color: var(--rd-ink-dim);
   font-size: var(--rd-type-ui);

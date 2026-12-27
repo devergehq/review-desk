@@ -9,7 +9,7 @@
  * | Part | Holds |
  * | -- | -- |
  * | The wordmark | "Review Desk", **the one serif left in the app** — Patrick, 21 November 2026 |
- * | Beside it | Whether you are signed in (DEV-1941). Under 700px that is in the bar instead |
+ * | Under it | Whether you are signed in (DEV-1941). Under 700px that is in the bar instead |
  * | Navigation | Pull requests, Rules |
  * | The groups | Every review on the desk, one row per pull request, under four headings |
  * | The status lines | When GitHub was last read, and whether Allele answered |
@@ -240,12 +240,15 @@ const holdsOpenRow = (group: SidebarGroup) => group.rows.some(isOpenRow)
   font-size: var(--rd-type-body);
 }
 
-/* The tag drops under the name, whole, when the sidebar is dragged narrow. */
+/*
+ * The tag has a row of its own at every width: beside the name, whether it fits would depend on
+ * what it says, and the sidebar would move when the answer comes.
+ */
 .head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
   padding: 0 8px;
 }
 
