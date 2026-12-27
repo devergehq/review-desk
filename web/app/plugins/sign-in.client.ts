@@ -18,6 +18,9 @@
  * **A restart ends every sign-in, and the cookie cannot be read here**, so the page asks the
  * server while it is on screen, and says when it has ended (DEV-1682).
  *
+ * **The tag that says "Signed in" is only ever the last answer** (DEV-1941). A question that gets
+ * none clears it, and so does leaving the tab, where nothing is asked.
+ *
  * **It runs before the router, and hears `popstate` before the router does.** The router
  * keeps the address in `history.state` and writes it back into the history on the next
  * click, so an address it saw with the token on it would put the token back.
@@ -51,6 +54,7 @@ export default defineNuxtPlugin({
   async setup() {
     const notice = useSignInNotice()
     const ended = useSignInEnded()
+    const state = useSignInState()
 
     /** Links are numbered: only the newest may write the notice (DEV-1682). */
     let links = 0
@@ -61,8 +65,8 @@ export default defineNuxtPlugin({
     let heard = 0
 
     /**
-     * Ask whether the sign-in still works. **Only the server's own answer changes anything**:
-     * a server that is down for a moment leaves the page as it is.
+     * Ask whether the sign-in still works. **Only the server's own answer changes the notices**:
+     * a server that is down for a moment leaves them as they are. The tag claims nothing then.
      */
     async function ask() {
       if (trading > 0 || document.hidden) return
@@ -76,9 +80,13 @@ export default defineNuxtPlugin({
         /* "You are signed in." is not true any more, and would cover this. */
         if (who.ended && notice.value?.problem === false) notice.value = null
         ended.value = who.ended ? endedWords(who.app) : null
+        state.value = { developer: who.developer, app: who.app }
       }
       catch {
-        /* The page's own reads say what is wrong. */
+        /* The page's own reads say what is wrong. An answer older than this is not news. */
+        if (mine < heard || trading > 0) return
+        heard = mine
+        state.value = null
       }
     }
 
@@ -100,6 +108,7 @@ export default defineNuxtPlugin({
         /* An answer too, and newer than any question asked before it. */
         heard = ++asked
         ended.value = null
+        state.value = { developer: true, app: state.value?.app ?? false }
         if (!already && open) say({ text: 'You are signed in.', problem: false })
         else if (notice.value?.problem) say(null)
       }
@@ -131,7 +140,15 @@ export default defineNuxtPlugin({
     if (!sampleWanted()) {
       setInterval(ask, ASK_EVERY)
       window.addEventListener('focus', ask)
-      document.addEventListener('visibilitychange', ask)
+      document.addEventListener('visibilitychange', () => {
+        /*
+         * Nothing is asked while the tab is hidden, so what it said is old on the way back. An
+         * answer still on its way, or one that came meanwhile, does not count either.
+         */
+        heard = ++asked
+        state.value = null
+        void ask()
+      })
     }
 
     const token = takeToken()

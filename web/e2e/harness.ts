@@ -2001,7 +2001,7 @@ const LAST_PULL_REQUEST = FIRST_PULL_REQUEST + 50
  * database — so the difference is small and the write hazard is retired rather than
  * stepped around.
  */
-function openAFreshReview(
+export function openAFreshReview(
   database: string,
   title: string,
 ): { reviewId: number, pr: number } {

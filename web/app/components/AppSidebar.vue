@@ -3,12 +3,13 @@
  * The shell's first column: the name, where you can go, every review on the desk,
  * and what is connected.
  *
- * `docs/design.md`, *The application shell*, and the S1 and S2 screens. Four parts, top to
+ * `docs/design.md`, *The application shell*, and the S1 and S2 screens. Its parts, top to
  * bottom:
  *
  * | Part | Holds |
  * | -- | -- |
  * | The wordmark | "Review Desk", **the one serif left in the app** — Patrick, 21 November 2026 |
+ * | Beside it | Whether you are signed in (DEV-1941). Under 700px that is in the bar instead |
  * | Navigation | Pull requests, Rules |
  * | The groups | Every review on the desk, one row per pull request, under four headings |
  * | The status lines | When GitHub was last read, and whether Allele answered |
@@ -76,8 +77,11 @@ const holdsOpenRow = (group: SidebarGroup) => group.rows.some(isOpenRow)
 
 <template>
   <div class="sidebar">
-    <div class="wordmark">
-      Review Desk
+    <div class="head">
+      <div class="wordmark">
+        Review Desk
+      </div>
+      <SignInTag />
     </div>
 
     <nav
@@ -236,9 +240,23 @@ const holdsOpenRow = (group: SidebarGroup) => group.rows.some(isOpenRow)
   font-size: var(--rd-type-body);
 }
 
+/* The tag drops under the name, whole, when the sidebar is dragged narrow. */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 0 8px;
+}
+
+@media (max-width: 699px) {
+  .head > :deep([data-testid='sign-in-tag']) {
+    display: none;
+  }
+}
+
 /* The one serif in the app. `--rd-font-wordmark` has this rule as its only caller. */
 .wordmark {
-  padding: 0 8px;
   font-family: var(--rd-font-wordmark);
   font-size: var(--rd-type-title);
   font-weight: 400;
