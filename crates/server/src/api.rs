@@ -16,9 +16,10 @@
 //! methods and no write in it.
 
 use review_desk_store::{
-    About, Actor, Caller, Decision, Disposition, DraftSectionKind, DraftStatus, FindingDecision,
-    NewDraft, NewDraftSection, NewOutcome, OutcomeKind, ReviewEvent, ReviewFacts, ReviewLayerName,
-    ReviewTab, ReviewsShown, RuleStage, Severity, DEVELOPER_DECISIONS,
+    About, Actor, Caller, CallingMac, Decision, Disposition, DraftSectionKind, DraftStatus,
+    FindingDecision, MacFile, MacName, NewDraft, NewDraftSection, NewOutcome, OutcomeKind,
+    ReviewEvent, ReviewFacts, ReviewLayerName, ReviewTab, ReviewsShown, RuleStage, Severity,
+    DEVELOPER_DECISIONS,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -63,6 +64,10 @@ pub struct Api {
     shared: Shared,
     /// Whether the Millryte app runs this, which decides where a sign-in link comes from.
     from_app: bool,
+    /// Where this Mac's role is read, for every request anew.
+    mac_file: MacFile,
+    /// The Mac the app started this for, when Macs are joined.
+    started_for: Option<MacName>,
 }
 
 /// One answer: a status, a document, and the cookie to set when the answer is a sign-in.
@@ -94,6 +99,57 @@ impl Api {
             rulebook: Rulebook::none(),
             shared: Shared::default(),
             from_app: false,
+            mac_file: MacFile::none(),
+            started_for: None,
+        }
+    }
+
+    /// Read this Mac's role here, and answer only as the Mac the app started this for.
+    pub fn on_the_mac(mut self, mac_file: MacFile, started_for: Option<MacName>) -> Self {
+        self.mac_file = mac_file;
+        self.started_for = started_for;
+        self
+    }
+
+    /// The Mac with the records, which is this one, or `None` when it was never joined.
+    /// Refused on any other: a store there would split the records.
+    ///
+    /// Asked before every answer, `/health` too, so that the app starts this again when the
+    /// Mac it was started for is not this one any more.
+    pub fn records_mac(&self) -> Result<Option<MacName>, ApiError> {
+        if review_desk_store::safe_mode() {
+            // A copy on trial, which reads no `mac.json` and runs on any Mac.
+            return Ok(self.started_for.clone());
+        }
+        let found = self
+            .mac_file
+            .read()
+            .map_err(|error| ApiError::wrong_mac(error.to_string()))?;
+        match &self.started_for {
+            Some(mac) if found.as_ref().map(|found| &found.id) != Some(&mac.id) => {
+                Err(ApiError::wrong_mac(
+                    "Review Desk was started for another Mac than ~/.millryte/mac.json names, so \
+                     nothing is answered until the Millryte app starts it again",
+                ))
+            }
+            _ => Ok(found),
+        }
+    }
+
+    /// Note which Mac the rows without a Mac belong to. Called once changes are taken: before
+    /// that nothing may be written, because the store may still be put back.
+    pub fn note_this_mac(&self) -> Result<(), ApiError> {
+        match self.records_mac()? {
+            Some(mac) if self.shared.changes() => self.records.note_mac(&Caller {
+                mac: Some(CallingMac {
+                    id: mac.id,
+                    name: mac.name,
+                    here: true,
+                    sign_off: true,
+                }),
+                ..Caller::default()
+            }),
+            _ => Ok(()),
         }
     }
 
@@ -150,11 +206,18 @@ impl Api {
     ) -> Answered {
         let mut set_cookie = None;
         let mut file = None;
-        let caller = match Caller::of_this_request(caller) {
+        let known = self.records_mac().and_then(|records| {
+            // One that cannot be read is never taken for a request from this Mac.
+            let caller = Caller::of_this_request(caller, records)
+                .map_err(|error| ApiError::bad_request(error.to_string()))?;
+            if self.shared.changes() {
+                self.records.note_mac(&caller)?;
+            }
+            Ok(caller)
+        });
+        let caller = match known {
             Ok(caller) => caller,
-            // Never taken for a request from this Mac.
             Err(error) => {
-                let error = ApiError::bad_request(error.to_string());
                 return Answered {
                     status: error.status(),
                     document: error.document(),
@@ -359,6 +422,10 @@ impl Api {
         });
         if let Some(error) = error {
             document["error"] = json!(error);
+        }
+        // Only where Macs are joined. A move of the records starts when this is an id.
+        if matches!(self.records_mac(), Ok(Some(_))) {
+            document["old_rows_mac"] = json!(self.records.old_rows_mac().ok().flatten());
         }
         (status, document)
     }

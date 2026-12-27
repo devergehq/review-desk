@@ -148,14 +148,7 @@ impl Store {
     /// Who has this review, or `None`. `caller` is who asks, for [`Taken::same_mac`].
     pub fn taken(&self, review_id: i64, caller: &Caller) -> Result<Option<Taken>> {
         // The Mac that rows without a Mac belong to, once one is known.
-        let unnamed: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT id FROM macs WHERE has_unnamed_rows = 1",
-                [],
-                |row| row.get(0),
-            )
-            .optional()?;
+        let unnamed = self.old_rows_mac()?;
         let nobody_named_it = match &caller.mac {
             Some(mac) if !mac.here => UNNAMED_THERE,
             _ => UNNAMED_HERE,
@@ -289,27 +282,6 @@ impl Store {
             created: opened.created,
             head_moved_from: opened.head_moved_from,
         })
-    }
-
-    /// Keep the newest name of the calling Mac. The first that calls as the Mac with the
-    /// records also becomes the one that rows without a Mac belong to, for good.
-    fn note_mac(&self, caller: &Caller) -> Result<()> {
-        let Some(mac) = &caller.mac else {
-            return Ok(());
-        };
-        self.conn.execute(
-            "INSERT INTO macs (id, name, seen_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT (id) DO UPDATE SET name = excluded.name, seen_at = excluded.seen_at",
-            params![mac.id, mac.name, self.now()],
-        )?;
-        if mac.here {
-            self.conn.execute(
-                "UPDATE macs SET has_unnamed_rows = 1
-                  WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM macs WHERE has_unnamed_rows = 1)",
-                params![mac.id],
-            )?;
-        }
-        Ok(())
     }
 
     fn end_taking(&self, taking_id: i64, by: &str) -> Result<()> {

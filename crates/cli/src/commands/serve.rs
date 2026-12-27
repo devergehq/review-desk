@@ -30,7 +30,7 @@ use std::process::ExitCode;
 
 use review_desk_server::guard::names_a_copy;
 use review_desk_server::{Allele, Github, Hostname, Records, Rulebook, Server, DEFAULT_PORT};
-use review_desk_store::{Store, StoreError};
+use review_desk_store::{MacFile, Store, StoreError};
 use serde_json::json;
 
 use crate::error::{CliError, Result};
@@ -108,11 +108,15 @@ pub fn run_from_app(args: &ServeArgs) -> Option<ExitCode> {
         Ok(None) => return Some(ExitCode::SUCCESS),
         Err(why) => return fail(&why, EXIT_WRONG_START),
     };
-    let store = match Store::open_default() {
+    if let Some(why) = start.wrong_mac() {
+        return fail(&why, EXIT_STORE_REFUSED);
+    }
+    let store = match Store::open_for_pages() {
         Ok(store) => store,
         Err(error @ (StoreError::SafeMode { .. } | StoreError::FromTheFuture { .. })) => {
             return fail(&error, EXIT_STORE_REFUSED)
         }
+        Err(error) if error.is_wrong_place() => return fail(&error, EXIT_STORE_REFUSED),
         // Anything else is worth another try, so it ends as a crash does.
         Err(error) => return fail(&error, crate::EXIT_BROKEN),
     };
@@ -187,7 +191,8 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
         .map_err(|error| CliError::bad_input("cannot start the server", error))?
         .also_answering_to(args.hostname.clone())
         .reading_sessions_from(allele.clone())
-        .reading_rules_from(Rulebook::installed());
+        .reading_rules_from(Rulebook::installed())
+        .on_the_mac(MacFile::of_this_user(), None);
 
     let url = server.url();
     if json {

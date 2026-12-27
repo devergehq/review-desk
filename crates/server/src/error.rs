@@ -29,6 +29,8 @@ pub enum Code {
     NoSignOffRight,
     /// The Millryte app is updating, and asked for changes to wait.
     Updating,
+    /// The records are on another Mac, or this server was started for another one.
+    WrongMac,
     GithubUnavailable,
     StoreUnavailable,
 }
@@ -46,6 +48,7 @@ impl Code {
             Code::WrongAddress => "wrong_address",
             Code::NoSignOffRight => "no_sign_off_right",
             Code::Updating => "updating",
+            Code::WrongMac => "wrong_mac",
             Code::GithubUnavailable => "github_unavailable",
             Code::StoreUnavailable => "store_unavailable",
         }
@@ -65,7 +68,7 @@ impl Code {
             Code::Conflict | Code::ChangedSinceShown => 409,
             Code::StoreUnavailable => 500,
             Code::GithubUnavailable => 502,
-            Code::Updating => 503,
+            Code::Updating | Code::WrongMac => 503,
         }
     }
 }
@@ -146,6 +149,11 @@ impl ApiError {
     /// A change sent while the app is updating. Nothing was recorded.
     pub fn updating() -> Self {
         Self::new(Code::Updating, "updating, try again in a moment")
+    }
+
+    /// This server may not answer from its store on this Mac. Nothing was recorded.
+    pub fn wrong_mac(message: impl Into<String>) -> Self {
+        Self::new(Code::WrongMac, message)
     }
 
     /// Review Desk could not run.

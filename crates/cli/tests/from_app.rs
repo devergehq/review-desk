@@ -927,3 +927,184 @@ fn no_other_option_goes_with_it() {
             .code(1);
     }
 }
+
+/* ------------------------------- Several Macs ------------------------------- */
+
+const TOWER: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const LAPTOP: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+/// Say in this home folder which role the Mac has.
+fn mac_json(home: &TempDir, said: &Value) {
+    let folder = home.path().join(".millryte");
+    std::fs::create_dir_all(&folder).unwrap();
+    // Whole or not at all, as the app writes it.
+    std::fs::write(folder.join("new"), said.to_string()).unwrap();
+    std::fs::rename(folder.join("new"), folder.join("mac.json")).unwrap();
+}
+
+fn records(id: &str, name: &str) -> Value {
+    json!({ "format": 1, "role": "records", "id": id, "name": name, "macs": [] })
+}
+
+fn joined() -> Value {
+    json!({ "format": 1, "role": "joined", "id": LAPTOP, "name": "Laptop",
+            "records": { "id": TOWER, "name": "Tower" }, "macs": [] })
+}
+
+/// Started as this Mac, or without saying which.
+fn start_on(desk: &Desk, home: &Arc<TempDir>, mac: Value, changes: bool) -> App {
+    start_with(
+        desk,
+        home.clone(),
+        |_| {},
+        |line| {
+            line["mac"] = mac;
+            line["changes"] = json!(changes);
+        },
+    )
+}
+
+/// What `macs` holds, without opening the store in a way that writes.
+fn macs(desk: &Desk) -> Vec<(String, String, bool)> {
+    let store = rusqlite::Connection::open(desk.db()).unwrap();
+    let mut rows = store
+        .prepare("SELECT id, name, has_unnamed_rows FROM macs ORDER BY id")
+        .unwrap();
+    let found = rows
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap();
+    found.map(Result::unwrap).collect()
+}
+
+#[test]
+fn a_mac_that_was_never_joined_notes_nothing_and_health_does_not_mention_macs() {
+    let desk = Desk::new();
+    let app = start(&desk);
+    assert_eq!(app.health().1.get("old_rows_mac"), None);
+    assert!(macs(&desk).is_empty());
+}
+
+#[test]
+fn the_mac_of_the_old_rows_is_noted_before_health_first_answers() {
+    let desk = Desk::new();
+    let home = home();
+    mac_json(&home, &records(TOWER, "Tower"));
+    let app = start_on(
+        &desk,
+        &home,
+        json!({ "id": TOWER, "name": "Old name" }),
+        true,
+    );
+    assert_eq!(app.health().1["old_rows_mac"], TOWER);
+    // The name in mac.json is newer than the one in the start line.
+    assert_eq!(
+        macs(&desk),
+        [(TOWER.to_string(), "Tower".to_string(), true)]
+    );
+}
+
+#[test]
+fn without_changes_nothing_is_noted_until_the_app_switches_them_on() {
+    let desk = Desk::new();
+    let home = home();
+    mac_json(&home, &records(TOWER, "Tower"));
+    let mut app = start_on(&desk, &home, json!({ "id": TOWER, "name": "Tower" }), false);
+    app.ask(0, "GET", "/api/v1/inbox", "");
+    let health = app.health().1;
+    assert!(health.as_object().unwrap().contains_key("old_rows_mac"));
+    assert_eq!(health["old_rows_mac"], Value::Null);
+    assert!(macs(&desk).is_empty(), "nothing was written");
+
+    app.say(&json!({ "changes": true }));
+    eventually("it is noted without any use", || macs(&desk).len() == 1);
+    assert_eq!(app.health().1["old_rows_mac"], TOWER);
+}
+
+#[test]
+fn a_start_line_for_another_mac_or_a_malformed_one_opens_no_store() {
+    let ends = |said: Option<Value>, mac: Value| {
+        let desk = Desk::new();
+        let home = home();
+        if let Some(said) = said {
+            mac_json(&home, &said);
+        }
+        let mut app = launch(&desk, home, |_| {});
+        let mut line = app.listeners.start_line();
+        line["mac"] = mac;
+        app.say(&line);
+        let code = app.ended().0;
+        assert!(!desk.db().exists(), "a store was made");
+        code
+    };
+    let tower = || json!({ "id": TOWER, "name": "Tower" });
+    assert_eq!(ends(Some(records(LAPTOP, "Laptop")), tower()), Some(78));
+    assert_eq!(ends(Some(joined()), tower()), Some(78));
+    assert_eq!(ends(Some(json!({ "format": 2 })), tower()), Some(78));
+    assert_eq!(ends(None, tower()), Some(78), "nothing to compare with");
+    // Also when the line does not name a Mac at all.
+    assert_eq!(ends(Some(joined()), Value::Null), Some(78));
+    for id in ["x", "", &TOWER[1..], &TOWER.to_uppercase()] {
+        let named = json!({ "id": id, "name": "Tower" });
+        assert_eq!(ends(Some(records(TOWER, "Tower")), named), Some(64), "{id}");
+    }
+}
+
+#[test]
+fn a_running_server_whose_mac_is_another_one_now_answers_nothing_but_503() {
+    for (mac, after) in [
+        (
+            json!({ "id": TOWER, "name": "Tower" }),
+            records(LAPTOP, "Laptop"),
+        ),
+        (json!({ "id": TOWER, "name": "Tower" }), joined()),
+        (json!({ "id": TOWER, "name": "Tower" }), json!("broken")),
+        // Started without a Mac in its line, and joined since.
+        (Value::Null, joined()),
+    ] {
+        let desk = Desk::new();
+        let home = home();
+        mac_json(&home, &records(TOWER, "Tower"));
+        let app = start_on(&desk, &home, mac, true);
+        let before = std::fs::read(desk.db()).unwrap();
+
+        mac_json(&home, &after);
+        for path in ["/health", "/", "/api/v1/inbox"] {
+            assert_eq!(
+                status(&app.ask(0, "GET", path, "")),
+                "503",
+                "{path} after {after}"
+            );
+        }
+        assert_eq!(
+            status(&app.ask(0, "POST", "/use", "{\"unsent\":true}")),
+            "503"
+        );
+        assert_eq!(std::fs::read(desk.db()).unwrap(), before, "after {after}");
+
+        mac_json(&home, &records(TOWER, "Tower"));
+        assert_eq!(app.health().0, "200", "it is this Mac again");
+    }
+}
+
+#[test]
+fn a_copy_in_safe_mode_starts_as_any_mac_and_reads_no_role() {
+    let desk = Desk::new();
+    drop(desk.store());
+    let home = home();
+    mac_json(&home, &joined());
+    let app = start_with(
+        &desk,
+        home,
+        |command| {
+            command.env("MILLRYTE_SAFE_MODE", "1");
+        },
+        |line| {
+            line["mac"] = json!({ "id": LAPTOP, "name": "Laptop" });
+            line["changes"] = json!(false);
+        },
+    );
+    let health = app.health().1;
+    assert!(health.as_object().unwrap().contains_key("old_rows_mac"));
+    assert_eq!(health["old_rows_mac"], Value::Null);
+    assert!(macs(&desk).is_empty());
+}

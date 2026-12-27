@@ -94,6 +94,7 @@ use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::serve::ListenerExt;
 use axum::Router;
+use review_desk_store::{MacFile, MacName};
 use tokio::runtime::Builder;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -265,6 +266,15 @@ impl Server {
     /// machine whose Allele socket is not there. See [`crate::allele`].
     pub fn reading_sessions_from(mut self, allele: Allele) -> Self {
         self.api = self.api.reading_sessions_from(allele);
+        self
+    }
+
+    /// Read this Mac's role here, and answer only as the Mac it was started for.
+    ///
+    /// Not asked for, this is a Mac that was never joined with another, which is what the
+    /// tests get. See [`Api::records_mac`].
+    pub fn on_the_mac(mut self, mac_file: MacFile, started_for: Option<MacName>) -> Self {
+        self.api = self.api.on_the_mac(mac_file, started_for);
         self
     }
 
@@ -535,6 +545,11 @@ async fn answer(State(desk): State<Desk>, request: Request) -> Response {
         Ok(guard::Passed::Answer) => {}
         Ok(guard::Passed::Redirect(address)) => return redirect(&address, &parts.uri),
         Err(refusal) => return refused(&refusal),
+    }
+
+    // Before the store is asked anything, and for `/health` too.
+    if let Err(refusal) = desk.api.records_mac() {
+        return refused(&refusal);
     }
 
     // The two the Millryte app and the page use, at the root and not in the contract.

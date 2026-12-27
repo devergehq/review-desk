@@ -16,6 +16,7 @@ mod harvest;
 pub(crate) mod house_style;
 pub(crate) mod inbox;
 mod layer;
+pub(crate) mod mac;
 pub(crate) mod message;
 pub(crate) mod outcome;
 pub(crate) mod posted;

@@ -175,6 +175,21 @@ pub enum StoreError {
     #[error("nothing was done: who is calling could not be read from {CALLER_ENV_VAR}: {why}")]
     UnknownCaller { why: String },
 
+    /// The records are on another Mac, so no store is opened on this one.
+    #[error(
+        "nothing was done: this Mac is joined to {records_on}, which has the records, so no \
+         store is opened here. Run `review-desk` as it is on your PATH, or open a new session, \
+         and Millryte passes the call on"
+    )]
+    JoinedMac { records_on: String },
+
+    /// It is not known whether this Mac has the records.
+    #[error(
+        "nothing was done: ~/.millryte/mac.json could not be read, so it is not known whether \
+         this Mac has the records: {why}. Tell the developer"
+    )]
+    UnknownRole { why: String },
+
     /// A review was to be taken by a caller that names no session.
     #[error(
         "nothing was taken: a review is taken by an agent, and this call names no workspace \
@@ -471,6 +486,8 @@ impl StoreError {
             StoreError::NotDismissed { .. } => "not_dismissed",
             StoreError::ReviewStarted { .. } => "review_started",
             StoreError::UnknownCaller { .. } => "unknown_caller",
+            StoreError::JoinedMac { .. } => "joined_mac",
+            StoreError::UnknownRole { .. } => "unknown_role",
             StoreError::NoSession => "no_session",
             StoreError::TakenElsewhere { .. } => "taken_elsewhere",
             StoreError::ReviewTaken { .. } => "review_taken",
@@ -497,6 +514,17 @@ impl StoreError {
         }
     }
 
+    /// True when a call may not go on because of who makes it or which Mac it is on. The
+    /// agreement with the Millryte app gives these an exit code of their own.
+    pub fn is_wrong_place(&self) -> bool {
+        matches!(
+            self,
+            StoreError::UnknownCaller { .. }
+                | StoreError::JoinedMac { .. }
+                | StoreError::UnknownRole { .. }
+        )
+    }
+
     /// True when the request was understood and refused, rather than Review Desk
     /// itself being broken. DEV-851's exit codes rest on this split: refused is 1,
     /// broken is 2.
@@ -518,6 +546,8 @@ impl StoreError {
                 | StoreError::NotDismissed { .. }
                 | StoreError::ReviewStarted { .. }
                 | StoreError::UnknownCaller { .. }
+                | StoreError::JoinedMac { .. }
+                | StoreError::UnknownRole { .. }
                 | StoreError::NoSession
                 | StoreError::TakenElsewhere { .. }
                 | StoreError::ReviewTaken { .. }

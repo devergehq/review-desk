@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 fn laptop() -> Caller {
     Caller {
         mac: Some(CallingMac {
-            id: "key-b".to_string(),
+            id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".to_string(),
             name: "Laptop".to_string(),
             here: false,
             sign_off: false,
@@ -85,9 +85,9 @@ fn a_mac_that_may_not_sign_off_releases_nothing_and_an_unreadable_one_is_refused
         harness.raw(method, path, &headers, (method == "POST").then_some(&*body))
     };
     let release = format!("{path}/release");
-    let may_not = r#"{"format":1,"mac":"key-b","mac_name":"Laptop","here":false,"sign_off":false}"#;
-    let unsaid = r#"{"format":1,"mac":"key-b","mac_name":"Laptop","here":false}"#;
-    let may = r#"{"format":1,"mac":"key-b","mac_name":"Laptop","here":false,"sign_off":true}"#;
+    let may_not = r#"{"format":1,"mac":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","mac_name":"Laptop","here":false,"sign_off":false}"#;
+    let unsaid = r#"{"format":1,"mac":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","mac_name":"Laptop","here":false}"#;
+    let may = r#"{"format":1,"mac":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","mac_name":"Laptop","here":false,"sign_off":true}"#;
 
     for caller in [may_not, unsaid] {
         let refused = ask("POST", &release, &[caller]);

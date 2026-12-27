@@ -2033,7 +2033,7 @@ fn draft_thread_document(thread: &review_desk_store::DraftThread) -> Value {
 fn dispatcher() -> Caller {
     Caller {
         mac: Some(CallingMac {
-            id: "key-b".to_string(),
+            id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".to_string(),
             name: "Laptop".to_string(),
             here: false,
             sign_off: false,

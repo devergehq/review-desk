@@ -71,7 +71,12 @@ fn of_many_processes_at_the_same_moment_one_gets_the_review() {
                     .env("REVIEW_DESK_DB", desk.db())
                     .env(
                         "MILLRYTE_CALLER",
-                        caller(&format!("key-{n}"), &format!("Mac {n}"), n == 0, json!("s")),
+                        caller(
+                            &n.to_string().repeat(64),
+                            &format!("Mac {n}"),
+                            n == 0,
+                            json!("s"),
+                        ),
                     )
                     .stdin(gate.try_clone().unwrap())
                     .stdout(Stdio::piped())
@@ -113,8 +118,18 @@ fn of_many_processes_at_the_same_moment_one_gets_the_review() {
 #[test]
 fn the_one_that_comes_second_is_told_which_mac_has_it_and_exits_1() {
     let desk = Desk::new();
-    let laptop = caller("key-b", "Laptop", false, json!("s-b"));
-    let studio = caller("key-a", "Studio", true, json!("s-a"));
+    let laptop = caller(
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "Laptop",
+        false,
+        json!("s-b"),
+    );
+    let studio = caller(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Studio",
+        true,
+        json!("s-a"),
+    );
 
     let (code, won) = run_as(&desk, Some(&laptop), TAKE);
     assert_eq!((code, &won["outcome"]), (0, &json!("taken")), "{won:#}");
@@ -175,7 +190,12 @@ fn a_mac_that_was_never_joined_takes_with_its_own_session() {
 #[test]
 fn a_call_from_another_mac_cannot_say_who_it_is() {
     let desk = Desk::new();
-    let laptop = caller("key-b", "Laptop", false, json!("s-b"));
+    let laptop = caller(
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "Laptop",
+        false,
+        json!("s-b"),
+    );
     let made_up = [TAKE, &["--session", "made-up"]].concat();
     let (_, won) = run_as(&desk, Some(&laptop), &made_up);
     assert_eq!(won["taken"]["session"], "s-b");
@@ -183,7 +203,12 @@ fn a_call_from_another_mac_cannot_say_who_it_is() {
     // Nor on the Mac with the records, once the app says who calls.
     for here in [true, false] {
         let desk = Desk::new();
-        let nameless = caller("key-b", "Laptop", here, Value::Null);
+        let nameless = caller(
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Laptop",
+            here,
+            Value::Null,
+        );
         let (exit, refused) = run_as(&desk, Some(&nameless), &made_up);
         assert_eq!((exit, &refused["error"]["code"]), (1, &json!("no_session")));
         assert!(desk
@@ -202,7 +227,7 @@ fn a_caller_that_cannot_be_read_ends_every_command_with_78_before_a_store_is_ope
         "{}",
         "not json",
         r#"{"format":1,"here":false,"session":"s"}"#,
-        r#"{"format":2,"mac":"key-b","here":false,"session":"s"}"#,
+        r#"{"format":2,"mac":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","here":false,"session":"s"}"#,
     ] {
         for arguments in [
             TAKE,
@@ -273,13 +298,25 @@ fn a_dispatcher_that_takes_nothing_works_as_before() {
 #[test]
 fn no_command_and_no_tool_releases_what_another_mac_took() {
     let desk = Desk::new();
-    let laptop = caller("key-b", "Laptop", false, json!("s-b"));
+    let laptop = caller(
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "Laptop",
+        false,
+        json!("s-b"),
+    );
     run_as(&desk, Some(&laptop), TAKE);
     for flag in ["--force", "--taking", "--mac", "--as", "--session"] {
         let (code, refused) = run_as(
             &desk,
             None,
-            &["review", "release", "--review", "1", flag, "key-b"],
+            &[
+                "review",
+                "release",
+                "--review",
+                "1",
+                flag,
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            ],
         );
         assert_eq!(
             (code, &refused["error"]["code"]),

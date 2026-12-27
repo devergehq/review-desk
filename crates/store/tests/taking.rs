@@ -34,11 +34,21 @@ fn on(id: &str, name: &str, here: bool, session: &str) -> Caller {
 }
 
 fn studio() -> Caller {
-    on("key-a", "Studio", true, "s-a")
+    on(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Studio",
+        true,
+        "s-a",
+    )
 }
 
 fn laptop() -> Caller {
-    on("key-b", "Laptop", false, "s-b")
+    on(
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "Laptop",
+        false,
+        "s-b",
+    )
 }
 
 fn take(store: &Store, head: &str, caller: &Caller) -> Result<TakenReview, StoreError> {
@@ -174,7 +184,12 @@ fn in_allele_the_workspace_says_who_it_is_and_the_session_does_not() {
         mac: studio().mac,
         ..in_workspace("9f2c1a7b", Some("s-1"))
     };
-    let outside = on("key-b", "Laptop", false, "s-1");
+    let outside = on(
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "Laptop",
+        false,
+        "s-1",
+    );
     for other in [in_workspace("0000aaaa", Some("s-1")), elsewhere, outside] {
         let held = take(&store, "aaa1111", &other).unwrap();
         assert_eq!(held.outcome, TakeOutcome::Held, "{other:?}");
@@ -317,7 +332,12 @@ fn only_the_mac_that_took_it_releases_it() {
     for other in [
         studio(),
         never_joined("s-b"),
-        on("key-c", "Laptop", false, "s-b"),
+        on(
+            "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "Laptop",
+            false,
+            "s-b",
+        ),
     ] {
         let refused = store.release_review(1, &other);
         assert!(
@@ -328,7 +348,12 @@ fn only_the_mac_that_took_it_releases_it() {
     assert_eq!(rows(&dir), before);
 
     // Renamed, and with a new session: still the same Mac.
-    let renamed = on("key-b", "Travel Mac", false, "s-later");
+    let renamed = on(
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "Travel Mac",
+        false,
+        "s-later",
+    );
     assert!(store.release_review(1, &renamed).unwrap().is_some());
     assert!(
         store.release_review(1, &renamed).unwrap().is_none(),
@@ -398,14 +423,24 @@ fn what_was_taken_before_the_macs_were_joined_keeps_its_mac_when_the_records_mov
     );
 
     // The records move to a new Mac, with a session of the same name to be sure.
-    let new_studio = on("key-n", "New Studio", true, "s-a");
+    let new_studio = on(
+        "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "New Studio",
+        true,
+        "s-a",
+    );
     let held = take(&store, "aaa1111", &new_studio).unwrap();
     assert_eq!(
         (held.outcome, held.taken.same_mac),
         (TakeOutcome::Held, false)
     );
     assert_eq!(held.taken.mac_name, "Studio");
-    let old_studio = on("key-a", "Studio", false, "s-a");
+    let old_studio = on(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "Studio",
+        false,
+        "s-a",
+    );
     assert_eq!(
         take(&store, "aaa1111", &old_studio).unwrap().outcome,
         TakeOutcome::AlreadyYours

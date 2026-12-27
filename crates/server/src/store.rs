@@ -103,6 +103,16 @@ impl Records {
         })
     }
 
+    /// See [`Store::note_mac`].
+    pub fn note_mac(&self, caller: &Caller) -> Result<(), ApiError> {
+        self.with(|store| store.note_mac(caller))
+    }
+
+    /// See [`Store::old_rows_mac`].
+    pub fn old_rows_mac(&self) -> Result<Option<String>, ApiError> {
+        self.with(|store| store.old_rows_mac())
+    }
+
     /// The store's path, which is known when nothing in it can be read.
     pub fn path(&self) -> String {
         self.store
