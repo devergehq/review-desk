@@ -22,7 +22,10 @@ watch(() => state.value?.developer, () => {
   open.value = false
 })
 
-/* One missed answer takes the button away for a moment. The keyboard finds it where it was. */
+/*
+ * One missed answer takes the button away for a moment. The keyboard finds it where it was,
+ * unless anything was pressed meanwhile: somebody reading has the focus nowhere, too.
+ */
 let held = false
 watch(state, () => {
   held ||= button.value != null && document.activeElement === button.value
@@ -37,11 +40,13 @@ watch(() => route.path, () => {
 })
 
 function onKey(event: KeyboardEvent) {
+  held = false
   if (event.key !== 'Escape' || !open.value) return
   open.value = false
   button.value?.focus()
 }
 function onPress(event: Event) {
+  held = false
   if (!root.value?.contains(event.target as Node)) open.value = false
 }
 onMounted(() => {

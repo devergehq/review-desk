@@ -539,6 +539,42 @@ test('the keyboard stays on "Not signed in" through one missed answer', async ({
   await expect(start(page)).toBeFocused()
 })
 
+test('the focus goes back to "Not signed in" only for somebody who was on it and did nothing since', async ({ page }) => {
+  const { reviewId } = openAFreshReview(database, 'Give a scheduled export its own context')
+  let down = false
+  await page.route(DEVELOPER, route => down ? route.abort() : route.continue())
+  await page.goto(`${desk.url}reviews/${reviewId}`)
+  await expect(saysNot(page)).toBeVisible()
+  /* One question without an answer, whatever is done meanwhile, and one with. */
+  const miss = async (meanwhile = async () => {}) => {
+    const ask = () => page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    down = true
+    await ask()
+    await expect(saysNot(page)).toHaveCount(0)
+    await meanwhile()
+    down = false
+    await ask()
+    await expect(saysNot(page)).toBeVisible()
+  }
+  const nowhere = () => page.evaluate(() => document.activeElement === document.body)
+
+  await miss()
+  expect(await nowhere(), 'never on it').toBe(true)
+  await saysNot(page).focus()
+  await miss(() => page.getByText('Where it stands').first().click())
+  expect(await nowhere(), 'a click into the text').toBe(true)
+  await saysNot(page).focus()
+  await miss(() => page.keyboard.press('ArrowDown'))
+  expect(await nowhere(), 'a key that scrolls').toBe(true)
+
+  await saysNot(page).focus()
+  await miss()
+  await expect(saysNot(page)).toBeFocused()
+  await saysNot(page).blur()
+  await miss()
+  expect(await nowhere(), 'left it before the next one').toBe(true)
+})
+
 test('the sidebar does not move with what the tag says, at any width', async ({ page }) => {
   let who: object | null = { developer: true, ended: false, app: true }
   await page.route(DEVELOPER, route => who ? route.fulfill({ json: who }) : route.abort())
