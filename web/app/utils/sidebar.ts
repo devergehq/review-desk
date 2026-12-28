@@ -221,13 +221,14 @@ export interface AgentLine {
  *
  * | Mode | Line |
  * | -- | -- |
- * | two way | *Allele running*, or *Can't reach Allele* when the socket did not answer |
+ * | two way | *Allele running*, or *Can't reach Allele* when the socket did not answer, or the name of the session's Mac |
  * | one way | S13's *Your own session · one way* |
  * | none | nothing: absent is silent, as on the review's own strip (`docs/design.md`) |
  */
 export function agentLine(
   reading: SessionReading | null | undefined,
   messages: ReadonlyArray<Pick<ReviewMessage, 'author'>> = [],
+  mac?: string | null,
 ): AgentLine | null {
   switch (answeringMode(reading, messages)) {
     case 'none':
@@ -236,7 +237,7 @@ export function agentLine(
       return { tone: 'off', text: 'Your own session · one way' }
     case 'two_way':
       return reading?.status === 'unreachable'
-        ? { tone: 'off', text: 'Can\'t reach Allele' }
+        ? { tone: 'off', text: `Can't reach ${mac ?? 'Allele'}` }
         : { tone: 'on', text: 'Allele running' }
   }
 }

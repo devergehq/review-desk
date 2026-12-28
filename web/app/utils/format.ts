@@ -917,6 +917,7 @@ export function refusalTone(error: DeskError): 'problem' | 'blocked' {
   return error.code === 'github_unavailable'
     || error.code === 'store_unavailable'
     || error.code === 'updating'
+    || error.code === 'wrong_mac'
     || error.code === 'unreachable'
     || error.code === 'unreadable'
     || error.code === 'not_running'

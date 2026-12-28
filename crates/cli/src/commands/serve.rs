@@ -29,8 +29,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use review_desk_server::guard::names_a_copy;
-use review_desk_server::{Allele, Github, Hostname, Records, Rulebook, Server, DEFAULT_PORT};
-use review_desk_store::{Store, StoreError};
+use review_desk_server::{
+    Allele, Github, Hostname, Records, Rulebook, Server, ThisMac, DEFAULT_PORT,
+};
+use review_desk_store::{MacFile, Store, StoreError};
 use serde_json::json;
 
 use crate::error::{CliError, Result};
@@ -108,16 +110,25 @@ pub fn run_from_app(args: &ServeArgs) -> Option<ExitCode> {
         Ok(None) => return Some(ExitCode::SUCCESS),
         Err(why) => return fail(&why, EXIT_WRONG_START),
     };
-    let store = match Store::open_default() {
+    if let Some(why) = start.wrong_mac() {
+        return fail(&why, EXIT_STORE_REFUSED);
+    }
+    let store = match Store::open_for_pages() {
         Ok(store) => store,
         Err(error @ (StoreError::SafeMode { .. } | StoreError::FromTheFuture { .. })) => {
             return fail(&error, EXIT_STORE_REFUSED)
         }
+        Err(error) if error.is_wrong_place() => return fail(&error, EXIT_STORE_REFUSED),
         // Anything else is worth another try, so it ends as a crash does.
         Err(error) => return fail(&error, crate::EXIT_BROKEN),
     };
-    let allele = Allele::default_socket().map_or_else(Allele::none, Allele::at);
-    start.serve(Records::new(store), Github::new(Gh::new()), allele);
+    let joined = start.is_joined();
+    let allele = if joined {
+        Allele::millryte_socket().map_or_else(Allele::none, Allele::across_macs)
+    } else {
+        Allele::default_socket().map_or_else(Allele::none, Allele::at)
+    };
+    start.serve(Records::new(store), Github::new(Gh::new()), allele, joined);
     Some(ExitCode::SUCCESS)
 }
 
@@ -175,19 +186,28 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
         }
     }
     let store = Store::open_default()?;
+    store.remove_unfinished_copies()?;
     let database = store.path().display().to_string();
-    let allele = args
-        .allele_socket
-        .clone()
-        .or_else(Allele::default_socket)
-        .map_or_else(Allele::none, Allele::at);
+    let joined = review_desk_store::this_mac()?.is_some();
+    let allele = match &args.allele_socket {
+        Some(_) if joined => {
+            return Err(CliError::bad_input(
+                "--allele-socket",
+                "Macs are joined, so Millryte is asked about sessions and not one Allele",
+            ))
+        }
+        Some(socket) => Allele::at(socket),
+        None if joined => Allele::millryte_socket().map_or_else(Allele::none, Allele::across_macs),
+        None => Allele::default_socket().map_or_else(Allele::none, Allele::at),
+    };
     let allele_socket = allele.socket().map(|path| path.display().to_string());
 
     let server = Server::bind(args.port, Records::new(store), Github::new(Gh::new()))
         .map_err(|error| CliError::bad_input("cannot start the server", error))?
         .also_answering_to(args.hostname.clone())
         .reading_sessions_from(allele.clone())
-        .reading_rules_from(Rulebook::installed());
+        .reading_rules_from(Rulebook::installed())
+        .on_the_mac(ThisMac::new(MacFile::of_this_user(), None, joined));
 
     let url = server.url();
     if json {

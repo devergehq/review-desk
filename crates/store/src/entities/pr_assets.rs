@@ -26,6 +26,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::entities::evidence_run::evidence_dir;
 use crate::error::{Result, StoreError, GIVE_THE_TICKET};
 use crate::evidence::find_secrets;
 use crate::Store;
@@ -171,6 +172,7 @@ pub(crate) fn shots_by_finding(
     else {
         return Ok(BTreeMap::new());
     };
+    let dir = evidence_dir(conn, &dir);
     let (repo, pr, ticket): (String, i64, Option<String>) = conn.query_row(
         "SELECT repo, pr, ticket_id FROM reviews WHERE id = ?1",
         params![review_id],

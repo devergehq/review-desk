@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
-use review_desk_store::{EvidenceRun, NewEvidenceRun, Store};
+use review_desk_store::{Caller, EvidenceRun, NewEvidenceRun, Store};
 use serde::Serialize;
 use serde_json::json;
 use serde_json::value::RawValue;
@@ -38,7 +38,8 @@ pub enum EvidenceCommand {
         #[arg(long, value_name = "URL")]
         artifact: Option<String>,
         /// The directory the document's file paths are relative to. Defaults to the one
-        /// `--file` is in. The files are served from there and never copied.
+        /// `--file` is in. The files are served from there. Only those that come from
+        /// another Mac are copied, beside the store.
         #[arg(long, value_name = "DIR")]
         dir: Option<PathBuf>,
     },
@@ -88,13 +89,14 @@ pub fn run(command: &EvidenceCommand) -> Result<Report> {
                 },
             };
             let store = Store::open_default()?;
-            let recorded = store.put_evidence_run(
+            let recorded = store.put_evidence_run_from(
                 *review,
                 &NewEvidenceRun {
                     document,
                     artifact_url: artifact.clone(),
                     dir,
                 },
+                &Caller::of_this_command(None)?,
             )?;
             Ok(Report::new(
                 json!({ "evidence": recorded }),

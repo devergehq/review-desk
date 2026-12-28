@@ -71,6 +71,7 @@ export function answeringMode(
 export function answering(
   reading: SessionReading | null | undefined,
   messages: readonly Written[] = [],
+  mac?: string | null,
 ): Answering {
   const mode = answeringMode(reading, messages)
   if (mode === 'one_way') {
@@ -105,7 +106,7 @@ export function answering(
     case 'gone':
       return via(reading.allele_state === 'suspended' ? 'suspended in Allele' : 'gone', 'stopped')
     case 'unreachable':
-      return { mode: 'two_way', title, who, state: 'can’t reach Allele', tone: 'stopped' }
+      return { mode: 'two_way', title, who, state: mac ? `cannot reach ${mac}` : 'can’t reach Allele', tone: 'stopped' }
     case 'unknown':
     default:
       return via('state unknown', 'stopped')

@@ -38,8 +38,14 @@ export interface SessionLine {
  * existed — absent is silent. Every other reading draws something, including the two that
  * are Allele's or the socket's fault, because "can't reach Allele" is useful and a strip
  * that vanished when Allele stopped would look like nothing was wrong.
+ *
+ * `mac` is the Mac the session is on, where the records are of several. **One that is away is
+ * named, and its session is never called gone**: it may well be at work there.
  */
-export function sessionLine(reading: SessionReading | null | undefined): SessionLine | null {
+export function sessionLine(
+  reading: SessionReading | null | undefined,
+  mac?: string | null,
+): SessionLine | null {
   if (reading == null) return null
   const age = durationLabel(reading.state_age_secs)
 
@@ -75,11 +81,18 @@ export function sessionLine(reading: SessionReading | null | undefined): Session
       return {
         tone: 'gone',
         label: 'Session gone',
-        facts: reading.allele_state === 'done'
-          ? 'done in Allele · nothing will pick this review up'
-          : 'Allele has no session with this id · nothing will pick this review up',
+        facts: reading.allele_state != null
+          ? `${reading.allele_state} in Allele · nothing will pick this review up`
+          : `${(mac && reading.detail) || 'Allele has no session with this id'} · nothing will pick this review up`,
       }
     case 'unreachable':
+      if (mac) {
+        return {
+          tone: 'unreachable',
+          label: `Cannot reach ${mac}`,
+          facts: 'the session may still be at work there',
+        }
+      }
       return {
         tone: 'unreachable',
         label: 'Can\'t reach Allele',
@@ -134,11 +147,12 @@ export function sessionAnswered(reading: SessionReading | null | undefined): boo
  * **Handed over, not read** (DEV-1383) comes first: with Allele present, the server asks
  * Allele to put a notice in front of the session, and the line says when it last did and,
  * after the first, how many times. A handover is not a reading, so the line still begins
- * "Not read yet". A question never handed over falls through to the last-checked lines.
+ * "Not read yet". A question never handed over falls through to the last-checked lines,
+ * unless its session is on a Mac that cannot be reached: then it waits for that Mac.
  */
 export function deliveryLine(
   message: ReviewMessage,
-  session: Pick<ReviewSession, 'reading' | 'messages_checked_at'> | null | undefined,
+  session: Pick<ReviewSession, 'reading' | 'messages_checked_at' | 'session_mac'> | null | undefined,
   now: Date = new Date(),
 ): string | null {
   if (message.author !== 'developer') return null
@@ -154,6 +168,9 @@ export function deliveryLine(
   }
   const handed = handedOverLine(message, now)
   if (handed != null) return handed
+  if (message.kind === 'ask' && session?.session_mac && session.reading?.status === 'unreachable') {
+    return `Cannot reach ${session.session_mac}. The question waits.`
+  }
   if (session == null) return 'Not read yet'
   const waited = secondsSince(session.messages_checked_at, now)
   if (waited == null) return 'Not read yet · nothing has checked for messages on this review'

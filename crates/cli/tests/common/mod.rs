@@ -45,6 +45,9 @@ impl Desk {
     pub fn command(&self) -> Command {
         let mut command = Command::cargo_bin("review-desk").expect("the review-desk binary");
         command.env("REVIEW_DESK_DB", self.db());
+        // Never the role of the Mac the tests run on, nor who runs them.
+        command.env("HOME", self.dir());
+        command.env_remove("MILLRYTE_CALLER");
         // Never the rulebook of whoever is running the tests.
         command.env("REVIEW_DESK_RULEBOOK", "");
         command

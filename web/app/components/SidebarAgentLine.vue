@@ -17,7 +17,11 @@ const desk = useReviewDesk()
 const session = desk.session(props.reviewId)
 const conversation = desk.messages(props.reviewId)
 const line = computed(() =>
-  agentLine(session.data.value?.reading, conversation.data.value?.messages ?? []))
+  agentLine(
+    session.data.value?.reading,
+    conversation.data.value?.messages ?? [],
+    session.data.value?.session_mac,
+  ))
 </script>
 
 <template>

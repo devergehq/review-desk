@@ -426,8 +426,7 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
                 },
                 ReviewLinks {
                     ledger_id: ledger.clone(),
-                    session_id: session.clone(),
-                    ..Default::default()
+                    ..links_to(session.clone())?
                 },
             )
         }
@@ -507,9 +506,9 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
             let linked = store.set_review_links(
                 *review,
                 ReviewLinks {
-                    session_id: session.clone(),
                     ledger_id: ledger.clone(),
                     github_review_id: github_review.clone(),
+                    ..links_to(session.clone())?
                 },
             )?;
 
@@ -605,9 +604,14 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
             // place the two meet, and `FullReview` stays the shape three other changes in
             // flight are also editing.
             let mut document = serde_json::to_value(&full)?;
-            let taken = store.taken(*review, &Caller::of_this_command(None)?)?;
+            let caller = Caller::of_this_command(None)?;
+            let taken = store.taken(*review, &caller)?;
+            let session_on = store.session_on(*review, &caller)?;
             if let Some(fields) = document.as_object_mut() {
                 fields.insert("taken".to_string(), serde_json::to_value(&taken)?);
+                if let Some(on) = session_on {
+                    fields.insert("session_on".to_string(), serde_json::to_value(on)?);
+                }
                 fields.insert("provenance".to_string(), serde_json::to_value(&provenance)?);
                 fields.insert(
                     "description_lint_passes".to_string(),
@@ -631,6 +635,18 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
             Ok(Report::new(document, plain))
         }
     }
+}
+
+/// The links to a session named in an argument. **It is on the caller's Mac**, whoever the
+/// caller is: a dispatcher links the session it started, and not itself. So nothing else about
+/// the caller is kept with it.
+pub(crate) fn links_to(session: Option<String>) -> Result<ReviewLinks> {
+    let mac = Caller::of_this_command(None)?.mac;
+    Ok(ReviewLinks {
+        session_id: session,
+        session_mac: mac.map(|mac| mac.id),
+        ..Default::default()
+    })
 }
 
 /// `review open`, on a store that is open.
@@ -727,10 +743,12 @@ pub(crate) fn find(store: &Store, repo: &str, pr: i64) -> Result<Report> {
     // `reviews[0].round` keeps working, which is the rule every addition to this
     // output has followed. Merged the way `review show` merges the provenance into
     // its document, which is this file's own idiom for exactly this.
+    let caller = Caller::of_this_command(None)?;
     let rows = reviews
         .iter()
         .map(|review| -> Result<serde_json::Value> {
             let mut row = serde_json::to_value(review)?;
+            super::work::say_where_the_session_is(store, review.id, &caller, &mut row)?;
             if let Some(fields) = row.as_object_mut() {
                 fields.insert(
                     "started".to_string(),

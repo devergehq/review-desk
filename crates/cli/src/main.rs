@@ -39,8 +39,9 @@ const EXIT_REFUSED: u8 = 1;
 /// Exit code for Review Desk being unable to run.
 const EXIT_BROKEN: u8 = 2;
 
-/// Exit code for a call whose `MILLRYTE_CALLER` cannot be read, from the agreement with the app.
-const EXIT_UNKNOWN_CALLER: u8 = 78;
+/// Exit code for a caller that cannot be read, or a Mac whose records are elsewhere, from the
+/// agreement with the app.
+const EXIT_WRONG_PLACE: u8 = 78;
 
 fn main() -> ExitCode {
     // Whether to answer in JSON has to be settled before the arguments parse, because a
@@ -57,9 +58,12 @@ fn main() -> ExitCode {
     review_desk_server::lock::keep();
 
     // Before any store is opened, and for every command: a caller that cannot be read is never
-    // taken for a local one.
-    if let Err(error) = Caller::of_this_command(None) {
-        return failed(&error.into(), cli.json);
+    // taken for a local one. The agent tools say it themselves, in the answer to each call:
+    // an agent sees that, and would not see why its server ended.
+    if !cli.is_agent_tools() {
+        if let Err(error) = Caller::of_this_command(None) {
+            return failed(&error.into(), cli.json);
+        }
     }
 
     if let Some(code) = commands::run_apart(&cli) {
@@ -85,8 +89,8 @@ fn failed(error: &CliError, json: bool) -> ExitCode {
         eprintln!("review-desk: {error}");
     }
 
-    if error.is_unknown_caller() {
-        ExitCode::from(EXIT_UNKNOWN_CALLER)
+    if error.is_wrong_place() {
+        ExitCode::from(EXIT_WRONG_PLACE)
     } else if error.is_refusal() {
         ExitCode::from(EXIT_REFUSED)
     } else {

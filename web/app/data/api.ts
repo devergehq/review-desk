@@ -93,6 +93,7 @@ const CONTRACT_CODES = new Set([
   'wrong_address',
   'no_sign_off_right',
   'updating',
+  'wrong_mac',
   'github_unavailable',
   'store_unavailable',
 ])

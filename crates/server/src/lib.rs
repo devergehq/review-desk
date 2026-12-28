@@ -80,6 +80,7 @@ pub mod route;
 pub mod rulebook;
 pub mod shared;
 pub mod store;
+pub mod this_mac;
 pub mod wire;
 
 use std::future::IntoFuture;
@@ -109,6 +110,7 @@ pub use crate::hostname::{Hostname, HostnameError};
 pub use crate::rulebook::Rulebook;
 pub use crate::shared::Shared;
 pub use crate::store::Records;
+pub use crate::this_mac::ThisMac;
 
 /// The port the contract's `servers` entry names: `http://127.0.0.1:7777/api/v1`.
 pub const DEFAULT_PORT: u16 = 7777;
@@ -268,6 +270,15 @@ impl Server {
         self
     }
 
+    /// Read this Mac's role here, and answer only as the Mac it was started for.
+    ///
+    /// Not asked for, this is a Mac that was never joined with another, which is what the
+    /// tests get. See [`Api::records_mac`].
+    pub fn on_the_mac(mut self, this_mac: ThisMac) -> Self {
+        self.api = self.api.on_the_mac(this_mac);
+        self
+    }
+
     /// Show the rules this rulebook holds.
     ///
     /// Not asked for, the server reads none and the Rules screen shows this record's own,
@@ -301,6 +312,7 @@ impl Server {
             self.say.clone(),
         )
         .heeding(self.api.shared().clone())
+        .on_the_mac(self.api.this_mac().clone())
         .start(self.sweep_every)?;
         self.api = self.api.clone().handing_over_through(nudger);
         Some(running)
@@ -535,6 +547,11 @@ async fn answer(State(desk): State<Desk>, request: Request) -> Response {
         Ok(guard::Passed::Answer) => {}
         Ok(guard::Passed::Redirect(address)) => return redirect(&address, &parts.uri),
         Err(refusal) => return refused(&refusal),
+    }
+
+    // Before the store is asked anything, and for `/health` too.
+    if let Err(refusal) = desk.api.records_mac() {
+        return refused(&refusal);
     }
 
     // The two the Millryte app and the page use, at the root and not in the contract.

@@ -233,3 +233,46 @@ describe('a fresh session the developer asked for', () => {
     }, now)?.text).toBe('Not started · still running')
   })
 })
+
+describe('a session on another Mac', () => {
+  const now = new Date('2026-10-30T11:05:00Z')
+  const asked = {
+    seq: 1,
+    author: 'developer',
+    kind: 'ask',
+    read_at: null,
+    handed_over_at: null,
+    handed_over_count: 0,
+  } as ReviewMessage
+  const away = {
+    reading: reading('unreachable'),
+    messages_checked_at: null,
+    session_mac: 'Laptop',
+  }
+
+  it('names the Mac that is away and never calls its session gone', () => {
+    expect(sessionLine(away.reading, 'Laptop')).toEqual({
+      tone: 'unreachable',
+      label: 'Cannot reach Laptop',
+      facts: 'the session may still be at work there',
+    })
+    expect(deliveryLine(asked, away, now)).toBe('Cannot reach Laptop. The question waits.')
+  })
+
+  it('says what is known of a question that was handed over before the Mac went away', () => {
+    const handed = { ...asked, handed_over_count: 1, handed_over_at: '2026-10-30T11:04:00Z' }
+    expect(deliveryLine(handed, away, now))
+      .toBe('Not read yet · handed to the session 1 min ago')
+  })
+
+  it('says why a session there has ended', () => {
+    const left = reading('gone', { allele_state: null, detail: 'Laptop is not joined any more' })
+    expect(sessionLine(left, 'Laptop')?.facts)
+      .toBe('Laptop is not joined any more · nothing will pick this review up')
+    // On one Mac the words are as they were.
+    expect(sessionLine(left)?.facts)
+      .toBe('Allele has no session with this id · nothing will pick this review up')
+    expect(sessionLine(reading('gone', { allele_state: 'archived' }), 'Laptop')?.facts)
+      .toBe('archived in Allele · nothing will pick this review up')
+  })
+})

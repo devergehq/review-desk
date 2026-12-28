@@ -7,10 +7,10 @@
 //!
 //! | The object | The call |
 //! |---|---|
-//! | is not there | was made on the Mac with the records, which has never been joined |
+//! | is not there | was made on the Mac with the records. [`this_mac`] says which that is, when Macs are joined |
 //! | says `here: true` | was made on the Mac with the records, which has been joined |
 //! | says `here: false` | came from another Mac |
-//! | cannot be read, has another `format`, or names no Mac | is refused. It is never taken for a local one |
+//! | cannot be read, has another `format`, names no Mac, or does not fit `mac.json` | is refused. It is never taken for a local one |
 //!
 //! **With the object there, everything comes from it**, also when a field is null. Without it,
 //! the folder and the environment say who calls, as they always did.
@@ -28,12 +28,16 @@ use serde::Deserialize;
 
 use crate::error::{Result, StoreError};
 use crate::normalise;
+use crate::this_mac::{this_mac, MacName};
 
 /// The variable the app hands the caller over in.
 pub const CALLER_ENV_VAR: &str = "MILLRYTE_CALLER";
 
 /// The header a page request from another Mac has it in, in lower case.
 pub const CALLER_HEADER: &str = "millryte-caller";
+
+/// The session of an agent on this Mac, as Allele names it. Read only where Macs are joined.
+const ALLELE_SESSION_ENV_VAR: &str = "ALLELE_SESSION_ID";
 
 /// The session of an agent on this Mac, as Claude Code names it.
 const LOCAL_SESSION_ENV_VAR: &str = "CLAUDE_CODE_SESSION_ID";
@@ -71,8 +75,10 @@ pub struct CallingMac {
 #[derive(Deserialize)]
 struct Handed {
     format: i64,
-    mac: Option<String>,
-    mac_name: Option<String>,
+    #[serde(default)]
+    mac: serde_json::Value,
+    #[serde(default)]
+    mac_name: serde_json::Value,
     here: Option<bool>,
     project: Option<String>,
     workspace: Option<String>,
@@ -89,19 +95,22 @@ impl Caller {
             Err(std::env::VarError::NotPresent) => None,
             Err(std::env::VarError::NotUnicode(_)) => return Err(unreadable("it is not text")),
         };
-        let local = std::env::var(LOCAL_SESSION_ENV_VAR).ok();
+        let records = this_mac()?;
+        let of_allele = records
+            .as_ref()
+            .and_then(|_| std::env::var(ALLELE_SESSION_ENV_VAR).ok())
+            .filter(|id| !id.trim().is_empty());
+        let local = of_allele.or_else(|| std::env::var(LOCAL_SESSION_ENV_VAR).ok());
         let folder = std::env::current_dir().unwrap_or_default();
-        Self::from_parts(handed.as_deref(), said, local.as_deref(), &folder)
+        Self::from_parts(handed.as_deref(), said, local.as_deref(), &folder, records)
     }
 
     /// The caller of this page request. `handed` is the [`CALLER_HEADER`] it came with.
     ///
     /// Without one it was made on the Mac with the records, by a page that has no workspace.
-    pub fn of_this_request(handed: Option<&str>) -> Result<Self> {
-        match handed {
-            None => Ok(Caller::default()),
-            Some(_) => Self::from_parts(handed, None, None, Path::new("")),
-        }
+    /// `records` is that Mac, when Macs are joined.
+    pub fn of_this_request(handed: Option<&str>, records: Option<MacName>) -> Result<Self> {
+        Self::from_parts(handed, None, None, Path::new(""), records)
     }
 
     /// Whether the Mac may do what the user signs for. **It only takes away**: whoever may
@@ -125,11 +134,17 @@ impl Caller {
         said: Option<&str>,
         local: Option<&str>,
         folder: &Path,
+        records: Option<MacName>,
     ) -> Result<Self> {
         let Some(handed) = handed else {
             let (project, workspace) = allele_workspace(folder).unzip();
             return Ok(Caller {
-                mac: None,
+                mac: records.map(|mac| CallingMac {
+                    id: mac.id,
+                    name: mac.name,
+                    here: true,
+                    sign_off: true,
+                }),
                 project,
                 workspace,
                 session: normalise::optional_fact(said).or(normalise::optional_fact(local)),
@@ -149,16 +164,27 @@ impl Caller {
             serde_json::from_value(object).map_err(|error| unreadable(&error.to_string()))?;
         debug_assert_eq!(handed.format, FORMAT);
 
-        let id = normalise::optional_fact(handed.mac.as_deref())
-            .ok_or_else(|| unreadable("it does not name the Mac"))?;
+        let mut mac =
+            MacName::read(&handed.mac, &handed.mac_name).map_err(|why| unreadable(&why))?;
         let here = handed.here.ok_or_else(|| {
             unreadable("it does not say whether the Mac is the one with the records")
         })?;
+        // Otherwise a wrong Mac could be noted for good as the one the old rows belong to.
+        if let Some(records) = records {
+            if here != (mac.id == records.id) {
+                return Err(unreadable(
+                    "what it says about the Mac with the records is not what mac.json says",
+                ));
+            }
+            if here {
+                // The newest name: the object may be older than the file.
+                mac = records;
+            }
+        }
         Ok(Caller {
             mac: Some(CallingMac {
-                name: normalise::optional_fact(handed.mac_name.as_deref())
-                    .unwrap_or_else(|| id.clone()),
-                id,
+                id: mac.id,
+                name: mac.name,
                 here,
                 sign_off: handed.sign_off.unwrap_or(false),
             }),
@@ -189,13 +215,24 @@ fn unreadable(why: &str) -> StoreError {
 mod tests {
     use super::*;
 
-    const LAPTOP: &str = r#"{"format":1,"mac":"key-b","mac_name":"Laptop","here":false,
+    /// Two ids in the only form there is.
+    const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    const LAPTOP: &str = r#"{"format":1,"mac":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","mac_name":"Laptop","here":false,
         "project":"bakery","workspace":"9f2c1a7b","session":"s-b",
         "agent":{"floor":null,"rulebook":null},"sign_off":false,"call":"c-1","lost":[]}"#;
 
     fn read(handed: Option<&str>) -> Result<Caller> {
         let folder = Path::new("/home/someone/.allele/sessions/portal/78b1a5ed/web");
-        Caller::from_parts(handed, Some("s-said"), Some("s-local"), folder)
+        Caller::from_parts(handed, Some("s-said"), Some("s-local"), folder, None)
+    }
+
+    fn tower() -> MacName {
+        MacName {
+            id: A.to_string(),
+            name: "Tower".to_string(),
+        }
     }
 
     #[test]
@@ -207,7 +244,7 @@ mod tests {
         assert_eq!(caller.session.as_deref(), Some("s-said"));
 
         let outside = Path::new("/home/someone/sessions/portal/78b1a5ed");
-        let caller = Caller::from_parts(None, None, Some("s-local"), outside).unwrap();
+        let caller = Caller::from_parts(None, None, Some("s-local"), outside, None).unwrap();
         assert_eq!((caller.project, caller.workspace), (None, None));
         assert_eq!(caller.session.as_deref(), Some("s-local"));
     }
@@ -215,13 +252,13 @@ mod tests {
     #[test]
     fn with_the_object_nothing_else_counts_not_even_for_a_null_on_this_mac() {
         let caller = read(Some(LAPTOP)).unwrap();
-        assert_eq!(caller.mac.as_ref().unwrap().id, "key-b");
+        assert_eq!(caller.mac.as_ref().unwrap().id, B);
         assert_eq!(caller.workspace.as_deref(), Some("9f2c1a7b"));
         assert_eq!(caller.session.as_deref(), Some("s-b"));
 
         for here in ["true", "false"] {
             let nulls = format!(
-                r#"{{"format":1,"mac":"key-a","here":{here},"project":null,"workspace":null,"session":null}}"#
+                r#"{{"format":1,"mac":"{A}","here":{here},"project":null,"workspace":null,"session":null}}"#
             );
             let caller = read(Some(&nulls)).unwrap();
             assert_eq!(
@@ -233,12 +270,13 @@ mod tests {
 
     #[test]
     fn another_mac_signs_off_only_when_the_object_says_that_it_may() {
-        assert!(Caller::of_this_request(None).unwrap().may_sign_off());
+        fn asked(handed: Option<&str>) -> Caller {
+            Caller::from_parts(handed, None, None, Path::new(""), None).unwrap()
+        }
+        assert!(asked(None).may_sign_off());
         let may = |said: &str| {
             let handed = LAPTOP.replace(r#""sign_off":false"#, said);
-            Caller::of_this_request(Some(&handed))
-                .unwrap()
-                .may_sign_off()
+            asked(Some(&handed)).may_sign_off()
         };
         assert!(may(r#""sign_off":true"#));
         assert!(!may(r#""sign_off":false"#));
@@ -254,11 +292,11 @@ mod tests {
             "null",
             "[]",
             "{}",
-            r#"{"format":2,"mac":"key-b","here":false}"#,
+            r#"{"format":2,"mac":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","here":false}"#,
             r#"{"format":1,"here":false}"#,
             r#"{"format":1,"mac":" ","here":false}"#,
             r#"{"format":1,"mac":null,"here":true}"#,
-            r#"{"format":1,"mac":"key-b"}"#,
+            r#"{"format":1,"mac":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}"#,
             r#"{"format":1,"mac":7,"here":false}"#,
         ] {
             let refused = read(Some(handed));
@@ -266,6 +304,45 @@ mod tests {
                 matches!(refused, Err(StoreError::UnknownCaller { .. })),
                 "{handed:?} gave {refused:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_mac_is_named_by_64_hexadecimal_characters_or_the_object_is_refused() {
+        for id in ["x", "", &A[1..], &format!("{A}a"), &A.to_uppercase()] {
+            let handed = format!(r#"{{"format":1,"mac":"{id}","here":false}}"#);
+            assert!(read(Some(&handed)).is_err(), "{id:?}");
+        }
+    }
+
+    #[test]
+    fn on_the_mac_with_the_records_a_call_without_the_object_is_that_mac_s() {
+        let folder = Path::new("/home/someone/.allele/sessions/portal/78b1a5ed");
+        let caller =
+            Caller::from_parts(None, None, Some("s-local"), folder, Some(tower())).unwrap();
+        let mac = caller.mac.unwrap();
+        assert_eq!((mac.id.as_str(), mac.name.as_str()), (A, "Tower"));
+        assert!(mac.here);
+        assert_eq!(caller.workspace.as_deref(), Some("78b1a5ed"));
+        assert_eq!(caller.session.as_deref(), Some("s-local"));
+    }
+
+    #[test]
+    fn here_is_true_exactly_for_the_mac_that_mac_json_names() {
+        let said = |id: &str, here: bool, records: Option<MacName>| {
+            let handed =
+                format!(r#"{{"format":1,"mac":"{id}","mac_name":"Old name","here":{here}}}"#);
+            Caller::from_parts(Some(&handed), None, None, Path::new(""), records)
+        };
+        let own = said(A, true, Some(tower())).unwrap().mac.unwrap();
+        assert_eq!(own.name, "Tower", "the name in mac.json is the newest");
+        let other = said(B, false, Some(tower())).unwrap().mac.unwrap();
+        assert_eq!(other.name, "Old name");
+        assert!(said(B, true, Some(tower())).is_err());
+        assert!(said(A, false, Some(tower())).is_err());
+        // Safe mode, which has no mac.json: all four are taken.
+        for (id, here) in [(A, true), (B, true), (A, false), (B, false)] {
+            assert!(said(id, here, None).is_ok());
         }
     }
 }

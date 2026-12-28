@@ -212,6 +212,7 @@ function about(row: ReviewListItem): string {
       : `round ${row.review.round}`,
   )
   if (row.review.github_review_id) parts.push('posted')
+  if (row.taken_on) parts.push(`taken on ${row.taken_on}`)
   return parts.join(' · ')
 }
 

@@ -136,3 +136,41 @@ fn finding_edit_replaces_what_a_finding_cites() {
     // One or the other, never neither.
     desk.command().args(edit(&review, &[])).assert().code(1);
 }
+
+/// **The folder is gone when the command has ended**, as the one that the Millryte app makes
+/// for the files of a call from another Mac.
+#[test]
+fn files_that_came_from_another_mac_are_kept_beside_the_store() {
+    let laptop = r#"{"format":1,"mac":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","mac_name":"Laptop","here":false,"sign_off":false}"#;
+    let desk = Desk::new();
+    let review = open_review(&desk, "example/larder", "42", HEAD_1);
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("evidence.json");
+    let written = std::fs::read_to_string(example("synthetic.run-1.evidence.json")).unwrap();
+    std::fs::write(&file, &written).unwrap();
+    let files = review_desk_store::evidence::named_files(&serde_json::from_str(&written).unwrap());
+    let put = || {
+        desk.command()
+            .env("MILLRYTE_CALLER", laptop)
+            .args(put(&review, &file))
+            .output()
+            .unwrap()
+    };
+    assert_eq!(put().status.code(), Some(1), "its files are not there");
+
+    for name in &files {
+        let path = folder.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, name).unwrap();
+    }
+    let done = put();
+    assert!(done.status.success(), "{done:?}");
+    drop(folder);
+    let store = desk.store();
+    for name in &files {
+        let kept = store
+            .evidence_file(review.parse().unwrap(), 1, name)
+            .unwrap();
+        assert_eq!(&std::fs::read_to_string(kept).unwrap(), name);
+    }
+}

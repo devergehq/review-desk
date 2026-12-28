@@ -17,6 +17,8 @@ const GONE = {
   read_at: '2026-10-30T11:20:00Z',
 }
 
+/** What the server says of the Mac and the session, over a session that is gone. */
+let elsewhere: Record<string, unknown> = {}
 let fresh: Record<string, unknown> | null = null
 let posted = 0
 
@@ -40,13 +42,14 @@ beforeEach(async () => {
   useDeskSource('api')
   fresh = null
   posted = 0
+  elsewhere = {}
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/fresh-session') && init?.method === 'POST') {
       posted += 1
       fresh = { requested_at: new Date().toISOString(), declined_at: null, declined_reason: null }
     }
     if (url.includes('/session') || url.endsWith('/fresh-session')) {
-      return answer({ review_id: REVIEW, session_id: 'allele-old', fresh_session: fresh, messages_checked_at: null, reading: GONE })
+      return answer({ review_id: REVIEW, session_id: 'allele-old', fresh_session: fresh, messages_checked_at: null, reading: GONE, ...elsewhere })
     }
     return answer({}, 404)
   }))
@@ -95,5 +98,22 @@ describe('a session that is gone', () => {
     await settle(page)
     expect(page.text()).toContain('Not started · Allele says allele-old is running')
     expect(page.findAll('button').some(b => b.text() === 'Start a fresh session')).toBe(true)
+  })
+})
+
+describe('a session on another Mac', () => {
+  it('names a Mac that is away, and offers no fresh session', async () => {
+    elsewhere = { session_mac: 'Laptop', reading: { ...GONE, status: 'unreachable' } }
+    const page = await mountSuspended(SessionStrip, { props: { reviewId: REVIEW } })
+    await settle(page)
+    expect(page.find('[data-testid=session-strip]').text()).toContain('Cannot reach Laptop')
+    expect(page.findAll('button')).toHaveLength(0)
+  })
+
+  it('says which Mac it is on', async () => {
+    elsewhere = { session_mac: 'Laptop', reading: { ...GONE, status: 'running' } }
+    const page = await mountSuspended(SessionStrip, { props: { reviewId: REVIEW } })
+    await settle(page)
+    expect(page.find('[data-testid=session-strip]').text()).toMatch(/Working.*on Laptop/)
   })
 })

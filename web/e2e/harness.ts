@@ -16,9 +16,9 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 /** The contract's invented brief at real length, which the three step pages are seeded from. */
@@ -261,10 +261,25 @@ export interface Serving {
   said: () => string
 }
 
+/**
+ * What every program here runs with. **The home folder is the database's own**, so that the
+ * `~/.millryte/mac.json` of a developer who has joined Macs decides nothing: with it, every
+ * command here would answer for that Mac, or refuse.
+ */
+export function environment(database: string, more: Record<string, string> = {}) {
+  return {
+    ...process.env,
+    HOME: dirname(resolve(database)),
+    REVIEW_DESK_DB: database,
+    REVIEW_DESK_RULEBOOK: '',
+    ...more,
+  }
+}
+
 /** Run one `review-desk` command against a database, and hand back what it printed. */
-export function cli(database: string, args: string[]): string {
+export function cli(database: string, args: string[], more: Record<string, string> = {}): string {
   return execFileSync(BINARY, args, {
-    env: { ...process.env, REVIEW_DESK_DB: database, REVIEW_DESK_RULEBOOK: '' },
+    env: environment(database, more),
     encoding: 'utf8',
   })
 }
@@ -835,7 +850,7 @@ async function signOffAndPost(
     '--go-ahead-at',
     String(Math.floor(Date.now() / 1000)),
   ], {
-    env: { ...process.env, PATH: bin, REVIEW_DESK_DB: database, REVIEW_DESK_RULEBOOK: '' },
+    env: environment(database, { PATH: bin }),
     encoding: 'utf8',
   })
 }
@@ -1774,7 +1789,8 @@ export function fresh(directory: string): string {
  * Start the binary on a free port and wait until it answers.
  *
  * Port 0, so two servers and two test runs cannot collide, and the URL comes from the
- * binary's own `--json` rather than from a guess.
+ * binary's own `--json` rather than from a guess. Where Macs are joined, `allele` is the home
+ * folder that has Millryte's socket: `fakeAllele({ millryte: true }).home`.
  */
 /** A socket path nothing ever binds, so no test reads the Allele on the machine running it. */
 const NO_ALLELE = '/nonexistent/review-desk-e2e/allele.sock'
@@ -1798,15 +1814,16 @@ export async function serve(
    * of a restart passes the first server's `port`.
    */
   const token = link ?? randomBytes(32).toString('hex')
-  const child = spawn(BINARY, ['serve', '--port', port, '--json', '--allele-socket', allele], {
-    env: {
-      ...process.env,
-      REVIEW_DESK_DB: database,
-      REVIEW_DESK_RULEBOOK: '',
+  /* Where Macs are joined, Millryte is asked, and no other socket can be named. */
+  const joined = existsSync(join(dirname(resolve(database)), '.millryte/mac.json'))
+  const asks = joined ? [] : ['--allele-socket', allele]
+  const child = spawn(BINARY, ['serve', '--port', port, '--json', ...asks], {
+    env: environment(database, {
       REVIEW_DESK_E2E_TOKEN: token,
       /* It ends with this program, even when that is killed and never reaches `stop`. */
       REVIEW_DESK_ENDS_WITH: String(process.pid),
-    },
+      ...(joined ? { REVIEW_DESK_FAKE_ALLELE_HOME: allele } : {}),
+    }),
     stdio: ['ignore', 'pipe', 'pipe'],
   })
 

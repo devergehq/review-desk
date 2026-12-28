@@ -175,6 +175,21 @@ pub enum StoreError {
     #[error("nothing was done: who is calling could not be read from {CALLER_ENV_VAR}: {why}")]
     UnknownCaller { why: String },
 
+    /// The records are on another Mac, so no store is opened on this one.
+    #[error(
+        "nothing was done: this Mac is joined to {records_on}, which has the records, so no \
+         store is opened here. Run `review-desk` as it is on your PATH, or open a new session, \
+         and Millryte passes the call on"
+    )]
+    JoinedMac { records_on: String },
+
+    /// It is not known whether this Mac has the records.
+    #[error(
+        "nothing was done: ~/.millryte/mac.json could not be read, so it is not known whether \
+         this Mac has the records: {why}. Tell the developer"
+    )]
+    UnknownRole { why: String },
+
     /// A review was to be taken by a caller that names no session.
     #[error(
         "nothing was taken: a review is taken by an agent, and this call names no workspace \
@@ -263,6 +278,15 @@ pub enum StoreError {
     /// The operating system's randomness could not be read, so no salt could be made.
     #[error("cannot read randomness from the operating system: {0}")]
     NoRandomness(#[source] std::io::Error),
+
+    /// A picture from another Mac could not be copied beside the store. The run is not
+    /// recorded, because its files are gone when the command has ended.
+    #[error("cannot keep a copy of the evidence file {path}: {source}")]
+    EvidenceNotKept {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
 
     #[error("no {entity} with id {id}")]
     NotFound { entity: &'static str, id: String },
@@ -471,6 +495,8 @@ impl StoreError {
             StoreError::NotDismissed { .. } => "not_dismissed",
             StoreError::ReviewStarted { .. } => "review_started",
             StoreError::UnknownCaller { .. } => "unknown_caller",
+            StoreError::JoinedMac { .. } => "joined_mac",
+            StoreError::UnknownRole { .. } => "unknown_role",
             StoreError::NoSession => "no_session",
             StoreError::TakenElsewhere { .. } => "taken_elsewhere",
             StoreError::ReviewTaken { .. } => "review_taken",
@@ -479,6 +505,7 @@ impl StoreError {
             StoreError::ShownMoved { .. } => "changed_since_shown",
             StoreError::PostInFlight { .. } => "post_in_flight",
             StoreError::NoRandomness(_) => "no_randomness",
+            StoreError::EvidenceNotKept { .. } => "evidence_not_kept",
             StoreError::ThreadOffHead { .. } => "thread_off_head",
             StoreError::NotFound { .. } => "not_found",
             StoreError::UnknownParent { .. } => "unknown_parent",
@@ -495,6 +522,17 @@ impl StoreError {
             StoreError::NoHome => "no_home",
             StoreError::Sqlite(_) => "database_error",
         }
+    }
+
+    /// True when a call may not go on because of who makes it or which Mac it is on. The
+    /// agreement with the Millryte app gives these an exit code of their own.
+    pub fn is_wrong_place(&self) -> bool {
+        matches!(
+            self,
+            StoreError::UnknownCaller { .. }
+                | StoreError::JoinedMac { .. }
+                | StoreError::UnknownRole { .. }
+        )
     }
 
     /// True when the request was understood and refused, rather than Review Desk
@@ -518,6 +556,8 @@ impl StoreError {
                 | StoreError::NotDismissed { .. }
                 | StoreError::ReviewStarted { .. }
                 | StoreError::UnknownCaller { .. }
+                | StoreError::JoinedMac { .. }
+                | StoreError::UnknownRole { .. }
                 | StoreError::NoSession
                 | StoreError::TakenElsewhere { .. }
                 | StoreError::ReviewTaken { .. }

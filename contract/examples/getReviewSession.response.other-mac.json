@@ -1,0 +1,14 @@
+{
+  "review_id": 41,
+  "session_id": "9f2c1a7b-0000-4000-8000-000000000002",
+  "session_mac": "Laptop",
+  "fresh_session": null,
+  "messages_checked_at": null,
+  "reading": {
+    "status": "unreachable",
+    "allele_state": null,
+    "state_age_secs": null,
+    "detail": "Laptop cannot be reached",
+    "read_at": "2026-12-28T11:05:12Z"
+  }
+}

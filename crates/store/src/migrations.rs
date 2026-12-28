@@ -2314,6 +2314,49 @@ CREATE UNIQUE INDEX macs_one_has_unnamed_rows ON macs (has_unnamed_rows)
 -- ran the other one skips this one.
 "#,
     },
+    Migration {
+        version: 36,
+        name: "sessions-on-other-macs",
+        sql: r#"
+-- **Which Mac a review's session is on** -- DEV-2001: the one that `review link --session` or
+-- `review open --session` was called from. Null in every row that is there, and in every row
+-- of a Mac that was never joined with another: such a session is on the Mac that rows without
+-- one belong to, in `macs`.
+ALTER TABLE reviews ADD COLUMN session_mac TEXT;
+
+-- The Mac a page message came from, and whether that Mac might sign off at that moment. Null
+-- where no Mac was named. A message from a Mac that may not is never an approval, whatever it
+-- says, and both the page and the agent are told so.
+ALTER TABLE review_messages ADD COLUMN mac TEXT;
+ALTER TABLE review_messages ADD COLUMN sign_off INTEGER;
+
+-- **A notice to a session, through Millryte.** It is written before it is sent, with its id
+-- and its text, so that a notice whose answer was lost is asked about again under the same id
+-- and never typed twice. `ended` is null until the answer says what became of it:
+--
+--   delivered    the session has it
+--   unconfirmed  it may have it, so it is not sent to that session again
+--   dropped      the session has ended, or the message was read in the meantime
+--
+-- One session has one open notice at most.
+CREATE TABLE notices (
+    id          TEXT    PRIMARY KEY,
+    review_id   INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
+    message_seq INTEGER NOT NULL,
+    mac         TEXT    NOT NULL,
+    session_id  TEXT    NOT NULL,
+    text        TEXT    NOT NULL,
+    written_at  INTEGER NOT NULL,
+    ended       TEXT CHECK (ended IN ('delivered', 'unconfirmed', 'dropped'))
+);
+CREATE UNIQUE INDEX notices_one_open ON notices (mac, session_id) WHERE ended IS NULL;
+CREATE INDEX notices_of_a_message ON notices (review_id, message_seq);
+
+-- No row that is there changes. To undo it, which loses the Macs of sessions and messages and
+-- the notices, and nothing else:
+--   DROP TABLE notices; ALTER TABLE reviews DROP COLUMN session_mac; ALTER TABLE review_messages DROP COLUMN mac; ALTER TABLE review_messages DROP COLUMN sign_off; PRAGMA user_version = 35;
+"#,
+    },
 ];
 
 /// The version a freshly created database lands on.

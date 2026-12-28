@@ -38,9 +38,12 @@
 use rusqlite::{params, OptionalExtension, Row};
 
 use crate::answer::{About, Answer, AnswerKind, ReviewTab};
+use crate::caller::Caller;
 use crate::entities::inbox::IN_PLAY;
+use crate::entities::mac::SESSION_MAC;
 use crate::error::{Result, StoreError};
 use crate::model::{MessageAuthor, MessageKind, ReviewLayerName, ReviewMessage, Timestamp};
+use crate::this_mac::MacName;
 use crate::write::Write;
 use crate::Store;
 
@@ -61,12 +64,15 @@ pub struct Handover {
     pub message: ReviewMessage,
     /// The review's session, as the record names it. Never empty.
     pub session_id: String,
+    /// The Mac it is on, or `None` while no Mac was ever joined.
+    pub mac: Option<MacName>,
 }
 
 /// The columns a [`ReviewMessage`] is read from, in the order [`row_to_message`] takes them.
 const MESSAGE_COLUMNS: &str = "review_id, seq, step, author, kind, body, in_reply_to,
                                created_at, read_at, read_by_session, tab, about_finding,
-                               answer, handed_over_at, handed_over_count";
+                               answer, handed_over_at, handed_over_count, sign_off,
+                               (SELECT name FROM macs WHERE id = mac) AS from_mac";
 
 fn row_to_message(row: &Row) -> rusqlite::Result<ReviewMessage> {
     let tab: String = row.get(10)?;
@@ -103,6 +109,11 @@ fn row_to_message(row: &Row) -> rusqlite::Result<ReviewMessage> {
         },
         answer,
         superseded_by: None,
+        approval: (row.get::<_, Option<bool>>(15)? == Some(false)).then_some(false),
+        mac_name: match row.get(15)? {
+            Some(false) => row.get(16)?,
+            _ => None,
+        },
     })
 }
 
@@ -173,9 +184,23 @@ impl Store {
         about: Option<About>,
         body: &str,
     ) -> Result<ReviewMessage> {
+        self.ask_session_from(review_id, step, about, body, &Caller::default())
+    }
+
+    /// The same, keeping with the message which Mac it came from and whether that one might
+    /// sign off just then.
+    pub fn ask_session_from(
+        &self,
+        review_id: i64,
+        step: ReviewLayerName,
+        about: Option<About>,
+        body: &str,
+        caller: &Caller,
+    ) -> Result<ReviewMessage> {
         let body = worded(body, "what to ask the session")?;
         let about = about.unwrap_or_else(|| About::for_step(step)).checked()?;
-        self.add_message(
+        let write = Write::begin(&self.conn)?;
+        let asked = self.add_message(
             review_id,
             step,
             MessageAuthor::Developer,
@@ -184,7 +209,17 @@ impl Store {
             None,
             about,
             None,
-        )
+        )?;
+        if let Some(mac) = &caller.mac {
+            self.conn.execute(
+                "UPDATE review_messages SET mac = ?3, sign_off = ?4
+                  WHERE review_id = ?1 AND seq = ?2",
+                params![review_id, asked.seq, mac.id, caller.may_sign_off()],
+            )?;
+        }
+        let asked = self.message_row(review_id, asked.seq)?;
+        write.commit()?;
+        Ok(asked)
     }
 
     /// Keep the note a draft was sent back with in the conversation, on the draft step.
@@ -464,7 +499,8 @@ impl Store {
         // **Only a review still in play**: a question on one dismissed, or whose pull request
         // has merged or closed, is in front of nobody, and no session is handed it.
         let mut statement = self.conn.prepare(&format!(
-            "SELECT m.*, v.session_id
+            "SELECT m.*, v.session_id, {SESSION_MAC} AS on_mac,
+                    (SELECT name FROM macs WHERE id = {SESSION_MAC}) AS on_mac_name
                FROM (SELECT {MESSAGE_COLUMNS}
                        FROM review_messages
                       WHERE author = 'developer' AND kind = 'ask' AND read_at IS NULL
@@ -474,6 +510,11 @@ impl Store {
                JOIN reviews v ON v.id = m.review_id
               WHERE v.session_id IS NOT NULL AND v.session_id <> ''
                 AND {IN_PLAY}
+                AND NOT EXISTS (SELECT 1 FROM notices n
+                                 WHERE n.review_id = m.review_id AND n.message_seq = m.seq
+                                   AND n.session_id = v.session_id
+                                   AND n.mac = {SESSION_MAC}
+                                   AND n.ended IN ('unconfirmed', 'dropped'))
               ORDER BY m.created_at, m.review_id, m.seq"
         ))?;
         let rows = statement.query_map(
@@ -486,7 +527,11 @@ impl Store {
             |row| {
                 Ok(Handover {
                     message: row_to_message(row)?,
-                    session_id: row.get(15)?,
+                    session_id: row.get("session_id")?,
+                    mac: match (row.get("on_mac")?, row.get("on_mac_name")?) {
+                        (Some(id), Some(name)) => Some(MacName { id, name }),
+                        _ => None,
+                    },
                 })
             },
         )?;

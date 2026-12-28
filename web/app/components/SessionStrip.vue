@@ -14,7 +14,7 @@
  * | response_ready, idle | Finished its turn |
  * | suspended, done, no such session | Session gone, or not running when suspended |
  * | anything else | Unknown, with what Allele said |
- * | no answer within a second | Can't reach Allele |
+ * | no answer within a second | Can't reach Allele, or the name of the Mac that is away |
  * | no Allele, or no session recorded | **Nothing at all** |
  *
  * **It only reads.** Nothing here answers a prompt, starts a session, approves or posts.
@@ -26,7 +26,8 @@ const props = defineProps<{ reviewId: number }>()
 const desk = useReviewDesk()
 const session = desk.session(props.reviewId)
 
-const line = computed(() => sessionLine(session.data.value?.reading))
+const mac = computed(() => session.data.value?.session_mac ?? null)
+const line = computed(() => sessionLine(session.data.value?.reading, mac.value))
 const sessionId = computed(() => session.data.value?.session_id ?? null)
 
 /*
@@ -160,6 +161,7 @@ onBeforeUnmount(() => {
         v-if="sessionId"
         class="who"
       >{{ sessionId }}</code>
+      <span v-if="mac && line.tone !== 'unreachable'">on {{ mac }}</span>
       <span class="source">from Allele</span>
       <DeskButton
         v-if="canAsk && !confirming"

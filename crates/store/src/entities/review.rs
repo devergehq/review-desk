@@ -2,6 +2,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 
+use crate::entities::evidence_run::remove_copies;
 use crate::error::{Result, StoreError};
 use crate::model::{
     DiffAtHead, Disposition, DraftStatus, HeadUpdate, HeadUpdateKind, HeadUpdates, NewReview,
@@ -1184,8 +1185,10 @@ impl Store {
         let review = self.get_review(id)?;
         self.refuse_if_started(&review)?;
         self.refuse_if_taken(id)?;
+        let copies = self.evidence_copies(id)?;
         self.remove_review(id)?;
         tx.commit()?;
+        remove_copies(&copies);
 
         Ok(review)
     }
@@ -1504,24 +1507,37 @@ impl Store {
 
         // **A different session answers a request for a fresh one.** Migration 23: the
         // request was for a session, and one has come — so it stops being work and the
-        // page stops saying it is waiting. The same session linked again answers nothing.
+        // page stops saying it is waiting. The same session linked again answers nothing, also
+        // when it was linked before Macs were joined and only now says which it is on.
         if let Some(new) = session_id.as_deref() {
             self.conn.execute(
                 "DELETE FROM fresh_session_requests
                   WHERE review_id = ?1
                     AND EXISTS (SELECT 1 FROM reviews
-                                 WHERE id = ?1 AND session_id IS NOT ?2)",
-                params![id, new],
+                                 WHERE id = ?1
+                                   AND (session_id IS NOT ?2
+                                        OR coalesce(session_mac, (SELECT id FROM macs
+                                                                   WHERE has_unnamed_rows = 1))
+                                           IS NOT coalesce(?3, (SELECT id FROM macs
+                                                                 WHERE has_unnamed_rows = 1))))",
+                params![id, new, links.session_mac],
             )?;
         }
 
         self.conn.execute(
             "UPDATE reviews SET
                  session_id       = COALESCE(?2, session_id),
+                 session_mac      = CASE WHEN ?2 IS NULL THEN session_mac ELSE ?5 END,
                  ledger_id        = COALESCE(?3, ledger_id),
                  github_review_id = COALESCE(?4, github_review_id)
              WHERE id = ?1",
-            params![id, session_id, ledger_id, github_review_id],
+            params![
+                id,
+                session_id,
+                ledger_id,
+                github_review_id,
+                links.session_mac
+            ],
         )?;
 
         self.mark_review_active(id)?;

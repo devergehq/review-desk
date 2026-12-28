@@ -95,10 +95,9 @@ impl CliError {
         }
     }
 
-    /// True when the app says who is calling in words this build cannot read. The agreement
-    /// with the app gives that an exit code of its own.
-    pub fn is_unknown_caller(&self) -> bool {
-        matches!(self, CliError::Store(StoreError::UnknownCaller { .. }))
+    /// See [`StoreError::is_wrong_place`].
+    pub fn is_wrong_place(&self) -> bool {
+        matches!(self, CliError::Store(error) if error.is_wrong_place())
     }
 
     /// This failure as the one JSON document `--json` promises, on any exit code.
