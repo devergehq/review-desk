@@ -104,6 +104,11 @@ impl Records {
         })
     }
 
+    /// See [`Store::remove_unfinished_copies`].
+    pub fn remove_unfinished_copies(&self) -> Result<(), ApiError> {
+        self.with(Store::remove_unfinished_copies)
+    }
+
     /// See [`Store::note_mac`].
     pub fn note_mac(&self, caller: &Caller) -> Result<(), ApiError> {
         self.with(|store| store.note_mac(caller))

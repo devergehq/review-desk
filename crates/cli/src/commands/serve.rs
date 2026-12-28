@@ -29,7 +29,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use review_desk_server::guard::names_a_copy;
-use review_desk_server::{Allele, Github, Hostname, Records, Rulebook, Server, DEFAULT_PORT};
+use review_desk_server::{
+    Allele, Github, Hostname, Records, Rulebook, Server, ThisMac, DEFAULT_PORT,
+};
 use review_desk_store::{MacFile, Store, StoreError};
 use serde_json::json;
 
@@ -184,6 +186,7 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
         }
     }
     let store = Store::open_default()?;
+    store.remove_unfinished_copies()?;
     let database = store.path().display().to_string();
     let joined = review_desk_store::this_mac()?.is_some();
     let allele = match &args.allele_socket {
@@ -204,7 +207,7 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
         .also_answering_to(args.hostname.clone())
         .reading_sessions_from(allele.clone())
         .reading_rules_from(Rulebook::installed())
-        .on_the_mac(MacFile::of_this_user(), None, joined);
+        .on_the_mac(ThisMac::new(MacFile::of_this_user(), None, joined));
 
     let url = server.url();
     if json {

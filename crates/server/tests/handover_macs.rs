@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use common::{seed, start_configured, Harness};
 use review_desk_server::allele::SessionStatus;
-use review_desk_server::Allele;
-use review_desk_store::{Caller, MacName, ReviewLinks, Store};
+use review_desk_server::{Allele, ThisMac};
+use review_desk_store::{Caller, MacFile, MacName, ReviewLinks, Store};
 use serde_json::{json, Value};
 
 const DESKTOP: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -553,4 +553,145 @@ fn nothing_is_typed_when_an_update_began_while_the_state_was_asked_for() {
     eventually("it is sent afterwards", || {
         count(&harness, review_id, seq) == 1
     });
+}
+
+/// Say in this folder which role the Mac has.
+fn role(folder: &std::path::Path, role: &str) {
+    let said = match role {
+        "records" => json!({"format":1,"role":"records","id":DESKTOP,"name":"Desktop","macs":[]}),
+        _ => json!({"format":1,"role":"joined","id":DESKTOP,"name":"Desktop",
+                    "records":{"id":LAPTOP,"name":"Laptop"},"macs":[]}),
+    };
+    std::fs::write(folder.join("new"), said.to_string()).unwrap();
+    std::fs::rename(folder.join("new"), folder.join("mac.json")).unwrap();
+}
+
+/// **The records went to another Mac while this server runs**, and a question is waiting. Then
+/// nothing is typed and nothing is written, whoever it would have asked.
+#[test]
+fn a_server_whose_mac_has_the_records_no_more_sends_and_writes_nothing() {
+    for joined_before in [true, false] {
+        let home = tempfile::tempdir().unwrap();
+        let millryte = Millryte::new();
+        let away = if joined_before {
+            role(home.path(), "records");
+            error("cannot_reach")
+        } else {
+            error("session_busy")
+        };
+        // Without a Mac's name it is Allele here that answers.
+        millryte.says(|script| {
+            script.prompt.insert(LAPTOP, away.clone());
+            script.prompt.insert("", away);
+        });
+        let harness = start_configured(|server| {
+            let allele = if joined_before {
+                Allele::across_macs(&millryte.path)
+            } else {
+                Allele::at(&millryte.path)
+            };
+            server
+                .reading_sessions_from(allele)
+                .sweeping_every(OFTEN)
+                .on_the_mac(ThisMac::new(
+                    MacFile::in_folder(home.path()),
+                    None,
+                    joined_before,
+                ))
+        });
+        if joined_before {
+            know_both(&harness.store);
+        }
+        let review_id = seed(&harness.store).review_id;
+        let on = joined_before.then_some(LAPTOP);
+        link(&harness.store, review_id, SESSION, on);
+        let seq = ask(&harness, review_id);
+        eventually("it is tried", || !millryte.prompts().is_empty());
+
+        role(home.path(), "joined");
+        some_sweeps();
+        millryte.says(|script| script.prompt.clear());
+        let before = millryte.prompts().len();
+        some_sweeps();
+        assert_eq!(millryte.prompts().len(), before, "{joined_before}");
+        assert_eq!(count(&harness, review_id, seq), 0, "{joined_before}");
+
+        // It is this Mac again, so the question is not lost.
+        if joined_before {
+            role(home.path(), "records");
+        } else {
+            std::fs::remove_file(home.path().join("mac.json")).unwrap();
+        }
+        eventually("it is sent", || count(&harness, review_id, seq) == 1);
+        if joined_before {
+            one_notice(&millryte.prompts());
+        }
+    }
+}
+
+/// The answer to a prompt can come a minute later. **By then an update may be copying the store,
+/// or another Mac may have the records**, so what became of the notice is not written. It is
+/// asked about again under the same id, and typed once.
+#[test]
+fn an_answer_that_comes_too_late_is_not_written_and_is_asked_for_again() {
+    for because_of_an_update in [true, false] {
+        let home = tempfile::tempdir().unwrap();
+        role(home.path(), "records");
+        let millryte = Millryte::new();
+        millryte.says(|script| {
+            script.delay.insert(LAPTOP, Duration::from_secs(1));
+        });
+        let shared = std::cell::OnceCell::new();
+        let harness = start_configured(|server| {
+            shared.set(server.shared().clone()).unwrap();
+            server
+                .reading_sessions_from(Allele::across_macs(&millryte.path))
+                .sweeping_every(OFTEN)
+                .on_the_mac(ThisMac::new(MacFile::in_folder(home.path()), None, true))
+        });
+        know_both(&harness.store);
+        let review_id = seed(&harness.store).review_id;
+        link(&harness.store, review_id, SESSION, Some(LAPTOP));
+        let seq = ask(&harness, review_id);
+        eventually("it is on its way", || !millryte.prompts().is_empty());
+        let take = |now: bool| {
+            if because_of_an_update {
+                shared.get().unwrap().take_changes(now);
+            } else {
+                role(home.path(), if now { "records" } else { "joined" });
+            }
+        };
+        take(false);
+        thread::sleep(Duration::from_millis(1500));
+        assert_eq!(count(&harness, review_id, seq), 0, "{because_of_an_update}");
+        assert_eq!(millryte.prompts().len(), 1);
+
+        take(true);
+        eventually("it is written", || count(&harness, review_id, seq) == 1);
+        assert_eq!(millryte.prompts().len(), 2);
+        one_notice(&millryte.prompts());
+    }
+}
+
+/// The same for Allele on this Mac, on one that was joined while it was asked.
+#[test]
+fn a_late_answer_of_allele_is_not_written_once_another_mac_has_the_records() {
+    let home = tempfile::tempdir().unwrap();
+    let allele = Millryte::new();
+    allele.says(|script| {
+        script.delay.insert("", Duration::from_secs(1));
+    });
+    let harness = start_configured(|server| {
+        server
+            .reading_sessions_from(Allele::at(&allele.path))
+            .sweeping_every(OFTEN)
+            .on_the_mac(ThisMac::new(MacFile::in_folder(home.path()), None, false))
+    });
+    let review_id = seed(&harness.store).review_id;
+    link(&harness.store, review_id, SESSION, None);
+    let seq = ask(&harness, review_id);
+    eventually("it is on its way", || !allele.prompts().is_empty());
+    role(home.path(), "joined");
+    thread::sleep(Duration::from_millis(1500));
+    assert_eq!(count(&harness, review_id, seq), 0);
 }

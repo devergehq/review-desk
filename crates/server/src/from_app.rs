@@ -24,6 +24,7 @@ use crate::api::AGREEMENT;
 use crate::developer::Developer;
 use crate::lock::unix::close_on_exec;
 use crate::shared::Shared;
+use crate::this_mac::ThisMac;
 use crate::{link, Address, Allele, Api, Github, Hostname, Records, Rulebook, Server};
 
 /// How long a request being answered may take once this is told to stop.
@@ -173,7 +174,7 @@ impl Start {
         let server = Server::on(self.listeners, self.address, self.hostname, records, github)
             .reading_sessions_from(allele)
             .reading_rules_from(Rulebook::installed())
-            .on_the_mac(MacFile::of_this_user(), self.mac, joined);
+            .on_the_mac(ThisMac::new(MacFile::of_this_user(), self.mac, joined));
         let shared = server.api.shared().clone();
         shared.take_changes(self.changes);
         // Before `/health` is answered for the first time.

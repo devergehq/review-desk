@@ -1190,3 +1190,20 @@ fn a_server_from_before_macs_were_joined_answers_nothing_until_it_is_started_aga
     let app = start_with(&desk, home.clone(), |_| {}, |_| {});
     assert_eq!(app.health().1["old_rows_mac"], TOWER);
 }
+
+/// The app starts this and only then says the first line. **In between the Mac may have been
+/// joined to another**, and then no store is opened.
+#[test]
+fn a_mac_that_is_joined_before_the_start_line_opens_no_store() {
+    let desk = Desk::new();
+    let home = home();
+    let mut app = launch(&desk, home.clone(), |_| {});
+    // Long enough for the look at `mac.json` that every command begins with.
+    thread::sleep(Duration::from_secs(1));
+    assert!(app.child.try_wait().unwrap().is_none(), "{}", app.said());
+    mac_json(&home, &joined());
+    let line = app.listeners.start_line();
+    app.say(&line);
+    assert_eq!(app.ended().0, Some(78), "{}", app.said());
+    assert!(!desk.db().exists());
+}

@@ -17,8 +17,8 @@
 
 use review_desk_store::{
     About, Actor, Caller, CallingMac, Decision, Disposition, DraftSectionKind, DraftStatus,
-    FindingDecision, MacFile, MacName, NewDraft, NewDraftSection, NewOutcome, OutcomeKind,
-    ReviewEvent, ReviewFacts, ReviewLayerName, ReviewTab, ReviewsShown, RuleStage, Severity,
+    FindingDecision, MacName, NewDraft, NewDraftSection, NewOutcome, OutcomeKind, ReviewEvent,
+    ReviewFacts, ReviewLayerName, ReviewTab, ReviewsShown, RuleStage, Severity,
     DEVELOPER_DECISIONS,
 };
 use serde::Deserialize;
@@ -33,6 +33,7 @@ use crate::route::{match_route, Operation, Target};
 use crate::rulebook::Rulebook;
 use crate::shared::Shared;
 use crate::store::{now, Records};
+use crate::this_mac::ThisMac;
 use crate::{assets, wire};
 
 /// The path every operation in the contract sits under, from the contract's `servers`.
@@ -64,12 +65,8 @@ pub struct Api {
     shared: Shared,
     /// Whether the Millryte app runs this, which decides where a sign-in link comes from.
     from_app: bool,
-    /// Where this Mac's role is read, for every request anew.
-    mac_file: MacFile,
-    /// The Mac the app started this for, when Macs are joined.
-    started_for: Option<MacName>,
-    /// Whether Macs were joined when this started.
-    joined: bool,
+    /// Whether this is still the Mac with the records.
+    this_mac: ThisMac,
 }
 
 /// One answer: a status, a document, and the cookie to set when the answer is a sign-in.
@@ -101,71 +98,42 @@ impl Api {
             rulebook: Rulebook::none(),
             shared: Shared::default(),
             from_app: false,
-            mac_file: MacFile::none(),
-            started_for: None,
-            joined: false,
+            this_mac: ThisMac::default(),
         }
     }
 
-    /// Read this Mac's role here, and answer only as the Mac the app started this for.
-    /// `joined` is whether Macs were joined at the start, which decided who is asked about
-    /// sessions.
-    pub fn on_the_mac(
-        mut self,
-        mac_file: MacFile,
-        started_for: Option<MacName>,
-        joined: bool,
-    ) -> Self {
-        self.mac_file = mac_file;
-        self.started_for = started_for;
-        self.joined = joined;
+    /// Answer only while `this_mac` says that the records are here.
+    pub fn on_the_mac(mut self, this_mac: ThisMac) -> Self {
+        self.this_mac = this_mac;
         self
     }
 
-    /// The Mac with the records, which is this one, or `None` when it was never joined.
-    /// Refused on any other: a store there would split the records.
-    ///
-    /// Asked before every answer, `/health` too, so that the app starts this again when the
-    /// Mac it was started for is not this one any more.
+    pub(crate) fn this_mac(&self) -> &ThisMac {
+        &self.this_mac
+    }
+
+    /// See [`ThisMac::records_mac`]. Asked before every answer, `/health` too, so that the app
+    /// starts this again when the Mac it was started for is not this one any more.
     pub fn records_mac(&self) -> Result<Option<MacName>, ApiError> {
-        if review_desk_store::safe_mode() {
-            // A copy on trial, which reads no `mac.json` and runs on any Mac.
-            return Ok(self.started_for.clone());
-        }
-        let found = self
-            .mac_file
-            .read()
-            .map_err(|error| ApiError::wrong_mac(error.to_string()))?;
-        match &self.started_for {
-            Some(mac) if found.as_ref().map(|found| &found.id) != Some(&mac.id) => {
-                Err(ApiError::wrong_mac(
-                    "Review Desk was started for another Mac than ~/.millryte/mac.json names, so \
-                     nothing is answered until the Millryte app starts it again",
-                ))
-            }
-            // Who is asked about sessions was chosen at the start. Allele here would say of a
-            // session on another Mac that it is gone.
-            _ if found.is_some() != self.joined => Err(ApiError::wrong_mac(
-                "Macs were joined, or separated, since Review Desk was started, so nothing is \
-                 answered until it is started again",
-            )),
-            _ => Ok(found),
-        }
+        self.this_mac.records_mac()
     }
 
     /// Note which Mac the rows without a Mac belong to. Called once changes are taken: before
     /// that nothing may be written, because the store may still be put back.
     pub fn note_this_mac(&self) -> Result<(), ApiError> {
         match self.records_mac()? {
-            Some(mac) if self.shared.changes() => self.records.note_mac(&Caller {
-                mac: Some(CallingMac {
-                    id: mac.id,
-                    name: mac.name,
-                    here: true,
-                    sign_off: true,
-                }),
-                ..Caller::default()
-            }),
+            Some(mac) if self.shared.changes() => {
+                self.records.note_mac(&Caller {
+                    mac: Some(CallingMac {
+                        id: mac.id,
+                        name: mac.name,
+                        here: true,
+                        sign_off: true,
+                    }),
+                    ..Caller::default()
+                })?;
+                self.records.remove_unfinished_copies()
+            }
             _ => Ok(()),
         }
     }

@@ -1187,8 +1187,13 @@ Mac is marked on the page and for the agent, with `"mac_name": "Laptop", "approv
 **`post` counts a go-ahead as typed** only when the session is on the Mac that posts, that Mac may
 sign off, and its Allele confirms the line. Otherwise the basis is `desk`.
 
+**Once another Mac has the records, a running page server also sends and writes nothing by
+itself.** An answer that comes after that is not written. The next server asks with the same id.
+
 **Evidence files from another Mac are copied** to `evidence-files/` beside the store, all of them
-or none, before the run is recorded. The store has their path from its own folder, so **the two
+or none, before the run is recorded. While a folder there is being made or removed, a file with
+the ending `.unfinished` is beside it. What a killed command left goes with the next run from
+another Mac, or at the next start of the page server. The store has their path from its own folder, so **the two
 move together**. Files on the Mac with the records are served from where they are, as ever.
 
 ### Asking what is waiting

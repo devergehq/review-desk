@@ -420,3 +420,97 @@ fn a_file_named_from_the_folder_it_is_in_is_kept() {
     let kept = store.evidence_file(id, 1, &dotted).unwrap();
     assert_eq!(fs::read_to_string(kept).unwrap(), files[0]);
 }
+
+/// Millryte types a notice once per id. **A store that was put back must not use one again**, or
+/// the Mac says "delivered" and types nothing.
+#[test]
+fn two_stores_with_the_same_past_never_make_the_same_notice_id() {
+    let ids: Vec<String> = (0..2)
+        .map(|_| {
+            let (_dir, store) = temp_store();
+            let id = a_review_from_before(&store, 7);
+            store
+                .ask_session(id, ReviewLayerName::Draft, "Why?")
+                .unwrap();
+            let question = store.messages_to_hand_over().unwrap().remove(0);
+            store.notice_for(&question, DESKTOP, "One").unwrap().id
+        })
+        .collect();
+    assert_ne!(ids[0], ids[1]);
+}
+
+/// The document may name one picture as itself and as its small version.
+#[test]
+fn a_read_only_file_that_is_named_twice_is_kept_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, store) = temp_store();
+    let (id, folder, mut run, files) = a_run(&store);
+    let mut document: Value = serde_json::from_str(&run.document).unwrap();
+    let item = document["evidence"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|item| item["file"] == files[0])
+        .unwrap();
+    item["thumb"] = json!(format!("./{}", files[0]));
+    run.document = document.to_string();
+    let picture = folder.path().join(&files[0]);
+    fs::set_permissions(&picture, fs::Permissions::from_mode(0o444)).unwrap();
+    store.put_evidence_run_from(id, &run, &laptop()).unwrap();
+    let kept = store.evidence_file(id, 1, &files[0]).unwrap();
+    assert_eq!(fs::read_to_string(kept).unwrap(), files[0]);
+    store.delete_review(id).unwrap();
+    assert_eq!(copies(&store), 0);
+}
+
+/// Whatever moment a command was killed at, its copies go, and nothing that a run or another
+/// store needs goes with them.
+#[test]
+fn copies_that_a_killed_command_left_are_removed() {
+    for by_a_later_run in [false, true] {
+        let (dir, store) = temp_store();
+        let (id, _folder, run, files) = a_run(&store);
+        store.put_evidence_run_from(id, &run, &laptop()).unwrap();
+        let beside = dir.path().join("evidence-files");
+        let recorded = fs::read_dir(&beside)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+
+        let name = store
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let left = |folder: &Path, of: &str| {
+            fs::create_dir_all(folder).unwrap();
+            fs::write(folder.join("half.png"), "x").unwrap();
+            fs::write(folder.with_extension("unfinished"), of).unwrap();
+        };
+        let (ours, theirs) = (
+            beside.join("review-1-run-2-aa"),
+            beside.join("review-1-run-2-bb"),
+        );
+        left(&ours, &name);
+        left(&theirs, "another.db");
+        // Killed after its run was recorded, before the mark was gone.
+        fs::write(recorded.with_extension("unfinished"), &name).unwrap();
+
+        if by_a_later_run {
+            store.put_evidence_run_from(id, &run, &laptop()).unwrap();
+        } else {
+            store.remove_unfinished_copies().unwrap();
+            assert!(recorded.is_dir());
+        }
+        assert!(!ours.exists() && theirs.is_dir(), "{by_a_later_run}");
+        assert_eq!(
+            copies(&store),
+            3,
+            "the recorded one, and the other store's with its mark"
+        );
+        store.evidence_file(id, 1, &files[0]).unwrap();
+    }
+}

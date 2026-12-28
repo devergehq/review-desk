@@ -55,6 +55,7 @@ use review_desk_store::{Handover as Candidate, MacName, Notice, NoticeEnd, Revie
 use crate::allele::{Allele, Handed, SessionStatus};
 use crate::shared::Shared;
 use crate::store::Records;
+use crate::this_mac::ThisMac;
 
 /// How often the sweep looks for a question to hand over again.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(15);
@@ -180,6 +181,7 @@ pub struct Handover {
     allele: Allele,
     say: Say,
     shared: Shared,
+    this_mac: ThisMac,
     /// Sessions Allele refused for a reason a retry will not change, each with the state
     /// Allele reported for it at the time. Nothing is recorded about them; a session leaves
     /// this once Allele reports any other state for it.
@@ -230,6 +232,7 @@ impl Handover {
             allele,
             say,
             shared: Shared::default(),
+            this_mac: ThisMac::default(),
             held: HashMap::new(),
             said_older: false,
             lanes: HashMap::new(),
@@ -247,10 +250,27 @@ impl Handover {
         let lane = self.lanes.entry(mac.id).or_insert_with(|| {
             Lane::start(
                 Handover::new(self.records.clone(), self.allele.clone(), self.say.clone())
-                    .heeding(self.shared.clone()),
+                    .heeding(self.shared.clone())
+                    .on_the_mac(self.this_mac.clone()),
             )
         });
         lane.ask(review_id, seq);
+    }
+
+    /// Hand nothing over, and write nothing, once the records are not on this Mac any more.
+    pub fn on_the_mac(mut self, this_mac: ThisMac) -> Self {
+        self.this_mac = this_mac;
+        self
+    }
+
+    /// Whether something may be sent and written now: no update is running, the server is not
+    /// stopping, and the records are still here.
+    fn may_start(&self) -> bool {
+        self.shared.may_start_work() && self.is_the_right_mac()
+    }
+
+    fn is_the_right_mac(&self) -> bool {
+        self.this_mac.records_mac().is_ok()
     }
 
     /// Hand nothing over while this says that nothing may start.
@@ -356,9 +376,9 @@ impl Handover {
 
     /// Hand over one question, if the record says it may be handed over now.
     pub fn offer(&mut self, review_id: i64, seq: i64) {
-        // An update is running, or the server is stopping. The question stays unread, and
+        // An update is running, the server is stopping, or another Mac has the records. The question stays unread, and
         // the next sweep finds it.
-        if !self.shared.may_start_work() {
+        if !self.may_start() {
             return;
         }
         // No Allele here: nothing is attempted, and nothing is said. Millryte is asked in any
@@ -374,9 +394,9 @@ impl Handover {
         if self.still_held(&candidate.session_id, candidate.mac.as_ref()) {
             return;
         }
-        // Asking may have taken seconds, and an update may have begun in them. A notice written
-        // and typed now would be missing from the copy of the store, and be typed again.
-        if !self.shared.may_start_work() {
+        // Asking may have taken seconds, and all that may have changed in them. A notice written
+        // and typed now would be missing from a copy of the store, and be typed again.
+        if !self.may_start() {
             return;
         }
         if self.allele.is_across_macs() {
@@ -415,6 +435,9 @@ impl Handover {
             // An uncertain answer is recorded too: the notice may be in front of the
             // session, so the two minutes and the three times apply to it (review, F1).
             Handed::Prompted | Handed::Uncertain(_) => {
+                if !self.is_the_right_mac() {
+                    return;
+                }
                 let _ = self.records.record_handover(message.review_id, message.seq);
             }
             Handed::AwaitingPerson | Handed::NotLive(_) => {
@@ -486,10 +509,11 @@ impl Handover {
     }
 
     /// If it cannot be written, the notice stays open and is asked about again. **So it is not
-    /// written while no changes are taken**: an answer may come a minute after that began, when
-    /// the store is being copied.
+    /// written while no changes are taken, or once another Mac has the records**: an answer may
+    /// come a minute after that began. The Mac with the records then asks with the same id, and
+    /// hears that it was typed.
     fn end(&self, notice: &Notice, end: NoticeEnd) {
-        if !self.shared.changes() {
+        if !self.shared.changes() || !self.is_the_right_mac() {
             return;
         }
         let _ = self.records.end_notice(notice, end);

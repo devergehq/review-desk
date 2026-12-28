@@ -3,6 +3,7 @@
 //! The document is Locus's `evidence-run/v1`, stored whole and as written;
 //! [`crate::evidence`] is what reads it. `docs/evidence-runs.md` is the plan.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -151,6 +152,7 @@ impl Store {
         // After every check, so that a run that is refused copies nothing.
         let kept = match &caller.mac {
             Some(mac) if !mac.here => {
+                self.remove_unfinished_locked()?;
                 let named = format!("review-{review_id}-run-{}", counted.run_n);
                 Some(self.keep_files(Path::new(&dir), &named, &named_files(&document))?)
             }
@@ -198,27 +200,38 @@ impl Store {
             ],
         )?;
         self.mark_review_active(review_id)?;
+        // The copy of the run that this one replaced. Only ever a copy of ours: the folder of
+        // a run on this Mac is an absolute path.
+        let old = replaced
+            .filter(|old| is_a_copy(old))
+            .map(|old| self.mark_for_removal(&old));
         tx.commit()?;
         if let Some(kept) = kept {
             kept.stays();
         }
-        // The copy of the run that this one replaced. Only ever a copy of ours: the folder of
-        // a run on this Mac is an absolute path.
-        if let Some(old) = replaced.filter(|old| is_a_copy(old)) {
-            let _ = std::fs::remove_dir_all(self.evidence_dir(&old));
-        }
+        remove_copies(old.as_slice());
         self.get_evidence_run(review_id, Some(counted.run_n))
     }
 
     /// Copy the files a run names out of `from` into a folder of our own.
     fn keep_files(&self, from: &Path, named: &str, files: &[String]) -> Result<Kept> {
         let name = format!("{COPIES}/{named}-{}", self.random_name()?);
+        let folder = self.evidence_dir(&name);
         let kept = Kept {
-            folder: self.evidence_dir(&name),
+            unfinished: folder.with_extension(UNFINISHED),
+            folder,
             name,
             stays: false,
         };
+        let not_kept = |path: &Path, source| StoreError::EvidenceNotKept {
+            path: path.display().to_string(),
+            source,
+        };
+        make_private(kept.folder.parent().unwrap_or(&kept.folder))?;
+        std::fs::write(&kept.unfinished, self.file_name())
+            .map_err(|error| not_kept(&kept.unfinished, error))?;
         make_private(&kept.folder)?;
+        let mut copied: HashMap<PathBuf, PathBuf> = HashMap::new();
         for file in files {
             let refused = |why: &str| StoreError::InvalidValue {
                 field: "dir",
@@ -241,12 +254,78 @@ impl Store {
             if let Some(folder) = here.parent() {
                 make_private(folder)?;
             }
-            std::fs::copy(&there, &here).map_err(|error| StoreError::EvidenceNotKept {
-                path: here.display().to_string(),
-                source: error,
-            })?;
+            // One picture may be named twice, as itself and as its small version. The second
+            // copy could not be written over the first when that is read-only.
+            if let Ok(already) = std::fs::canonicalize(&here) {
+                if copied.get(&already) == Some(&there) {
+                    continue;
+                }
+                return Err(refused("another file has the same name here"));
+            }
+            std::fs::copy(&there, &here).map_err(|error| not_kept(&here, error))?;
+            let here = std::fs::canonicalize(&here).map_err(|error| not_kept(&here, error))?;
+            copied.insert(here, there);
         }
         Ok(kept)
+    }
+
+    /// Remove the copies that a command left when it was killed halfway. Pictures of a client's
+    /// work can be in them, and no run names them.
+    pub fn remove_unfinished_copies(&self) -> Result<()> {
+        if self.unfinished_copies().is_empty() {
+            return Ok(());
+        }
+        let write = Write::begin(&self.conn)?;
+        self.remove_unfinished_locked()?;
+        write.commit()?;
+        Ok(())
+    }
+
+    /// The same **under the write lock, which a command that is copying holds**: so whatever is
+    /// marked now is nobody's any more.
+    fn remove_unfinished_locked(&self) -> Result<()> {
+        for mark in self.unfinished_copies() {
+            let folder = mark.with_extension("");
+            let name = folder.file_name().unwrap_or_default().to_string_lossy();
+            // Killed after the run was recorded: only the mark is left over.
+            let recorded: bool = self.conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM evidence_runs WHERE dir = ?1)",
+                params![format!("{COPIES}/{name}")],
+                |row| row.get(0),
+            )?;
+            if !recorded && folder.exists() && std::fs::remove_dir_all(&folder).is_err() {
+                // The mark stays, so that the next one tries again.
+                continue;
+            }
+            let _ = std::fs::remove_file(&mark);
+        }
+        Ok(())
+    }
+
+    /// The marks of copies that are not finished. **Only this store's own**: another store in
+    /// the same folder keeps its copies there too.
+    fn unfinished_copies(&self) -> Vec<PathBuf> {
+        let Ok(entries) = std::fs::read_dir(self.evidence_dir(COPIES)) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|end| end == UNFINISHED))
+            .filter(|path| std::fs::read_to_string(path).is_ok_and(|of| of == self.file_name()))
+            .collect()
+    }
+
+    fn mark_for_removal(&self, copy: &str) -> PathBuf {
+        let folder = self.evidence_dir(copy);
+        let _ = std::fs::write(folder.with_extension(UNFINISHED), self.file_name());
+        folder
+    }
+
+    /// The name of the store's own file, which stays the same when its folder is moved.
+    fn file_name(&self) -> String {
+        let name = self.path().file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
     }
 
     fn random_name(&self) -> Result<String> {
@@ -260,7 +339,8 @@ impl Store {
     }
 
     /// The folders of copies that a review's runs have. Read before the review goes, and
-    /// removed once it has gone for good.
+    /// removed once it has gone for good. Each is marked here, so that one is found again when
+    /// this is killed in between.
     pub(crate) fn evidence_copies(&self, review_id: i64) -> Result<Vec<PathBuf>> {
         let mut statement = self
             .conn
@@ -271,7 +351,7 @@ impl Store {
         Ok(dirs
             .iter()
             .filter(|dir| is_a_copy(dir))
-            .map(|dir| self.evidence_dir(dir))
+            .map(|dir| self.mark_for_removal(dir))
             .collect())
     }
 
@@ -327,6 +407,9 @@ impl Store {
 /// The folder beside the store that has the copies of evidence files from other Macs.
 pub const COPIES: &str = "evidence-files";
 
+/// The ending of the mark beside a folder of copies that is being made or removed.
+const UNFINISHED: &str = "unfinished";
+
 /// Where a run's files are. **A copy of ours is stored by its path from the store's own
 /// folder**, so that it is still found after the store has moved to another Mac.
 pub(crate) fn evidence_dir(conn: &Connection, stored: &str) -> PathBuf {
@@ -336,10 +419,13 @@ pub(crate) fn evidence_dir(conn: &Connection, stored: &str) -> PathBuf {
     }
 }
 
-/// Remove folders of copies. One that cannot be removed is left: nothing points to it.
+/// Remove folders of copies. One that cannot be removed keeps its mark, so that
+/// [`Store::remove_unfinished_copies`] tries again.
 pub(crate) fn remove_copies(folders: &[PathBuf]) {
     for folder in folders {
-        let _ = std::fs::remove_dir_all(folder);
+        if std::fs::remove_dir_all(folder).is_ok() || !folder.exists() {
+            let _ = std::fs::remove_file(folder.with_extension(UNFINISHED));
+        }
     }
 }
 
@@ -351,12 +437,15 @@ fn is_a_copy(stored: &str) -> bool {
 struct Kept {
     name: String,
     folder: PathBuf,
+    /// The mark beside the folder, there from before the first file until the run is recorded.
+    unfinished: PathBuf,
     stays: bool,
 }
 
 impl Kept {
     fn stays(mut self) {
         self.stays = true;
+        let _ = std::fs::remove_file(&self.unfinished);
     }
 }
 
@@ -364,6 +453,7 @@ impl Drop for Kept {
     fn drop(&mut self) {
         if !self.stays {
             let _ = std::fs::remove_dir_all(&self.folder);
+            let _ = std::fs::remove_file(&self.unfinished);
         }
     }
 }
