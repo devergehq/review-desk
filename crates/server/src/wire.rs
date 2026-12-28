@@ -411,7 +411,7 @@ pub fn brief_disagreement(clash: &BriefDisagreement) -> Value {
 /// accident.
 /// One message in a review's conversation.
 pub fn message(message: &review_desk_store::ReviewMessage) -> Value {
-    json!({
+    let mut document = json!({
         "review_id": message.review_id,
         "seq": message.seq,
         "step": message.step.as_str(),
@@ -436,7 +436,13 @@ pub fn message(message: &review_desk_store::ReviewMessage) -> Value {
         // DEV-1334: filled in by `message_list`, which reads them once for the review. A
         // message served on its own has just been written, so nothing has answered it.
         "suggestion_answers": [],
-    })
+    });
+    // Only on a message from a Mac that might not sign off when it was sent.
+    if let Some(approval) = message.approval {
+        document["approval"] = json!(approval);
+        document["mac_name"] = json!(message.mac_name);
+    }
+    document
 }
 
 /// `GET /reviews/{id}/messages`.
@@ -488,12 +494,13 @@ pub fn suggestion_answer(answer: &review_desk_store::SuggestionAnswer) -> Value 
 /// answer, read at `read_at`; nothing inside it is the record's.
 pub fn review_session(
     review: &review_desk_store::Review,
+    mac: Option<&review_desk_store::MacName>,
     reading: Option<&crate::allele::Reading>,
     fresh: Option<&review_desk_store::FreshSessionRequest>,
     messages_checked_at: Option<Timestamp>,
     read_at: Timestamp,
 ) -> Value {
-    json!({
+    let mut document = json!({
         "review_id": review.id,
         "session_id": review.session_id,
         // The record's: when `message list --unread --review` last ran for this review,
@@ -514,7 +521,12 @@ pub fn review_session(
             "detail": reading.detail,
             "read_at": rfc3339(read_at),
         })),
-    })
+    });
+    // The Mac it is on, by its newest name. Left out while no Macs are joined.
+    if let Some(mac) = mac {
+        document["session_mac"] = json!(mac.name);
+    }
+    document
 }
 
 pub fn problem_statement(statement: &ProblemStatement) -> Value {

@@ -165,7 +165,7 @@ pub fn run(command: &MessageCommand) -> Result<Report> {
 }
 
 pub(crate) fn document(message: &ReviewMessage) -> Value {
-    json!({
+    let mut document = json!({
         "review_id": message.review_id,
         "seq": message.seq,
         "step": message.step.as_str(),
@@ -185,12 +185,18 @@ pub(crate) fn document(message: &ReviewMessage) -> Value {
         "parsed": message.parsed(),
         "answer": message.answer,
         "superseded_by": message.superseded_by,
-    })
+    });
+    // Only on a message from a Mac that might not sign off: it is no approval.
+    if let Some(approval) = message.approval {
+        document["approval"] = json!(approval);
+        document["mac_name"] = json!(message.mac_name);
+    }
+    document
 }
 
 fn line(message: &ReviewMessage) -> String {
     format!(
-        "{} #{} {} {} {}{}: {}",
+        "{} #{} {} {} {}{}{}: {}",
         message.review_id,
         message.seq,
         message.step,
@@ -200,6 +206,10 @@ fn line(message: &ReviewMessage) -> String {
             " (read)"
         } else {
             ""
+        },
+        match &message.mac_name {
+            Some(mac) if message.approval == Some(false) => format!(" (from {mac}, no approval)"),
+            _ => String::new(),
         },
         message.body.lines().next().unwrap_or_default(),
     )

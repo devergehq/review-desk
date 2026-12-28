@@ -31,7 +31,7 @@ use review_desk_harvest::gh::{Gh, POST_DEADLINE};
 use review_desk_harvest::HarvestError;
 use review_desk_server::allele::GoAhead;
 use review_desk_server::Allele;
-use review_desk_store::{tag, PostBasis, PostRequest, Store};
+use review_desk_store::{tag, Caller, PostBasis, PostRequest, Store};
 use serde_json::json;
 
 use crate::error::Result;
@@ -91,17 +91,41 @@ pub fn run(args: &PostArgs) -> Result<Report> {
     // this at another one: the session whose word is being checked would be choosing who
     // checks it. `own_socket` reads the passwd entry, and `verify_go_ahead` also refuses a
     // socket that is not the owner's alone (0600).
-    let allele = Allele::own_socket().map_or_else(Allele::none, Allele::at);
+    //
+    // **Where Macs are joined, Millryte asks the Mac that the session is on.** The post has to
+    // come from that Mac too, and a yes from one that may not sign off is no go-ahead of the
+    // developer's: whatever is typed there counts as the weaker label.
+    let caller = Caller::of_this_command(None)?;
+    let mac = store.session_mac(args.review)?;
+    let allele = match &caller.mac {
+        Some(_) => Allele::millryte_socket().map_or_else(Allele::none, Allele::across_macs),
+        None => Allele::own_socket().map_or_else(Allele::none, Allele::at),
+    };
+    let elsewhere = caller
+        .mac
+        .as_ref()
+        .is_some_and(|calling| mac.as_ref().map(|mac| &mac.id) != Some(&calling.id));
     let (basis, basis_because) = match line.as_deref().map(str::trim) {
         None | Some("") => (PostBasis::Desk, "no go-ahead line was given".to_string()),
         Some(_) if review.session_id.as_deref() != Some(args.session.trim()) => (
             PostBasis::Desk,
             "the session posting is not the session this review is linked to".to_string(),
         ),
-        Some(text) => match allele.verify_go_ahead(&args.session, text, Some(args.go_ahead_at)) {
-            GoAhead::Typed => (PostBasis::Typed, "Allele saw it typed".to_string()),
-            GoAhead::Unconfirmed(why) => (PostBasis::Desk, why),
-        },
+        Some(_) if elsewhere => (
+            PostBasis::Desk,
+            "the session this review is linked to is on another Mac than this one".to_string(),
+        ),
+        Some(_) if !caller.may_sign_off() => (
+            PostBasis::Desk,
+            "the Mac this was typed on may not sign off".to_string(),
+        ),
+        Some(text) => {
+            match allele.verify_go_ahead(&args.session, mac.as_ref(), text, Some(args.go_ahead_at))
+            {
+                GoAhead::Typed => (PostBasis::Typed, "Allele saw it typed".to_string()),
+                GoAhead::Unconfirmed(why) => (PostBasis::Desk, why),
+            }
+        }
     };
 
     let gh = Gh::new();

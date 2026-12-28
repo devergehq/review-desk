@@ -259,10 +259,19 @@ impl Operation {
         !self.route().starts_with("GET ") && self != Operation::SignIn
     }
 
-    /// Whether another Mac needs the right to sign off for this, besides the sign-in. The
-    /// agreement with the Millryte app lists which acts do.
+    /// Whether another Mac needs the right to sign off for this, besides the sign-in.
+    ///
+    /// **Every change does, except asking for something or telling somebody something**, which
+    /// is what the agreement between two Macs leaves free. A new operation that changes
+    /// something needs the right by itself, until it is named here on purpose.
     pub fn needs_sign_off_right(&self) -> bool {
-        matches!(self, Operation::ReleaseReview { .. })
+        self.is_developer_act()
+            && !matches!(
+                self,
+                Operation::StartReview
+                    | Operation::AskSession { .. }
+                    | Operation::RequestFreshSession { .. }
+            )
     }
 
     /// Whether this operation is held to what the developer was shown — DEV-1346.

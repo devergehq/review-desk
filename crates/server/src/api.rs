@@ -466,7 +466,7 @@ impl Api {
             Operation::GetProblemStatement { review_id } => self.problem_statement(review_id),
             Operation::GetReviewSession { review_id } => self.review_session(review_id),
             Operation::ListMessages { review_id } => self.messages(review_id),
-            Operation::AskSession { review_id } => self.ask_session(review_id, body),
+            Operation::AskSession { review_id } => self.ask_session(review_id, body, caller),
             Operation::RequestFreshSession { review_id } => self.request_fresh_session(review_id),
             Operation::SetFindingDisposition { review_id, seq } => {
                 self.set_finding_disposition(review_id, seq, body)
@@ -1596,15 +1596,23 @@ impl Api {
     /// only other program this server ever asks is Allele, and only here.
     fn review_session(&self, review_id: i64) -> Result<(u16, Value), ApiError> {
         let review = self.records.review(review_id)?;
+        let mac = self.records.session_mac(review_id)?;
         let reading = review
             .session_id
             .as_deref()
-            .and_then(|session_id| self.allele.read(session_id));
+            .and_then(|session_id| self.allele.read(session_id, mac.as_ref()));
         let fresh = self.records.fresh_session_request(review_id)?;
         let checked = self.records.messages_checked_at(review_id)?;
         Ok((
             200,
-            wire::review_session(&review, reading.as_ref(), fresh.as_ref(), checked, now()),
+            wire::review_session(
+                &review,
+                mac.as_ref(),
+                reading.as_ref(),
+                fresh.as_ref(),
+                checked,
+                now(),
+            ),
         ))
     }
 
@@ -1623,12 +1631,21 @@ impl Api {
                  work list for whichever session starts it",
             ));
         };
-        let Some(reading) = self.allele.read(session_id) else {
+        let mac = self.records.session_mac(review_id)?;
+        let Some(reading) = self.allele.read(session_id, mac.as_ref()) else {
             return Err(ApiError::conflict(
                 "there is no Allele on this machine to say whether the session is gone, so \
                  nothing was asked",
             ));
         };
+        // A Mac that is away proves nothing about its session, which may well be working.
+        if let (SessionStatus::Unreachable, Some(mac)) = (reading.status, &mac) {
+            return Err(ApiError::conflict(format!(
+                "{} cannot be reached, so it is not known whether the session there is gone. \
+                 Nothing was asked",
+                mac.name
+            )));
+        }
         if reading.status != SessionStatus::Gone {
             return Err(ApiError::conflict(format!(
                 "Allele says {session_id} is {}, not gone, so nothing was asked",
@@ -1642,7 +1659,14 @@ impl Api {
         let checked = self.records.messages_checked_at(review_id)?;
         Ok((
             200,
-            wire::review_session(&review, Some(&reading), Some(&fresh), checked, now()),
+            wire::review_session(
+                &review,
+                mac.as_ref(),
+                Some(&reading),
+                Some(&fresh),
+                checked,
+                now(),
+            ),
         ))
     }
 
@@ -1706,7 +1730,12 @@ impl Api {
     /// handover thread, and answers: with Allele present the question is handed to the
     /// session from that thread (DEV-1383), and the 201 never waits on Allele. Without it,
     /// the review worker's watcher reads it with `review-desk message list --unread`.
-    fn ask_session(&self, review_id: i64, body: &[u8]) -> Result<(u16, Value), ApiError> {
+    fn ask_session(
+        &self,
+        review_id: i64,
+        body: &[u8],
+        caller: &Caller,
+    ) -> Result<(u16, Value), ApiError> {
         let request: AskSessionRequest = read_body(body)?;
         let step: ReviewLayerName = request.step.parse().map_err(ApiError::from)?;
         let words = trimmed(Some(request.body)).ok_or_else(|| {
@@ -1725,7 +1754,9 @@ impl Api {
                     .map_err(ApiError::from)
             })
             .transpose()?;
-        let message = self.records.ask_session(review_id, step, about, &words)?;
+        let message = self
+            .records
+            .ask_session(review_id, step, about, &words, caller)?;
         self.handover.asked(message.review_id, message.seq);
         Ok((201, wire::message(&message)))
     }

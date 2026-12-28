@@ -4,10 +4,37 @@ use rusqlite::{params, OptionalExtension};
 
 use crate::caller::Caller;
 use crate::error::Result;
+use crate::this_mac::MacName;
 use crate::write::Write;
 use crate::Store;
 
+/// The id of the Mac that the session of review `v` is on, in SQL: the one stored with it, or
+/// the one that rows without a Mac belong to. Null while no Mac was ever joined.
+pub(crate) const SESSION_MAC: &str =
+    "coalesce(v.session_mac, (SELECT id FROM macs WHERE has_unnamed_rows = 1))";
+
 impl Store {
+    /// The Mac a review's session is on. `None` for a review without a session, and while no
+    /// Mac was ever joined.
+    pub fn session_mac(&self, review_id: i64) -> Result<Option<MacName>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT m.id, m.name FROM reviews v JOIN macs m ON m.id = {SESSION_MAC}
+                      WHERE v.id = ?1 AND v.session_id IS NOT NULL"
+                ),
+                params![review_id],
+                |row| {
+                    Ok(MacName {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
     /// Keep the newest name of the calling Mac. The first that calls as the Mac with the
     /// records also becomes the one that rows without a Mac belong to, **for good**: no later
     /// call and no move of the records changes it.

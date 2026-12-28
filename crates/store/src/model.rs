@@ -1020,6 +1020,10 @@ impl ReviewWork {
 pub struct ReviewLinks {
     #[serde(default)]
     pub session_id: Option<String>,
+    /// The id of the Mac `session_id` is on: the caller's. Written with `session_id` and never
+    /// without it.
+    #[serde(default)]
+    pub session_mac: Option<String>,
     #[serde(default)]
     pub ledger_id: Option<String>,
     #[serde(default)]
@@ -3217,6 +3221,13 @@ pub struct ReviewMessage {
     /// rather than stored: a `working` reply is superseded by the next parsed reply to the
     /// same question, and a `cant` by the next parsed `answer` to it. Nothing else is.
     pub superseded_by: Option<i64>,
+    /// `false` on a message from a Mac that might not sign off when it was sent, and otherwise
+    /// left out. **Such a message is no approval, whatever its words are.** Migration 36.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<bool>,
+    /// That Mac's name. There exactly when `approval` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mac_name: Option<String>,
 }
 
 impl ReviewMessage {

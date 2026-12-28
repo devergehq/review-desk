@@ -120,7 +120,11 @@ pub fn run_from_app(args: &ServeArgs) -> Option<ExitCode> {
         // Anything else is worth another try, so it ends as a crash does.
         Err(error) => return fail(&error, crate::EXIT_BROKEN),
     };
-    let allele = Allele::default_socket().map_or_else(Allele::none, Allele::at);
+    let allele = if start.is_joined() {
+        Allele::millryte_socket().map_or_else(Allele::none, Allele::across_macs)
+    } else {
+        Allele::default_socket().map_or_else(Allele::none, Allele::at)
+    };
     start.serve(Records::new(store), Github::new(Gh::new()), allele);
     Some(ExitCode::SUCCESS)
 }
@@ -180,11 +184,13 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
     }
     let store = Store::open_default()?;
     let database = store.path().display().to_string();
-    let allele = args
-        .allele_socket
-        .clone()
-        .or_else(Allele::default_socket)
-        .map_or_else(Allele::none, Allele::at);
+    let allele = match &args.allele_socket {
+        Some(socket) => Allele::at(socket),
+        None if review_desk_store::this_mac()?.is_some() => {
+            Allele::millryte_socket().map_or_else(Allele::none, Allele::across_macs)
+        }
+        None => Allele::default_socket().map_or_else(Allele::none, Allele::at),
+    };
     let allele_socket = allele.socket().map(|path| path.display().to_string());
 
     let server = Server::bind(args.port, Records::new(store), Github::new(Gh::new()))

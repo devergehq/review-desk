@@ -23,6 +23,7 @@
 
 use rusqlite::{params, Transaction, TransactionBehavior};
 
+use crate::entities::evidence_run::remove_copies;
 use crate::entities::inbox::row_to_review;
 use crate::entities::review::COLUMNS;
 use crate::error::{Result, StoreError};
@@ -230,9 +231,11 @@ impl Store {
             )?;
         }
 
+        let copies = self.evidence_copies(review.id)?;
         self.remove_review(review.id)?;
         let into = self.get_review(newest.id)?;
         tx.commit()?;
+        remove_copies(&copies);
 
         Ok(FoldedRound {
             folded: review,

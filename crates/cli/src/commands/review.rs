@@ -426,8 +426,7 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
                 },
                 ReviewLinks {
                     ledger_id: ledger.clone(),
-                    session_id: session.clone(),
-                    ..Default::default()
+                    ..links_to(session.clone())?
                 },
             )
         }
@@ -507,9 +506,9 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
             let linked = store.set_review_links(
                 *review,
                 ReviewLinks {
-                    session_id: session.clone(),
                     ledger_id: ledger.clone(),
                     github_review_id: github_review.clone(),
+                    ..links_to(session.clone())?
                 },
             )?;
 
@@ -631,6 +630,18 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
             Ok(Report::new(document, plain))
         }
     }
+}
+
+/// The links to a session named in an argument. **It is on the caller's Mac**, whoever the
+/// caller is: a dispatcher links the session it started, and not itself. So nothing else about
+/// the caller is kept with it.
+pub(crate) fn links_to(session: Option<String>) -> Result<ReviewLinks> {
+    let mac = Caller::of_this_command(None)?.mac;
+    Ok(ReviewLinks {
+        session_id: session,
+        session_mac: mac.map(|mac| mac.id),
+        ..Default::default()
+    })
 }
 
 /// `review open`, on a store that is open.

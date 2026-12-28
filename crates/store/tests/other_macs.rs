@@ -1,0 +1,306 @@
+//! What the record keeps about sessions, messages and evidence from other Macs -- DEV-2001.
+
+mod common;
+
+use std::fs;
+use std::path::Path;
+
+use common::{db_path, new_review, temp_store};
+use review_desk_store::{
+    newest_version, Caller, NewEvidenceRun, ReviewLayerName, ReviewLinks, Store,
+};
+use rusqlite::Connection;
+use serde_json::{json, Value};
+use tempfile::TempDir;
+
+const DESKTOP: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const LAPTOP: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const RUN_1: &str = include_str!("fixtures/evidence/synthetic.run-1.evidence.json");
+const HEAD_1: &str = "9803f33";
+
+fn caller(id: &str, name: &str, sign_off: bool) -> Caller {
+    let object =
+        json!({"format":1,"mac":id,"mac_name":name,"here":id == DESKTOP,"sign_off":sign_off});
+    Caller::of_this_request(Some(&object.to_string()), None).unwrap()
+}
+
+fn desktop() -> Caller {
+    caller(DESKTOP, "Desktop", true)
+}
+
+fn laptop() -> Caller {
+    caller(LAPTOP, "Laptop", false)
+}
+
+fn link(store: &Store, id: i64, session: Option<&str>, mac: Option<&str>) {
+    store
+        .set_review_links(
+            id,
+            ReviewLinks {
+                session_id: session.map(str::to_string),
+                session_mac: mac.map(str::to_string),
+                ledger_id: Some("ledger".to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+}
+
+fn on(store: &Store, id: i64) -> Option<String> {
+    store.session_mac(id).unwrap().map(|mac| mac.name)
+}
+
+/// Every table and every row, as text.
+fn everything(conn: &Connection) -> Vec<String> {
+    let names: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let mut lines = vec![];
+    for name in names {
+        let mut read = conn.prepare(&format!("SELECT * FROM \"{name}\"")).unwrap();
+        let columns: Vec<String> = read.column_names().map(str::to_string).collect();
+        lines.push(format!("{name}: {columns:?}"));
+        let rows = read
+            .query_map([], |row| {
+                (0..columns.len())
+                    .map(|i| row.get::<_, rusqlite::types::Value>(i))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .unwrap();
+        for row in rows {
+            lines.push(format!("{name} {:?}", row.unwrap()));
+        }
+    }
+    lines
+}
+
+#[test]
+fn the_migration_changes_no_row_and_its_undo_leaves_the_file_as_it_was() {
+    let dir = TempDir::new().unwrap();
+    let path = db_path(&dir);
+    drop(Store::open_at_version(&path, 35).unwrap());
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "INSERT INTO reviews (id, repo, pr, head_sha, round, created_at, session_id)
+             VALUES (1, 'acme/portal', 7, 'aaa1111', 1, 1000, 'an-old-session');
+         INSERT INTO review_messages (review_id, seq, step, author, kind, body, created_at, tab)
+             VALUES (1, 1, 'draft', 'developer', 'ask', 'Why?', 1001, 'draft');",
+    )
+    .unwrap();
+    let before = everything(&conn);
+
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.schema_version().unwrap(), newest_version());
+    assert_eq!(on(&store, 1), None, "no Mac was ever joined");
+    // One of everything that the undo loses.
+    store.note_mac(&desktop()).unwrap();
+    store.note_mac(&laptop()).unwrap();
+    store
+        .ask_session_from(1, ReviewLayerName::Draft, None, "And?", &laptop())
+        .unwrap();
+    link(&store, 1, Some("s-1"), Some(LAPTOP));
+    let question = store.messages_to_hand_over().unwrap().remove(0);
+    store.notice_for(&question, LAPTOP, "a text").unwrap();
+    drop(store);
+
+    let undo = include_str!("../src/migrations.rs")
+        .lines()
+        .find_map(|line| line.strip_prefix("--   DROP TABLE notices;"))
+        .expect("the migration says how it is undone");
+    conn.execute_batch(&format!("DROP TABLE notices;{undo}"))
+        .unwrap();
+    // What the test wrote itself goes too, and nothing else differs.
+    conn.execute_batch(
+        "DELETE FROM review_messages WHERE seq = 2; DELETE FROM macs;
+         UPDATE reviews SET session_id = 'an-old-session', ledger_id = NULL,
+                            last_activity_at = NULL;",
+    )
+    .unwrap();
+    let after = everything(&conn);
+    for (was, is) in before.iter().zip(&after) {
+        assert_eq!(was, is);
+    }
+    assert_eq!(before.len(), after.len());
+    assert_eq!(
+        Store::open(&path).unwrap().schema_version().unwrap(),
+        newest_version(),
+        "and forward again"
+    );
+}
+
+#[test]
+fn a_session_is_on_the_mac_it_was_linked_from() {
+    let (_dir, store) = temp_store();
+    let id = store
+        .create_review(new_review("acme/portal", 7, "aaa1111", 1))
+        .unwrap()
+        .id;
+    link(&store, id, Some("s-1"), None);
+    assert_eq!(on(&store, id), None);
+
+    // The records are joined later: what has no Mac is the first one's.
+    store.note_mac(&desktop()).unwrap();
+    store.note_mac(&laptop()).unwrap();
+    assert_eq!(on(&store, id).as_deref(), Some("Desktop"));
+
+    link(&store, id, Some("s-1"), Some(LAPTOP));
+    assert_eq!(on(&store, id).as_deref(), Some("Laptop"));
+    // Another link alone moves nothing, whoever makes it.
+    link(&store, id, None, Some(DESKTOP));
+    assert_eq!(on(&store, id).as_deref(), Some("Laptop"));
+    // A name is always the newest, and a new session without a Mac takes no old one.
+    store.note_mac(&caller(LAPTOP, "Kitchen", false)).unwrap();
+    assert_eq!(on(&store, id).as_deref(), Some("Kitchen"));
+    link(&store, id, Some("s-2"), None);
+    assert_eq!(on(&store, id).as_deref(), Some("Desktop"));
+}
+
+#[test]
+fn a_message_from_a_mac_that_may_not_sign_off_is_no_approval() {
+    let (_dir, store) = temp_store();
+    let id = store
+        .create_review(new_review("acme/portal", 7, "aaa1111", 1))
+        .unwrap()
+        .id;
+    for who in [desktop(), laptop()] {
+        store.note_mac(&who).unwrap();
+    }
+    let say = |who: &Caller| {
+        store
+            .ask_session_from(id, ReviewLayerName::Draft, None, "Yes, post it.", who)
+            .unwrap()
+    };
+    say(&Caller::default());
+    say(&desktop());
+    say(&caller(LAPTOP, "Laptop", true));
+    let last = say(&laptop());
+    assert_eq!(
+        (last.approval, last.mac_name.as_deref()),
+        (Some(false), Some("Laptop"))
+    );
+
+    // **As it was at that moment**: the right that the Mac gets later changes nothing.
+    store.note_mac(&caller(LAPTOP, "Laptop", true)).unwrap();
+    let read: Vec<Value> = store
+        .messages(id)
+        .unwrap()
+        .iter()
+        .map(|message| serde_json::to_value(message).unwrap())
+        .collect();
+    for message in &read[..3] {
+        assert!(message.get("approval").is_none() && message.get("mac_name").is_none());
+    }
+    assert_eq!(read[3]["approval"], false);
+    assert_eq!(read[3]["mac_name"], "Laptop");
+}
+
+/// A run whose folder has all its files, and the review it is of.
+fn a_run(store: &Store) -> (i64, TempDir, NewEvidenceRun, Vec<String>) {
+    let id = store
+        .create_review(new_review("example/larder", 42, HEAD_1, 1))
+        .unwrap()
+        .id;
+    let folder = TempDir::new().unwrap();
+    let document: Value = serde_json::from_str(RUN_1).unwrap();
+    let files = review_desk_store::evidence::named_files(&document);
+    assert!(!files.is_empty());
+    for file in &files {
+        let path = folder.path().join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, file).unwrap();
+    }
+    let run = NewEvidenceRun {
+        document: RUN_1.to_string(),
+        artifact_url: None,
+        dir: folder.path().to_path_buf(),
+    };
+    (id, folder, run, files)
+}
+
+/// The folders of copies beside the store.
+fn copies(store: &Store) -> usize {
+    fs::read_dir(store.path().parent().unwrap().join("evidence-files")).map_or(0, Iterator::count)
+}
+
+#[test]
+fn files_from_another_mac_are_kept_after_their_folder_is_gone() {
+    let (dir, store) = temp_store();
+    let (id, folder, run, files) = a_run(&store);
+    fs::write(folder.path().join("not-named.txt"), "x").unwrap();
+    let recorded = store.put_evidence_run_from(id, &run, &laptop()).unwrap();
+    assert!(!Path::new(&recorded.dir).join("not-named.txt").exists());
+    drop(folder);
+    for file in &files {
+        let kept = store.evidence_file(id, 1, file).unwrap();
+        assert_eq!(&fs::read_to_string(kept).unwrap(), file);
+    }
+
+    // **The whole folder of the store on another Mac, at another path.**
+    let moved = TempDir::new().unwrap();
+    let to = moved.path().join("elsewhere");
+    drop(store);
+    fs::rename(dir.path(), &to).unwrap();
+    let store = Store::open(to.join(db_path(&dir).file_name().unwrap())).unwrap();
+    for file in &files {
+        store.evidence_file(id, 1, file).unwrap();
+    }
+
+    // The same run again replaces its copy, and the review takes it along.
+    let (again, _folder) = {
+        let folder = TempDir::new().unwrap();
+        for file in &files {
+            let path = folder.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "newer").unwrap();
+        }
+        let again = NewEvidenceRun {
+            dir: folder.path().to_path_buf(),
+            ..run
+        };
+        (again, folder)
+    };
+    store.put_evidence_run_from(id, &again, &laptop()).unwrap();
+    assert_eq!(copies(&store), 1);
+    let kept = store.evidence_file(id, 1, &files[0]).unwrap();
+    assert_eq!(fs::read_to_string(kept).unwrap(), "newer");
+    store.delete_review(id).unwrap();
+    assert_eq!(copies(&store), 0);
+}
+
+#[test]
+fn a_run_whose_files_cannot_all_be_kept_is_not_recorded() {
+    let (_dir, store) = temp_store();
+    let (id, folder, run, files) = a_run(&store);
+    let first = folder.path().join(&files[0]);
+
+    fs::remove_file(&first).unwrap();
+    let missing = store.put_evidence_run_from(id, &run, &laptop());
+    assert!(missing.unwrap_err().to_string().contains(&files[0]));
+
+    let outside = TempDir::new().unwrap();
+    let secret = outside.path().join("secret");
+    fs::write(&secret, "s").unwrap();
+    std::os::unix::fs::symlink(&secret, &first).unwrap();
+    assert!(store.put_evidence_run_from(id, &run, &laptop()).is_err());
+
+    assert!(store.list_evidence_runs(id).unwrap().is_empty());
+    assert_eq!(copies(&store), 0);
+}
+
+#[test]
+fn files_on_this_mac_are_served_from_where_they_are() {
+    for who in [Caller::default(), desktop()] {
+        let (_dir, store) = temp_store();
+        let (id, folder, run, _files) = a_run(&store);
+        let recorded = store.put_evidence_run_from(id, &run, &who).unwrap();
+        assert_eq!(
+            Path::new(&recorded.dir),
+            folder.path().canonicalize().unwrap()
+        );
+        assert_eq!(copies(&store), 0);
+    }
+}

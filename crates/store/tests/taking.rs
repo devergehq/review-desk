@@ -540,15 +540,18 @@ fn the_migration_changes_no_row_and_its_undo_leaves_the_file_as_it_was() {
     .unwrap();
     let before = everything(&conn);
 
-    let store = Store::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), newest_version());
+    let store = Store::open_at_version(&path, 35).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 35);
     let after = everything(&conn);
     assert!(
         before.iter().all(|line| after.contains(line)),
         "a row changed"
     );
-    take(&store, "aaa1111", &laptop()).unwrap();
     drop(store);
+    conn.execute_batch(
+        "INSERT INTO review_takings (review_id, session, taken_at) VALUES (1, 's-1', 1003);",
+    )
+    .unwrap();
 
     // The undo, word for word from the migration's own comment.
     let sql = include_str!("../src/migrations.rs");

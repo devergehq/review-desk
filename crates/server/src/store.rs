@@ -16,11 +16,12 @@ use std::sync::{Arc, Mutex};
 use review_desk_store::{
     Actor, Brief, Caller, Decision, DecisionMade, DiffAtHead, Disposition, Draft, DraftHistory,
     DraftSection, DraftShown, DraftThread, DuplicateRounds, Finding, FindingInRound, FoldedRound,
-    FreshSessionRequest, FullReview, HeadUpdates, NewDraft, NewOutcome, NitTicket, NotForSigning,
-    OpenedReview, Outcome, PostedReview, ProblemStatement, RepoSummary, Review, ReviewAtLayer,
-    ReviewAtStep, ReviewEvent, ReviewFacts, ReviewLayer, ReviewLayerName, ReviewMessage,
-    ReviewProvenance, ReviewRequest, ReviewTimings, ReviewsShown, RoundCommit, RoundSummary, Rule,
-    RuleCounts, RuleStage, RulesSummary, Store, StoreError, Taken, TicketedAndApproved, Timestamp,
+    FreshSessionRequest, FullReview, HeadUpdates, MacName, NewDraft, NewOutcome, NitTicket,
+    NotForSigning, Notice, NoticeEnd, OpenedReview, Outcome, PostedReview, ProblemStatement,
+    RepoSummary, Review, ReviewAtLayer, ReviewAtStep, ReviewEvent, ReviewFacts, ReviewLayer,
+    ReviewLayerName, ReviewMessage, ReviewProvenance, ReviewRequest, ReviewTimings, ReviewsShown,
+    RoundCommit, RoundSummary, Rule, RuleCounts, RuleStage, RulesSummary, Store, StoreError, Taken,
+    TicketedAndApproved, Timestamp,
 };
 
 use serde_json::{json, Map, Value};
@@ -674,8 +675,29 @@ impl Records {
         step: ReviewLayerName,
         about: Option<review_desk_store::About>,
         body: &str,
+        caller: &Caller,
     ) -> Result<ReviewMessage, ApiError> {
-        self.with(|store| store.ask_session_about(review_id, step, about, body))
+        self.with(|store| store.ask_session_from(review_id, step, about, body, caller))
+    }
+
+    /// See [`Store::notice_for`].
+    pub fn notice_for(
+        &self,
+        question: &review_desk_store::Handover,
+        mac: &str,
+        text: &str,
+    ) -> Result<Notice, ApiError> {
+        self.with(|store| store.notice_for(question, mac, text))
+    }
+
+    /// See [`Store::end_notice`].
+    pub fn end_notice(&self, notice: &Notice, end: NoticeEnd) -> Result<(), ApiError> {
+        self.with(|store| store.end_notice(notice, end))
+    }
+
+    /// See [`Store::session_mac`].
+    pub fn session_mac(&self, review_id: i64) -> Result<Option<MacName>, ApiError> {
+        self.with(|store| store.session_mac(review_id))
     }
 
     /// Every question that may be handed to its session now — DEV-1383.

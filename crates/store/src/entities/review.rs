@@ -2,6 +2,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 
+use crate::entities::evidence_run::remove_copies;
 use crate::error::{Result, StoreError};
 use crate::model::{
     DiffAtHead, Disposition, DraftStatus, HeadUpdate, HeadUpdateKind, HeadUpdates, NewReview,
@@ -1184,8 +1185,10 @@ impl Store {
         let review = self.get_review(id)?;
         self.refuse_if_started(&review)?;
         self.refuse_if_taken(id)?;
+        let copies = self.evidence_copies(id)?;
         self.remove_review(id)?;
         tx.commit()?;
+        remove_copies(&copies);
 
         Ok(review)
     }
@@ -1510,18 +1513,26 @@ impl Store {
                 "DELETE FROM fresh_session_requests
                   WHERE review_id = ?1
                     AND EXISTS (SELECT 1 FROM reviews
-                                 WHERE id = ?1 AND session_id IS NOT ?2)",
-                params![id, new],
+                                 WHERE id = ?1
+                                   AND (session_id IS NOT ?2 OR session_mac IS NOT ?3))",
+                params![id, new, links.session_mac],
             )?;
         }
 
         self.conn.execute(
             "UPDATE reviews SET
                  session_id       = COALESCE(?2, session_id),
+                 session_mac      = CASE WHEN ?2 IS NULL THEN session_mac ELSE ?5 END,
                  ledger_id        = COALESCE(?3, ledger_id),
                  github_review_id = COALESCE(?4, github_review_id)
              WHERE id = ?1",
-            params![id, session_id, ledger_id, github_review_id],
+            params![
+                id,
+                session_id,
+                ledger_id,
+                github_review_id,
+                links.session_mac
+            ],
         )?;
 
         self.mark_review_active(id)?;

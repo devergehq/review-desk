@@ -137,6 +137,11 @@ impl Start {
         })
     }
 
+    /// Whether this Mac has the records of several: the start line names it, or `mac.json` does.
+    pub fn is_joined(&self) -> bool {
+        self.mac.is_some() || matches!(review_desk_store::this_mac(), Ok(Some(_)))
+    }
+
     /// Why this may not open the store, or `None` when it may: the Mac in the start line is
     /// not the one `mac.json` says has the records. Asked before the store is opened.
     pub fn wrong_mac(&self) -> Option<String> {

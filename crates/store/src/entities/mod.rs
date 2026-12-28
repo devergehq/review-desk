@@ -18,6 +18,7 @@ pub(crate) mod inbox;
 mod layer;
 pub(crate) mod mac;
 pub(crate) mod message;
+pub(crate) mod notice;
 pub(crate) mod outcome;
 pub(crate) mod posted;
 pub(crate) mod pr_assets;

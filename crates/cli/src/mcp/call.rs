@@ -313,8 +313,7 @@ fn open(store: &Store, given: &Value) -> Result<Value> {
     };
     let links = ReviewLinks {
         ledger_id: text(given, "ledger"),
-        session_id: text(given, "session"),
-        ..Default::default()
+        ..review::links_to(text(given, "session"))?
     };
     let repo = text(given, "repo").unwrap_or_default();
     let head = text(given, "head").unwrap_or_default();

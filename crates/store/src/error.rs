@@ -279,6 +279,15 @@ pub enum StoreError {
     #[error("cannot read randomness from the operating system: {0}")]
     NoRandomness(#[source] std::io::Error),
 
+    /// A picture from another Mac could not be copied beside the store. The run is not
+    /// recorded, because its files are gone when the command has ended.
+    #[error("cannot keep a copy of the evidence file {path}: {source}")]
+    EvidenceNotKept {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+
     #[error("no {entity} with id {id}")]
     NotFound { entity: &'static str, id: String },
 
@@ -496,6 +505,7 @@ impl StoreError {
             StoreError::ShownMoved { .. } => "changed_since_shown",
             StoreError::PostInFlight { .. } => "post_in_flight",
             StoreError::NoRandomness(_) => "no_randomness",
+            StoreError::EvidenceNotKept { .. } => "evidence_not_kept",
             StoreError::ThreadOffHead { .. } => "thread_off_head",
             StoreError::NotFound { .. } => "not_found",
             StoreError::UnknownParent { .. } => "unknown_parent",

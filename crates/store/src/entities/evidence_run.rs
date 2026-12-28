@@ -9,8 +9,9 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::caller::Caller;
 use crate::error::{Result, StoreError};
-use crate::evidence::{check_schema, count, find_secrets, SCHEMA_ID};
+use crate::evidence::{check_schema, count, find_secrets, named_files, SCHEMA_ID};
 use crate::model::{string_enum, Timestamp};
 use crate::normalise;
 use crate::write::Write;
@@ -87,6 +88,18 @@ impl Store {
     /// holds a secret, was run on a commit that is not the round's head, or is an older run
     /// than one already recorded on this round.
     pub fn put_evidence_run(&self, review_id: i64, new: &NewEvidenceRun) -> Result<EvidenceRun> {
+        self.put_evidence_run_from(review_id, new, &Caller::default())
+    }
+
+    /// The same for a call from any Mac. **Files that came from another Mac are copied beside
+    /// the store, all of them, before the row is written**: the folder they came in is deleted
+    /// when this command ends. Files on this Mac are served from where they are, as ever.
+    pub fn put_evidence_run_from(
+        &self,
+        review_id: i64,
+        new: &NewEvidenceRun,
+        caller: &Caller,
+    ) -> Result<EvidenceRun> {
         let document: Value = serde_json::from_str(&new.document).map_err(|error| {
             StoreError::NotTheEvidenceContract {
                 at: "$".to_string(),
@@ -108,7 +121,7 @@ impl Store {
                 .as_deref()
                 .or(counted.artifact_url.as_deref()),
         )?;
-        let dir = directory(&new.dir)?;
+        let mut dir = directory(&new.dir)?;
 
         let tx = Write::begin(&self.conn)?;
         // Read inside the transaction: an unposted round's head moves, and a run is checked
@@ -135,6 +148,24 @@ impl Store {
             });
         }
 
+        // After every check, so that a run that is refused copies nothing.
+        let kept = match &caller.mac {
+            Some(mac) if !mac.here => {
+                let named = format!("review-{review_id}-run-{}", counted.run_n);
+                Some(self.keep_files(Path::new(&dir), &named, &named_files(&document))?)
+            }
+            _ => None,
+        };
+        if let Some(kept) = &kept {
+            dir.clone_from(&kept.name);
+        }
+        let replaced: Option<String> = tx
+            .query_row(
+                "SELECT dir FROM evidence_runs WHERE review_id = ?1 AND run_n = ?2",
+                params![review_id, counted.run_n],
+                |row| row.get(0),
+            )
+            .optional()?;
         tx.execute(
             "INSERT OR REPLACE INTO evidence_runs
                  (review_id, run_n, head_sha, scope, decision, headline, criteria_total,
@@ -168,7 +199,79 @@ impl Store {
         )?;
         self.mark_review_active(review_id)?;
         tx.commit()?;
+        if let Some(kept) = kept {
+            kept.stays();
+        }
+        // The copy of the run that this one replaced. Only ever a copy of ours: the folder of
+        // a run on this Mac is an absolute path.
+        if let Some(old) = replaced.filter(|old| is_a_copy(old)) {
+            let _ = std::fs::remove_dir_all(self.evidence_dir(&old));
+        }
         self.get_evidence_run(review_id, Some(counted.run_n))
+    }
+
+    /// Copy the files a run names out of `from` into a folder of our own.
+    fn keep_files(&self, from: &Path, named: &str, files: &[String]) -> Result<Kept> {
+        let name = format!("{COPIES}/{named}-{}", self.random_name()?);
+        let kept = Kept {
+            folder: self.evidence_dir(&name),
+            name,
+            stays: false,
+        };
+        make_private(&kept.folder)?;
+        for file in files {
+            let refused = |why: &str| StoreError::InvalidValue {
+                field: "dir",
+                value: file.clone(),
+                expected: format!("a file in the run's folder, which the document names ({why})"),
+            };
+            if !Path::new(file)
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)))
+            {
+                return Err(refused("its path leads out of the folder"));
+            }
+            let there = std::fs::canonicalize(from.join(file))
+                .map_err(|error| refused(&error.to_string()))?;
+            if !there.starts_with(from) || !there.is_file() {
+                return Err(refused("it is not a plain file inside it"));
+            }
+            let here = kept.folder.join(file);
+            if let Some(folder) = here.parent() {
+                make_private(folder)?;
+            }
+            std::fs::copy(&there, &here).map_err(|error| StoreError::EvidenceNotKept {
+                path: here.display().to_string(),
+                source: error,
+            })?;
+        }
+        Ok(kept)
+    }
+
+    fn random_name(&self) -> Result<String> {
+        Ok(self
+            .conn
+            .query_row("SELECT lower(hex(randomblob(8)))", [], |row| row.get(0))?)
+    }
+
+    pub(crate) fn evidence_dir(&self, stored: &str) -> PathBuf {
+        evidence_dir(&self.conn, stored)
+    }
+
+    /// The folders of copies that a review's runs have. Read before the review goes, and
+    /// removed once it has gone for good.
+    pub(crate) fn evidence_copies(&self, review_id: i64) -> Result<Vec<PathBuf>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT dir FROM evidence_runs WHERE review_id = ?1")?;
+        let dirs = statement
+            .query_map(params![review_id], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(dirs
+            .iter()
+            .filter(|dir| is_a_copy(dir))
+            .map(|dir| self.evidence_dir(dir))
+            .collect())
     }
 
     /// One run of this review: the one numbered, or the newest.
@@ -196,7 +299,11 @@ impl Store {
         let mut statement = self.conn.prepare(&format!(
             "SELECT {COLUMNS} FROM evidence_runs WHERE review_id = ?1 ORDER BY run_n DESC"
         ))?;
-        let rows = statement.query_map(params![review_id], row_to_run)?;
+        let rows = statement.query_map(params![review_id], |row| {
+            let mut run = row_to_run(row)?;
+            run.dir = self.evidence_dir(&run.dir).display().to_string();
+            Ok(run)
+        })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
@@ -214,6 +321,63 @@ impl Store {
                 id: format!("{review_id}/{run_n}"),
             })
     }
+}
+
+/// The folder beside the store that has the copies of evidence files from other Macs.
+pub const COPIES: &str = "evidence-files";
+
+/// Where a run's files are. **A copy of ours is stored by its path from the store's own
+/// folder**, so that it is still found after the store has moved to another Mac.
+pub(crate) fn evidence_dir(conn: &Connection, stored: &str) -> PathBuf {
+    match conn.path().and_then(|path| Path::new(path).parent()) {
+        Some(folder) if is_a_copy(stored) => folder.join(stored),
+        _ => PathBuf::from(stored),
+    }
+}
+
+/// Remove folders of copies. One that cannot be removed is left: nothing points to it.
+pub(crate) fn remove_copies(folders: &[PathBuf]) {
+    for folder in folders {
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}
+
+fn is_a_copy(stored: &str) -> bool {
+    Path::new(stored).is_relative()
+}
+
+/// A folder of copies that is removed again unless its run was recorded.
+struct Kept {
+    name: String,
+    folder: PathBuf,
+    stays: bool,
+}
+
+impl Kept {
+    fn stays(mut self) {
+        self.stays = true;
+    }
+}
+
+impl Drop for Kept {
+    fn drop(&mut self) {
+        if !self.stays {
+            let _ = std::fs::remove_dir_all(&self.folder);
+        }
+    }
+}
+
+/// Make a folder that only this user can open: pictures of a client's work are in it.
+fn make_private(folder: &Path) -> Result<()> {
+    let mut make = std::fs::DirBuilder::new();
+    make.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+    make.create(folder)
+        .map_err(|error| StoreError::EvidenceNotKept {
+            path: folder.display().to_string(),
+            source: error,
+        })
 }
 
 fn row_to_run(row: &Row<'_>) -> rusqlite::Result<EvidenceRun> {
