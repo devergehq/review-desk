@@ -806,7 +806,8 @@ review-desk draft posted --review "$REVIEW" --github-review gh-review-3312
 
 #### Posting through Review Desk
 
-**`review-desk post` is the one command that writes to GitHub** (DEV-1347). It posts the
+**`review-desk post` is the one command that writes to GitHub** (DEV-1347), and the agent tool
+`review_post` is the same thing for a session with [the tools](#the-same-as-mcp-tools). It posts the
 approved draft itself, through the developer's existing `gh` login (Review Desk stores no
 GitHub token), and records the result:
 
@@ -1284,7 +1285,7 @@ running it twice records nothing twice, is [below](#harvesting).
 
 ### The same, as MCP tools
 
-`review-desk mcp` answers an agent's MCP client on standard input and output. Eight tools do what
+`review-desk mcp` answers an agent's MCP client on standard input and output. Nine tools do what
 a review's session does with the commands above, through the same functions, and take lists where
 the commands take one thing at a time:
 
@@ -1297,13 +1298,18 @@ the commands take one thing at a time:
 | `review_progress` | `layer set`, for several steps |
 | `review_findings` | `finding add`, `carry`, `became`, `set` and `edit`, for several findings |
 | `review_draft` | `draft put` with its blocks; `after_edit` is `--after-edit` |
+| `review_post` | `post`, without a go-ahead line |
 | `review_message` | `message read` and `reply` |
 
 A list is recorded whole or not at all, and the same call again records nothing twice. An
 argument a tool does not have is refused, however deep it is nested, and nothing is done.
 
-**No tool confirms, approves, decides, answers for the developer or posts.** An approved draft is
-posted with [`review-desk post`](#posting-through-review-desk). `crates/cli/tests/mcp.rs` holds
+**`review_post` posts only the draft that the developer approved** (DEV-2072), through the same
+function as [`review-desk post`](#posting-through-review-desk), so everything the command refuses
+it refuses. The approval on the page is the go-ahead: the tool takes only the review and the
+session that posts, and its posts are `basis=desk`.
+
+**No tool confirms, approves, decides or answers for the developer.** `crates/cli/tests/mcp.rs` holds
 that in two ways: it reads the tools' source for the functions that would, and it calls every
 tool on a review with sign-offs and decisions on it and compares them before and after.
 

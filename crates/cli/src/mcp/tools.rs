@@ -1,4 +1,4 @@
-//! The eight tools as a session sees them.
+//! The nine tools as a session sees them.
 //!
 //! Millryte passes on only the tools, arguments and values that are on its own list, and
 //! compares that list with this one before a release. It reads `type`, `description`,
@@ -202,6 +202,17 @@ pub(super) fn all() -> Vec<Value> {
                     "after_edit",
                     counted("The `version` of the user's edit that this draft takes in"),
                 ),
+            ]),
+        ),
+        (
+            "review_post",
+            "Post the approved draft to GitHub, as the user's own review. Only the user approves, \
+             on the page, and that is the go-ahead: do not ask again. Refused if the draft is not \
+             approved or has changed since. If GitHub's answer is lost, wait two minutes and call \
+             again: it first looks whether the review is there.",
+            object([
+                ("review*", review()),
+                ("session*", said("Your Allele session id")),
             ]),
         ),
         (

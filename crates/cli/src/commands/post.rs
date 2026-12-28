@@ -17,6 +17,10 @@
 //!    Any other outcome stays `pending`, and the next `post` looks for that attempt's tag on
 //!    the pull request before it sends anything.
 //!
+//! **The agent tool `review_post` goes through [`post`] as well** (DEV-2072), so what the
+//! command refuses the tool refuses. The tool brings no go-ahead line and no time: the
+//! approval on the page is the go-ahead, and what an agent says about one proves nothing.
+//!
 //! **It signs nothing off.** The draft was approved in the dashboard before this ran, and
 //! `crates/cli/tests/signoff.rs` still holds that line over this file.
 //!
@@ -31,9 +35,10 @@ use review_desk_harvest::gh::{Gh, POST_DEADLINE};
 use review_desk_harvest::HarvestError;
 use review_desk_server::allele::GoAhead;
 use review_desk_server::Allele;
-use review_desk_store::{tag, PostBasis, PostRequest, Store};
+use review_desk_store::{tag, PostBasis, PostRequest, PostedTag, Store};
 use serde_json::json;
 
+use crate::assets::Committed;
 use crate::error::Result;
 use crate::input::read_text;
 use crate::report::Report;
@@ -68,6 +73,30 @@ pub struct PostArgs {
 const RECONCILE_AFTER: i64 = 120;
 const _: () = assert!(RECONCILE_AFTER as u64 >= 2 * POST_DEADLINE.as_secs());
 
+/// What a session brings along when it posts.
+pub(crate) struct Brought {
+    /// The session posting.
+    pub session: String,
+    /// The line the developer typed to say go ahead, if the session has it.
+    pub line: Option<String>,
+    /// When they typed it.
+    pub at: Option<i64>,
+}
+
+/// A review that is on GitHub.
+pub(crate) struct Done {
+    pub posted: PostedTag,
+    /// What was sent, or `None` when an earlier attempt turned out to be up already.
+    pub sent: Option<Sent>,
+}
+
+/// What this call sent to GitHub.
+pub(crate) struct Sent {
+    pub tag: String,
+    pub basis_because: String,
+    pub screenshots: Committed,
+}
+
 pub fn run(args: &PostArgs) -> Result<Report> {
     // First, before anything is read or an attempt is recorded.
     if review_desk_store::safe_mode() {
@@ -81,7 +110,57 @@ pub fn run(args: &PostArgs) -> Result<Report> {
     };
 
     let store = Store::open_default()?;
+    let done = post(
+        &store,
+        args.review,
+        Brought {
+            session: args.session.clone(),
+            line,
+            at: Some(args.go_ahead_at),
+        },
+    )?;
     let review = store.get_review(args.review)?;
+    let posted = done.posted;
+    let github_review_id = posted.github_review_id.clone().unwrap_or_default();
+
+    Ok(match done.sent {
+        None => Report::new(
+            json!({ "posted": posted, "reconciled": true }),
+            format!(
+                "review {} was already up on {}#{} as GitHub review {}, from an earlier \
+                 attempt; nothing was sent",
+                posted.review_id, review.repo, review.pr, github_review_id
+            ),
+        ),
+        Some(sent) => Report::new(
+            json!({
+                "posted": posted,
+                "tag": sent.tag,
+                "basis_because": sent.basis_because,
+                "screenshots": sent.screenshots,
+            }),
+            format!(
+                "review {} is posted on {}#{} as GitHub review {} (basis {}: {})",
+                posted.review_id,
+                review.repo,
+                review.pr,
+                github_review_id,
+                posted.basis,
+                sent.basis_because,
+            ),
+        ),
+    })
+}
+
+/// Post the approved draft of review `id`: the one way to GitHub, for the command and for the
+/// agent tool.
+pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
+    // Here as well as in the callers, so that one added later cannot get past it.
+    if review_desk_store::safe_mode() {
+        return Err(HarvestError::SafeMode.into());
+    }
+    let Brought { session, line, at } = brought;
+    let review = store.get_review(id)?;
 
     // **The basis falls toward the weaker label.** `typed` only when there is a line, the
     // session posting is the session the review is linked to, and Allele says without
@@ -94,11 +173,11 @@ pub fn run(args: &PostArgs) -> Result<Report> {
     let allele = Allele::own_socket().map_or_else(Allele::none, Allele::at);
     let (basis, basis_because) = match line.as_deref().map(str::trim) {
         None | Some("") => (PostBasis::Desk, "no go-ahead line was given".to_string()),
-        Some(_) if review.session_id.as_deref() != Some(args.session.trim()) => (
+        Some(_) if review.session_id.as_deref() != Some(session.trim()) => (
             PostBasis::Desk,
             "the session posting is not the session this review is linked to".to_string(),
         ),
-        Some(text) => match allele.verify_go_ahead(&args.session, text, Some(args.go_ahead_at)) {
+        Some(text) => match allele.verify_go_ahead(&session, text, at) {
             GoAhead::Typed => (PostBasis::Typed, "Allele saw it typed".to_string()),
             GoAhead::Unconfirmed(why) => (PostBasis::Desk, why),
         },
@@ -110,7 +189,7 @@ pub fn run(args: &PostArgs) -> Result<Report> {
     // up: look on the pull request for a review carrying its tag. Found, it is recorded as
     // posted and nothing is sent; not found, it is marked failed and this post goes ahead.
     // An attempt younger than [`RECONCILE_AFTER`] is left alone, and the store refuses.
-    if let Some(earlier) = store.pending_post(args.review)? {
+    if let Some(earlier) = store.pending_post(id)? {
         if review_desk_store::now() - earlier.created_at >= RECONCILE_AFTER {
             let reviews = gh.review_bodies(&review.repo, review.pr)?;
             let found = reviews.into_iter().find(|(_, body)| {
@@ -120,15 +199,10 @@ pub fn run(args: &PostArgs) -> Result<Report> {
             });
             match found {
                 Some((github_review_id, _)) => {
-                    let posted = store.finish_post(earlier.id, &github_review_id)?;
-                    return Ok(Report::new(
-                        json!({ "posted": posted, "reconciled": true }),
-                        format!(
-                            "review {} was already up on {}#{} as GitHub review {}, from an \
-                             earlier attempt; nothing was sent",
-                            posted.review_id, review.repo, review.pr, github_review_id
-                        ),
-                    ));
+                    return Ok(Done {
+                        posted: store.finish_post(earlier.id, &github_review_id)?,
+                        sent: None,
+                    });
                 }
                 None => {
                     store.fail_post(
@@ -141,11 +215,11 @@ pub fn run(args: &PostArgs) -> Result<Report> {
     }
 
     let pending = store.begin_post(
-        args.review,
+        id,
         &PostRequest {
-            session_id: args.session.clone(),
+            session_id: session,
             go_ahead_line: line,
-            go_ahead_at: Some(args.go_ahead_at),
+            go_ahead_at: at,
             basis,
         },
     )?;
@@ -155,15 +229,15 @@ pub fn run(args: &PostArgs) -> Result<Report> {
     // anything. The addresses are the ones in that draft. A commit or a push that fails
     // stops here, and the attempt is marked failed: GitHub certainly created nothing.
     let shots: Vec<_> = store
-        .posted_shots(args.review)?
+        .posted_shots(id)?
         .into_iter()
         // A shot with a page is linked there, and its repository takes no images.
         .filter(|shot| {
             shot.attached() && shot.page_url.is_none() && pending.body_carries(&shot.raw_url)
         })
         .collect();
-    let committed = match crate::assets::commit(&pending.review.repo, pending.review.pr, &shots) {
-        Ok(committed) => committed,
+    let screenshots = match crate::assets::commit(&pending.review.repo, pending.review.pr, &shots) {
+        Ok(screenshots) => screenshots,
         Err(error) => {
             store.fail_post(pending.tag_id, &error.to_string())?;
             return Err(error);
@@ -204,21 +278,12 @@ pub fn run(args: &PostArgs) -> Result<Report> {
         Err(error) => return Err(error.into()),
     };
 
-    Ok(Report::new(
-        json!({
-            "posted": posted,
-            "tag": pending.tag,
-            "basis_because": basis_because,
-            "screenshots": committed,
-        }),
-        format!(
-            "review {} is posted on {}#{} as GitHub review {} (basis {}: {})",
-            posted.review_id,
-            pending.review.repo,
-            pending.review.pr,
-            posted.github_review_id.as_deref().unwrap_or_default(),
-            posted.basis,
+    Ok(Done {
+        posted,
+        sent: Some(Sent {
+            tag: pending.tag,
             basis_because,
-        ),
-    ))
+            screenshots,
+        }),
+    })
 }

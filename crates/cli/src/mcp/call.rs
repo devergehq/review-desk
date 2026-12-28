@@ -3,13 +3,13 @@
 use review_desk_store::{
     DecidedBy, DiffAtHead, Disposition, DraftLint, DraftStatus, Finding, FindingCarry, NewBrief,
     NewDraft, NewDraftSection, NewFinding, NewLayerFact, Review, ReviewFacts, ReviewLayerName,
-    ReviewLayerState, ReviewLinks, RoundStatus, SessionReply, Store, WorkFilter,
+    ReviewLayerState, ReviewLinks, RoundStatus, SessionReply, Store, StoreError, WorkFilter,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use super::{check, tools};
-use crate::commands::{finding, layer, message, review, rules, work};
+use crate::commands::{finding, layer, message, post, review, rules, work};
 use crate::error::{CliError, Result};
 
 /// The most characters in one answer. Claude Code puts one above 50,000 in a file.
@@ -23,6 +23,10 @@ round of one pull request.";
 /// Do what a tool was called for. The error is the text the session reads.
 pub(super) fn call(name: &str, given: &Value) -> std::result::Result<String, String> {
     let given = check::fitting(name, given)?;
+    // Its own way out: what matters after a refusal is whether something is on GitHub.
+    if name == "review_post" {
+        return posted(&given);
+    }
     done(name, &given).map_err(|error| {
         let said = for_a_tool(&error);
         if error.is_refusal() {
@@ -51,7 +55,7 @@ fn done(name: &str, given: &Value) -> Result<String> {
         "review_findings" => findings(&store, given)?,
         "review_draft" => draft(&store, given)?,
         "review_message" => reply(&store, given)?,
-        _ => unreachable!("`check::fitting` knows every tool"),
+        _ => unreachable!("`check::fitting` knows every tool, and `call` posts"),
     };
     let start = given["from"].as_u64().unwrap_or(0) as usize;
     Ok(fitting(&answer.to_string(), start))
@@ -664,4 +668,120 @@ fn reply(store: &Store, given: &Value) -> Result<Value> {
         }
         Ok(done)
     })
+}
+
+// -- posting -----------------------------------------------------------------------
+
+const LOOK_AGAIN: &str = "Wait two minutes and call again: it first looks whether the review is \
+there. Do not post it in another way.";
+
+const NOT_IN_SAFE_MODE: &str = "Safe mode: nothing is posted to GitHub.";
+
+/// Post the draft that the user approved. Everything that protects it is in [`post::post`],
+/// which the command goes through as well. Nothing here says that anybody gave a go-ahead.
+fn posted(given: &Value) -> std::result::Result<String, String> {
+    // Before the store is opened.
+    if review_desk_store::safe_mode() {
+        return Err(NOT_IN_SAFE_MODE.to_string());
+    }
+    let nothing_yet = |error: CliError| format!("{}. Nothing was posted.", for_a_tool(&error));
+    let id = number(given, "review").map_err(nothing_yet)?;
+    let store = Store::open_default().map_err(|error| nothing_yet(error.into()))?;
+    let brought = post::Brought {
+        session: text(given, "session").unwrap_or_default(),
+        line: None,
+        at: None,
+    };
+    let done = post::post(&store, id, brought).map_err(|error| not_posted(&store, id, &error))?;
+
+    // It is on GitHub now, so a read that fails must not look like a post that failed.
+    let mut answer = json!({
+        "review": id,
+        "posted": true,
+        "github_review": done.posted.github_review_id,
+    });
+    if done.sent.is_none() {
+        answer["was_there_already"] = json!(true);
+    }
+    if let (Ok(review), Ok(draft), Ok(threads)) = (
+        store.get_review(id),
+        store.get_draft(id),
+        store.draft_threads(id),
+    ) {
+        answer["pull_request"] = json!(format!("{}#{}", review.repo, review.pr));
+        answer["event"] = json!(draft.event);
+        answer["comments"] = json!(threads.len());
+        answer["link"] = json!(format!(
+            "https://github.com/{}/pull/{}#pullrequestreview-{}",
+            review.repo,
+            review.pr,
+            done.posted.github_review_id.unwrap_or_default(),
+        ));
+    }
+    Ok(answer.to_string())
+}
+
+/// Why review `id` was not posted, and what the session can do about it.
+fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
+    match error {
+        CliError::Store(StoreError::DraftStatus { found, .. }) => match found {
+            DraftStatus::Posted => {
+                format!("Review {id} is already posted. Nothing was posted again.")
+            }
+            DraftStatus::SentBack => format!(
+                "The user sent the draft of review {id} back. Nothing was posted. Their note is \
+                 in the `draft` part of review_read."
+            ),
+            DraftStatus::Approved => format!(
+                "The approval of review {id} does not say what was approved, because it is from \
+                 an older Review Desk. Nothing was posted. The user has to send the draft back \
+                 and approve it again."
+            ),
+            DraftStatus::Drafting | DraftStatus::Ready => {
+                let taken_off = store
+                    .find_draft(id)
+                    .is_ok_and(|draft| draft.is_some_and(|d| d.signoff_withdrawn_at.is_some()));
+                if taken_off {
+                    format!(
+                        "The approval of review {id} was taken off, because the pull request has \
+                         a new commit. Nothing was posted. The user has to approve the draft \
+                         again."
+                    )
+                } else {
+                    format!(
+                        "The user has not approved the draft of review {id}. Nothing was posted. \
+                         Only they can, on the page: tell them that it waits."
+                    )
+                }
+            }
+        },
+        CliError::Store(StoreError::NotFound {
+            entity: "draft", ..
+        }) => format!("Review {id} has no draft. Nothing was posted."),
+        CliError::Store(StoreError::ShownMoved { .. }) => format!(
+            "The draft of review {id} is not the one that the user approved. Nothing was posted. \
+             They have to send it back and approve it again."
+        ),
+        CliError::Store(StoreError::PostInFlight { .. }) => format!(
+            "An earlier call to post review {id} has no answer yet, and the review may be on \
+             GitHub. Nothing was posted now. Wait two minutes and call again. Do not post it in \
+             another way."
+        ),
+        // It says itself that nothing was posted, and what to do.
+        CliError::Store(StoreError::ThreadOffHead { .. }) => format!("{}.", for_a_tool(error)),
+        error if error.is_refusal() => format!("{}. Nothing was posted.", for_a_tool(error)),
+        // The record knows whether GitHub may have it: an attempt that certainly failed is
+        // not in flight any more.
+        error => {
+            let why = for_a_tool(error);
+            let why = why.trim_end().trim_end_matches('.');
+            match store.pending_post(id) {
+                Ok(None) => format!(
+                    "Review {id} was not posted: {why}. The approval stands, so you can call \
+                     again when that is repaired."
+                ),
+                _ => format!("It is not known whether review {id} was posted: {why}. {LOOK_AGAIN}"),
+            }
+        }
+    }
 }

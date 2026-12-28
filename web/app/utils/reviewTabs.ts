@@ -178,6 +178,8 @@ export interface PrimaryAction {
    * Only the sign-off has one: the Draft tab draws it under the act (DEV-1329).
    */
   note?: string
+  /** One line right under the button, on the tab where it is pressed. The sign-off's only. */
+  under?: string
 }
 
 /**
@@ -210,17 +212,21 @@ export interface ReadAt {
  * whose head moves is no longer signed off (DEV-962, `withdrawnLine`), so the commit the
  * round read is the one named. A round with no head recorded leaves the clause out rather
  * than naming nothing.
+ *
+ * **`under` stands under the button** (DEV-2072). An agent can post an approved draft with the
+ * tool `review_post`, and the sign-off is the only go-ahead it needs, so the press has to say
+ * so where it is made and not only in the note further down.
  */
-function signOff(read: ReadAt | undefined): { label: string, note: string } {
+function signOff(read: ReadAt | undefined): { label: string, note: string, under: string } {
   const later = read != null && read.round > 1
   const label = later ? `Sign off round ${read.round} and post` : 'Sign off and post'
   const what = later ? `round ${read.round}` : 'it'
-  const posts = `The review session posts ${what} under your name, with no bot banner.`
+  const posts = `An agent posts ${what} under your name, with no bot banner, and does not ask you again.`
   const commit = shortCommit(read?.head ?? null)
   const note = commit
-    ? `${posts} If the head moves past ${commit} after you sign, the sign-off is withdrawn and nothing posts.`
+    ? `${posts} If the head moves past ${commit} before it is posted, the sign-off is withdrawn and nothing posts.`
     : posts
-  return { label, note }
+  return { label, note, under: `An agent may post ${what} as soon as you sign off.` }
 }
 
 /**

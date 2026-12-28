@@ -758,7 +758,7 @@ const recordIsCurrent = computed(
  * A notice says what a write did, and stops being true when the record moves on.
  *
  * **Nothing on this page could go stale under a notice until now.** The page read once, so
- * "Signed off. The review session posts it; Review Desk does not." stood until the next
+ * "Signed off. An agent may post it now." stood until the next
  * write. It re-reads on a timer now, so the panel flips to "Posted" underneath that
  * sentence and the page says two things about one draft — the second of them in the
  * present tense about something that has already happened.
@@ -999,8 +999,8 @@ function statusLine(data: DraftDetail): string {
      * `toBeVisible()` of the region, and Playwright calls a one-pixel clipped element
      * visible. They assert on this line now.
      */
-    return `Signed off. Will be posted as "${eventLabel(draft.event)}" — waiting for the `
-      + 'session to post it.'
+    return `Signed off. Will be posted as "${eventLabel(draft.event)}" — waiting for an agent to `
+      + 'post it.'
   }
   if (draft.status === 'sent_back') return 'Sent back to the session with a note.'
   if (draft.status === 'posted') return 'Posted. Layer 7 reads the author’s replies.'
@@ -1806,7 +1806,8 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                         />
                         <p class="rd-meta">
                           Every open finding is held back and recorded as ticketed this round,
-                          and the draft is signed off. The event is not yours to choose here —
+                          and the draft is signed off. An agent may post it as soon as you do.
+                          The event is not yours to choose here —
                           the control above is set to Approve, because a request for changes
                           that ticketed everything it asked for would contradict itself.
                           Review Desk files no ticket; an agent does, and the sign-off cannot

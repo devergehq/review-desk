@@ -865,7 +865,7 @@ export function useReviewDesk() {
     return signOff(
       'draft',
       to => to.approveDraft(id, event, shown),
-      () => 'Signed off. The review session posts it; Review Desk does not.',
+      () => 'Signed off. An agent may post it now.',
     )
   }
 
