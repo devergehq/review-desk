@@ -63,7 +63,7 @@ pub enum CliError {
         "the review is on GitHub: {link}. {} while it was being sent, too late to stop it. This \
          round cannot be posted again. Edit the review on GitHub, or wait for the next commit, \
          which starts a new round",
-        if *by_a_commit { "A new commit took the approval off" } else { "The approval was taken back" }
+        how_it_ended(.by_a_commit)
     )]
     ApprovalEnded { link: String, by_a_commit: bool },
 
@@ -136,6 +136,15 @@ impl CliError {
     /// This failure as the one JSON document `--json` promises, on any exit code.
     pub fn document(&self) -> Value {
         error_document(self.code(), &self.to_string(), self.is_refusal())
+    }
+}
+
+/// How an approval ended while its review was being sent.
+fn how_it_ended(by_a_commit: &bool) -> &'static str {
+    if *by_a_commit {
+        "A new commit took the approval off"
+    } else {
+        "The approval was taken back"
     }
 }
 
