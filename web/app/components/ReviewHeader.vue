@@ -440,7 +440,8 @@ const tabs = computed(() =>
   }
 }
 
-/* The button and the line under it: 44 and 18 with a 4px gap, inside the header's 120. */
+/* The button and the words under it: 44 and two lines of 18 with a 4px gap, inside the
+   header's 120. */
 .pressed-here {
   display: flex;
   flex: none;
@@ -450,8 +451,12 @@ const tabs = computed(() =>
 }
 
 .action-under {
+  /* As wide as the button and never wider: the title beside them needs the room. */
+  width: 0;
+  min-width: 100%;
   margin: 0;
   line-height: 18px;
+  text-align: right;
 }
 
 /* The act drawn as a button on its own tab (DEV-1329): the same look as the link. */
@@ -516,6 +521,12 @@ button.action:disabled {
 
   .pressed-here {
     align-items: flex-start;
+  }
+
+  /* On a line of its own here, so nothing is beside it. */
+  .action-under {
+    width: auto;
+    text-align: left;
   }
 
   .name {
