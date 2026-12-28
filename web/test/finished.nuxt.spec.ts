@@ -453,6 +453,8 @@ describe('the draft page of a review that cannot be posted', () => {
   it('offers no sign-off while an older version is on GitHub, and links to it', async () => {
     const source = currentSource()
     source.reviews.find(one => one.review.id === 61)!.review.github_review_id = '4140231301'
+    /* The sample draft holds a copy of its review; the server reads both from one row. */
+    source.drafts.find(one => one.draft.review_id === 61)!.review.github_review_id = '4140231301'
     const page = await draftOf(61)
     expect(page.text()).toContain(
       'An older version of this review is already on GitHub, so this one cannot be posted. '
