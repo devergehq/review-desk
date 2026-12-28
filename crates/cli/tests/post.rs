@@ -982,6 +982,54 @@ fn a_record_that_cannot_be_written_does_not_hide_the_review() {
     assert!(said.contains("not sent twice"), "{said}");
 }
 
+/// The reviewer's case for the two above, written without knowing the repair: every call after
+/// the send says what is on GitHub, and a text written later is neither sent nor called posted.
+#[test]
+fn nothing_said_after_the_send_is_untrue() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    let review = approved(&desk);
+    let back = || send_back(&desk, review);
+    let said = gh.meanwhile("post", back, || tool_refuses(&desk, &gh, review));
+    assert!(!said.contains("Nothing was posted"), "{said}");
+    assert!(said.contains(ON_GITHUB), "{said}");
+    gh.reviews(&[(4140231301, gh.payload()["body"].as_str().unwrap())]);
+
+    let said = tool_refuses(&desk, &gh, review);
+    assert!(said.contains(ON_GITHUB), "{said}");
+    let _ = approve_again(&desk, review, "A NEW TEXT.");
+    let said = tool_refuses(&desk, &gh, review);
+    assert!(said.contains(ON_GITHUB), "{said}");
+    let draft = desk.store().get_draft(review).unwrap();
+    assert_ne!(draft.status, DraftStatus::Posted);
+    assert!(!gh.payload()["body"]
+        .as_str()
+        .unwrap()
+        .contains("A NEW TEXT"));
+    assert_eq!(gh.calls().len(), 1, "{:?}", gh.calls());
+}
+
+/// Eight agents at once, also the reviewer's: one of them posts.
+#[test]
+fn eight_agents_at_once_post_one_review() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    let review = approved(&desk);
+    let given = serde_json::json!({ "review": review, "session": "session-1" });
+    let posted = std::thread::scope(|all| {
+        let calls: Vec<_> = (0..8)
+            .map(|_| all.spawn(|| !tool_with(&mut mcp(&desk, &gh), &given).1))
+            .collect();
+        calls
+            .into_iter()
+            .map(|call| call.join().unwrap())
+            .filter(|did| *did)
+            .count()
+    });
+    assert_eq!(posted, 1);
+    assert_eq!(gh.calls().len(), 1, "{:?}", gh.calls());
+}
+
 // -- a commit that Review Desk has not heard of ---------------------------------------
 
 /// GitHub is at another commit than the one approved: nothing is sent, and the sign-off is

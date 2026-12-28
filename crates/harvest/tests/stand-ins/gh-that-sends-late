@@ -2,6 +2,8 @@
 # A `gh` that sends what it was given only after 8 s, for the test in src/gh.rs.
 /bin/cat > /dev/null
 [ -n "$SENT" ] || exit 1
+# Open for as long as this program lives, so that a test can tell when it is gone.
+[ -p "$SENT.alive" ] && exec 3> "$SENT.alive"
 : > "$SENT.started"
-/bin/sleep 8
+/bin/sleep 8 3>&-
 : > "$SENT"

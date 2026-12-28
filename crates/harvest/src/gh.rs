@@ -425,10 +425,10 @@ mod tests {
         );
     }
 
-    /// Not a test by itself: the program that the next test starts and kills while its `gh` waits.
+    /// Not a test by itself: the program that the next two tests start while its `gh` waits.
     #[cfg(unix)]
     #[test]
-    #[ignore = "started by the test below"]
+    #[ignore = "started by the tests below"]
     fn posts_with_a_gh_that_sends_late() {
         let script = concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -439,6 +439,20 @@ mod tests {
         let _ = Gh::with_program(script)
             .with_post_deadline(Duration::from_millis(ms))
             .post_review("devergehq/locus", 64, "{}", until);
+    }
+
+    #[cfg(unix)]
+    fn the_program_above(sent: &std::path::Path, limit_ms: &str, until: i64) -> Command {
+        let mut program = Command::new(std::env::current_exe().unwrap());
+        program
+            .args(["--ignored", "--exact"])
+            .arg("gh::tests::posts_with_a_gh_that_sends_late")
+            .env("SENT", sent)
+            .env("LIMIT_MS", limit_ms)
+            .env("UNTIL", until.to_string())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        program
     }
 
     /// **A `gh` sends nothing after its time, also when the program that started it was
@@ -452,16 +466,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let sent = dir.path().join("sent");
             let started = dir.path().join("sent.started");
-            let mut program = Command::new(std::env::current_exe().unwrap())
-                .args(["--ignored", "--exact"])
-                .arg("gh::tests::posts_with_a_gh_that_sends_late")
-                .env("SENT", &sent)
-                .env("LIMIT_MS", limit_ms)
-                .env("UNTIL", until.to_string())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap();
+            let mut program = the_program_above(&sent, limit_ms, until).spawn().unwrap();
             let began = Instant::now();
             while !started.exists() {
                 assert!(began.elapsed() < Duration::from_secs(20), "gh never ran");
@@ -489,6 +494,61 @@ mod tests {
             assert!(!too_long.join().unwrap(), "sent after its limit");
             assert!(!too_late.join().unwrap(), "sent after the attempt was over");
         });
+    }
+
+    /// **Ctrl-Z stops a program with everything it started**, and must not stop the keeper too:
+    /// `gh` would send when the program goes on, long after its time.
+    #[cfg(unix)]
+    #[test]
+    fn a_gh_that_was_stopped_is_ended_at_its_limit() {
+        use std::io::Read;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::os::unix::process::CommandExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let sent = dir.path().join("sent");
+        let started = dir.path().join("sent.started");
+        let alive = dir.path().join("sent.alive");
+        let name = std::ffi::CString::new(alive.as_os_str().as_bytes()).unwrap();
+        // Safety: the name is there for the length of the call.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let mut gh_lives = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&alive)
+            .unwrap();
+
+        let mut program = the_program_above(&sent, "2000", i64::MAX)
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let group = program.id() as i32;
+        // Safety: a system call on the group that this test started.
+        let signal = |signal| unsafe { libc::kill(-group, signal) };
+        let wait = |what: &str, done: &mut dyn FnMut() -> bool| {
+            let began = Instant::now();
+            while !done() {
+                if began.elapsed() > Duration::from_secs(20) {
+                    signal(libc::SIGKILL);
+                    panic!("{what}");
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        wait("gh never ran", &mut || started.exists());
+        assert_eq!(signal(libc::SIGSTOP), 0);
+        // Nothing to read means that `gh` still has it open, and the end that it is gone.
+        wait("gh outlived its limit, stopped", &mut || {
+            matches!(gh_lives.read(&mut [0; 1]), Ok(0))
+        });
+        // The program goes on, as after `fg`, and nothing of it stays behind.
+        signal(libc::SIGCONT);
+        wait("the program never ended", &mut || {
+            program.try_wait().unwrap().is_some()
+        });
+        wait("something stayed behind", &mut || signal(0) != 0);
+        assert!(!sent.exists(), "sent after its limit");
     }
 
     /// Nothing is even started when the attempt is over, and nobody takes that for a refusal.

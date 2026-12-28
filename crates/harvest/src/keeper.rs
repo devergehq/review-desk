@@ -23,7 +23,8 @@ const LOOKS: libc::c_uint = 50_000;
 /// Kill what `command` starts once it has run for `limit`, or once the clock shows `until`, in
 /// seconds since 1970. After `until` it is not started at all.
 ///
-/// Both, because the running time stands still while the computer sleeps and the clock does not.
+/// Both, because somebody can set the clock, and because the running time stands still on some
+/// systems while the computer sleeps, as on Linux and not on macOS.
 pub(crate) fn keep(command: &mut Command, limit: Duration, until: i64) {
     let limit = i64::try_from(limit.as_millis()).unwrap_or(i64::MAX);
     // Safety: between fork and exec only system calls are allowed, and here are no others: no
@@ -65,8 +66,11 @@ fn running_ms() -> i64 {
 fn watch(program: libc::pid_t, limit: i64, until: i64) -> ! {
     // Safety: system calls only, on this process and on its parent.
     unsafe {
+        // A group of its own: Ctrl-Z stops the program's whole group, and a stopped keeper ends
+        // nothing. The program is ended while it is stopped, because `SIGKILL` does that.
+        libc::setpgid(0, 0);
         // What politely ends the group must not end the keeper before the program.
-        for signal in [libc::SIGHUP, libc::SIGINT, libc::SIGTERM, libc::SIGTSTP] {
+        for signal in [libc::SIGHUP, libc::SIGINT, libc::SIGTERM] {
             libc::signal(signal, libc::SIG_IGN);
         }
         // The program's pipes would otherwise stay open, and whoever reads them would wait for

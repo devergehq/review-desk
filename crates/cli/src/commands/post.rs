@@ -303,6 +303,12 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
         Ok(false) => return stopped(CliError::ApprovedAnew),
         Err(error) => return stopped(error.into()),
     }
+    // Asked again: GitHub can have taken any time to answer.
+    let made = store
+        .pending_post(id)?
+        .filter(|still| still.id == attempt.id)
+        .ok_or(CliError::HeadUnknown)?
+        .created_at;
     if review_desk_store::now() - made > START_UNTIL {
         return stopped(CliError::HeadUnknown);
     }
