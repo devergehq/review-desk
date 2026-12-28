@@ -246,5 +246,6 @@ fn after_the_store_is_made_a_write_waits_as_long_as_before() {
     let began = std::time::Instant::now();
     store.create_review(a_review(1)).expect_err("it is locked");
     let waited = began.elapsed().as_secs();
-    assert!((4..20).contains(&waited), "it waited {waited} seconds");
+    // Not what is left of the 15.
+    assert!((4..10).contains(&waited), "it waited {waited} seconds");
 }

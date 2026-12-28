@@ -2414,7 +2414,11 @@ pub fn applied_version(conn: &Connection) -> Result<i64> {
 /// Forward-only: a database already at or above `target` is left alone. A database
 /// beyond the newest migration this build knows is refused rather than guessed at.
 pub fn migrate_to(conn: &Connection, target: i64) -> Result<i64> {
-    let until = Instant::now() + WAIT_FOR_ALL_STEPS;
+    migrate_until(conn, target, Instant::now() + WAIT_FOR_ALL_STEPS)
+}
+
+/// [`migrate_to`], where no step waits for another program after `until`.
+fn migrate_until(conn: &Connection, target: i64, until: Instant) -> Result<i64> {
     let from = applied_version(conn)?;
     refuse_newer(from)?;
 
@@ -2516,6 +2520,22 @@ mod tests {
                 migration.name
             );
         }
+    }
+
+    /// The time is for all steps together: the first ones may have used it up.
+    #[test]
+    fn a_step_does_not_wait_once_the_time_for_all_steps_is_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("review-desk.db");
+        let conn = Connection::open(&path).unwrap();
+        migrate_to(&conn, newest_version() - 1).unwrap();
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+        let began = Instant::now();
+        let error = migrate_until(&conn, newest_version(), began).expect_err("it is locked");
+        assert!(matches!(error, StoreError::Migration { .. }), "{error}");
+        assert!(began.elapsed() < Duration::from_secs(4), "it waited");
     }
 
     #[test]
