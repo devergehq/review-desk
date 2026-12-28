@@ -178,3 +178,43 @@ fn opening_a_store_of_this_version_writes_nothing() {
     drop(store);
     assert!(files(dir.path()) == before);
 }
+
+/// The takings and the sessions on other Macs were steps 35 and 36 before they were released as
+/// 36 and 37. A store that ran them so lacks today's 35, and would never get it.
+#[test]
+fn a_store_that_a_test_build_made_is_refused_and_not_one_byte_changes() {
+    for (version, table) in [(35, "review_takings"), (36, "notices")] {
+        let dir = TempDir::new().unwrap();
+        let path = db_path(&dir);
+        drop(Store::open_at_version(&path, 34).unwrap());
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(&format!("CREATE TABLE {table} (id INTEGER)"))
+            .unwrap();
+        set_version(&conn, version);
+        drop(conn);
+
+        let before = files(dir.path());
+        let error = Store::open(&path).expect_err("it is refused");
+        assert_eq!(error.code(), "database_of_a_test_build", "{error}");
+        assert!(error.to_string().contains(&format!("step {version} ")));
+        assert!(files(dir.path()) == before, "{version}");
+    }
+}
+
+/// Eight programs that make one store on a busy Mac wait long for their turn -- DEV-2062. Any
+/// other write gives up after five seconds.
+#[test]
+fn a_program_that_makes_the_store_waits_longer_for_another_one() {
+    let dir = TempDir::new().unwrap();
+    let path = db_path(&dir);
+    drop(Store::open_at_version(&path, newest_version() - 1).unwrap());
+    let other = Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let opening = {
+        let path = path.clone();
+        std::thread::spawn(move || Store::open(path).map(|store| store.schema_version().unwrap()))
+    };
+    std::thread::sleep(std::time::Duration::from_secs(7));
+    other.execute_batch("COMMIT").unwrap();
+    assert_eq!(opening.join().unwrap().unwrap(), newest_version());
+}

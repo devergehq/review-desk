@@ -381,6 +381,15 @@ pub enum StoreError {
     )]
     FromTheFuture { found: i64, known: i64 },
 
+    /// The database ran steps of a build that was never released, under numbers that other
+    /// steps have now.
+    #[error(
+        "this store was made by a test build of Review Desk, whose step {found} is not the one \
+         that was released. Nothing was changed. Use another store, or put back a copy from \
+         before the test build."
+    )]
+    OfATestBuild { found: i64 },
+
     /// Something a trial or development copy must not do — see [`crate::safe_mode`].
     #[error("safe mode: {why}")]
     SafeMode { why: String },
@@ -518,6 +527,7 @@ impl StoreError {
             StoreError::Open { .. } => "cannot_open_database",
             StoreError::Migration { .. } => "migration_failed",
             StoreError::FromTheFuture { .. } => "database_from_the_future",
+            StoreError::OfATestBuild { .. } => "database_of_a_test_build",
             StoreError::SafeMode { .. } => "safe_mode",
             StoreError::NoHome => "no_home",
             StoreError::Sqlite(_) => "database_error",
