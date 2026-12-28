@@ -440,7 +440,7 @@ const tabs = computed(() =>
   }
 }
 
-/* The button and the words under it: 44 and two lines of 18 with a 4px gap, inside the
+/* The button and the words under it: 44 and two lines of 16 with a 4px gap, inside the
    header's 120. */
 .pressed-here {
   display: flex;
@@ -455,7 +455,7 @@ const tabs = computed(() =>
   width: 0;
   min-width: 100%;
   margin: 0;
-  line-height: 18px;
+  line-height: 16px;
   text-align: right;
 }
 
