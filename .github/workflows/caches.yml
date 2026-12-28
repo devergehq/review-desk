@@ -10,7 +10,7 @@ name: Caches
 
 on:
   push:
-    branches: [master, ci-speed] # TEMPORARY: to try it before the merge
+    branches: [master]
   workflow_dispatch:
 
 # Not cancelled by the next merge: a run stopped halfway saves nothing.
