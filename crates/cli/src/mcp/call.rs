@@ -770,6 +770,12 @@ fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
         // It says itself that nothing was posted, and what to do.
         CliError::Store(StoreError::ThreadOffHead { .. }) => format!("{}.", for_a_tool(error)),
         error if error.is_refusal() => format!("{}. Nothing was posted.", for_a_tool(error)),
+        // Nothing has to be repaired first.
+        CliError::TooLate => {
+            format!(
+                "Review {id} was not posted: {error}. The approval stands, so you can call again."
+            )
+        }
         // The record knows whether GitHub may have it: an attempt that certainly failed is
         // not in flight any more.
         error => {

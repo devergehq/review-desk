@@ -153,8 +153,10 @@ fn bare(desk: &Desk) -> PathBuf {
     remote
 }
 
-fn post(desk: &Desk, review: &str, bin: &Path, remote: &Path) -> assert_cmd::assert::Assert {
-    desk.command()
+/// `review-desk` with the fake `gh` first on `PATH`, the bare remote, and a name for git.
+fn as_reviewer(desk: &Desk, bin: &Path, remote: &Path) -> assert_cmd::Command {
+    let mut command = desk.command();
+    command
         .env(
             "PATH",
             format!("{}:{}", bin.display(), git_path().display()),
@@ -164,7 +166,12 @@ fn post(desk: &Desk, review: &str, bin: &Path, remote: &Path) -> assert_cmd::ass
         .env("GIT_AUTHOR_NAME", "Reviewer")
         .env("GIT_AUTHOR_EMAIL", "reviewer@example.test")
         .env("GIT_COMMITTER_NAME", "Reviewer")
-        .env("GIT_COMMITTER_EMAIL", "reviewer@example.test")
+        .env("GIT_COMMITTER_EMAIL", "reviewer@example.test");
+    command
+}
+
+fn post(desk: &Desk, review: &str, bin: &Path, remote: &Path) -> assert_cmd::assert::Assert {
+    as_reviewer(desk, bin, remote)
         .args([
             "post",
             review,
@@ -502,6 +509,13 @@ fn a_style_set_in_another_case_reaches_the_reviews_of_that_repository() {
 #[cfg(unix)]
 #[test]
 fn a_review_is_not_sent_when_its_screenshots_took_too_long() {
+    for by_tool in [false, true] {
+        the_upload_takes_a_minute(by_tool);
+    }
+}
+
+#[cfg(unix)]
+fn the_upload_takes_a_minute(by_tool: bool) {
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
 
@@ -538,9 +552,32 @@ fn a_review_is_not_sent_when_its_screenshots_took_too_long() {
             std::fs::write(&go, "").unwrap();
             assert_eq!(aged.unwrap(), 1);
         });
-        let said = post(&desk, &review, &bin, &remote).code(2);
-        let said: Value = serde_json::from_slice(&said.get_output().stdout).unwrap();
-        assert_eq!(said["error"]["code"], "post_too_late", "{said}");
+        if by_tool {
+            let given = serde_json::json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {
+                    "name": "review_post",
+                    "arguments": { "review": 1, "session": "session-1" },
+                },
+            });
+            let said = as_reviewer(&desk, &bin, &remote)
+                .arg("mcp")
+                .write_stdin(format!("{given}\n"))
+                .assert()
+                .success();
+            let said: Value = serde_json::from_slice(&said.get_output().stdout).unwrap();
+            assert_eq!(said["result"]["isError"], true, "{said}");
+            assert_eq!(
+                said["result"]["content"][0]["text"],
+                "Review 1 was not posted: uploading the screenshots took too long, so the \
+                 review was not sent. They are up now, so the next try is quicker. The approval \
+                 stands, so you can call again."
+            );
+        } else {
+            let said = post(&desk, &review, &bin, &remote).code(2);
+            let said: Value = serde_json::from_slice(&said.get_output().stdout).unwrap();
+            assert_eq!(said["error"]["code"], "post_too_late", "{said}");
+        }
     });
     assert!(!bin.join("payload.json").exists(), "the review was sent");
 
