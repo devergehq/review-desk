@@ -73,8 +73,7 @@ const heading = computed(() => {
    * merged". A posted draft is exempt and is answered above: it did post.
    */
   const why = detail.data.value && notForSigning(detail.data.value)
-  // The line under it names two things to do.
-  if (why?.reason === 'older_on_github') return 'This version was not posted.'
+  if (why?.reason === 'older_on_github') return 'Already on GitHub.'
   if (why) return 'Nothing left to do.'
   if (status === 'approved') return 'Signed off.'
   if (status === 'sent_back') return 'Sent back.'
@@ -602,10 +601,10 @@ function offTheDesk(data: DraftDetail): boolean {
  */
 function notForSigningLine(why: NotForSigning, data: DraftDetail): string {
   if (why.reason === 'older_on_github') {
-    const next = 'Edit the review on GitHub, or wait for the next commit, which starts a new round.'
-    return data.draft.status === 'approved'
-      ? `Signed off, but it cannot be posted: an older version of this review is already on GitHub. ${next}`
-      : `An older version of this review is already on GitHub, so this one cannot be posted. ${next}`
+    // True whether or not the draft was written again since it was sent.
+    return 'This review was sent to GitHub before its approval ended, so nothing more of this '
+      + 'round can be posted. Edit the review on GitHub, or wait for the next commit, which '
+      + 'starts a new round.'
   }
   if (why.reason === 'dismissed') {
     return 'Not posted — you dismissed this review. Bring it back from the Reviews list '
@@ -622,11 +621,11 @@ function notForSigningLine(why: NotForSigning, data: DraftDetail): string {
     + 'now, so this draft stays as it is on the record.'
 }
 
-/** What the preview is, over the preview: what GitHub shows, will show, or never will. */
+/** What the preview is, over the preview. */
 function previewLabel(data: DraftDetail): string {
   if (data.draft.status === 'posted') return 'What GitHub shows'
   return notForSigning(data)?.reason === 'older_on_github'
-    ? 'This version, not on GitHub'
+    ? 'The draft in Review Desk'
     : 'What GitHub will show'
 }
 

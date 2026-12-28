@@ -459,14 +459,16 @@ describe('the draft page of a review that cannot be posted', () => {
     source.drafts.find(one => one.draft.review_id === 61)!.review.github_review_id = '4140231301'
     const page = await draftOf(61)
     expect(page.text()).toContain(
-      'An older version of this review is already on GitHub, so this one cannot be posted. '
-      + 'Edit the review on GitHub, or wait for the next commit, which starts a new round.',
+      'This review was sent to GitHub before its approval ended, so nothing more of this round '
+      + 'can be posted. Edit the review on GitHub, or wait for the next commit, which starts a '
+      + 'new round.',
     )
     const link = page.find('a[href="https://github.com/globex/portal/pull/2316#pullrequestreview-4140231301"]')
     expect(link.text()).toBe('Open it on GitHub')
-    /* It promises nothing about this version, and names it as what it is. */
-    expect(page.text()).toContain('This version was not posted.')
-    expect(page.text()).toContain('This version, not on GitHub')
+    /* The draft here can be the text that was sent, or a newer one: the words hold for both. */
+    expect(page.text()).toContain('Already on GitHub.')
+    expect(page.text()).toContain('The draft in Review Desk')
+    expect(page.text()).not.toContain('older version')
     expect(page.text()).not.toContain('Nothing left to do.')
     expect(page.text()).not.toContain('What GitHub will show')
     expect(page.findAll('button').map(one => one.text()).some(label => label.startsWith('Sign off'))).toBe(false)
@@ -475,7 +477,7 @@ describe('the draft page of a review that cannot be posted', () => {
     expect(refused.error?.message).toContain('older version')
 
     source.drafts.find(one => one.draft.review_id === 61)!.draft.status = 'approved'
-    expect((await draftOf(61)).text()).toContain('Signed off, but it cannot be posted: an older version')
+    expect((await draftOf(61)).text()).toContain('This review was sent to GitHub before its approval ended')
   })
 
   it('says the pull request merged on a round that is both merged and superseded', async () => {
