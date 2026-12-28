@@ -1,0 +1,83 @@
+# Playwright's browsers in CI, and the system packages they need.
+#
+# **The packages are cached as well as the browsers**, because of Ubuntu's package server.
+# Fetching them takes a second or two, but it stalled in three rounds out of five on 28
+# December 2026, for up to three minutes, and with seven machines one is enough to hold up
+# the whole run. apt takes a package from the cache when it is still the current one, and
+# fetches only the others.
+#
+# **This only ever reads**, as `.github/actions/cargo` does. `caches.yml` saves.
+name: Playwright, with its browsers already downloaded
+description: Installs one or more browser engines. Run pnpm install in web/ first.
+
+inputs:
+  engines:
+    description: The engines to install, as Playwright names them, with a space between.
+    default: ''
+  lookup-only:
+    description: Only ask whether the caches are there, and install nothing.
+    default: 'false'
+
+outputs:
+  browsers-key:
+    description: The key the browsers are cached under.
+    value: ${{ steps.browsers.outputs.cache-primary-key }}
+  browsers-hit:
+    description: '"true" when exactly that key was found.'
+    value: ${{ steps.browsers.outputs.cache-hit }}
+  packages-key:
+    description: The key the system packages are cached under this week.
+    value: ${{ steps.packages.outputs.cache-primary-key }}
+  packages-hit:
+    description: '"true" when exactly that key was found.'
+    value: ${{ steps.packages.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: This week
+      id: week
+      shell: bash
+      run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+    # No `restore-keys`, deliberately: a browser build from another lockfile need not match
+    # the Playwright that drives it.
+    - name: Restore the browsers
+      id: browsers
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+        lookup-only: ${{ inputs.lookup-only }}
+
+    # New every week, because Ubuntu keeps replacing packages. An older one still helps.
+    - name: Restore the system packages
+      id: packages
+      uses: actions/cache/restore@v6
+      with:
+        path: ~/.cache/playwright-packages
+        key: playwright-packages-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}-${{ steps.week.outputs.week }}
+        restore-keys: playwright-packages-${{ runner.os }}-
+        lookup-only: ${{ inputs.lookup-only }}
+
+    # When something does have to be fetched and the server stalls, stop and ask again: what
+    # has arrived is kept. As root, so that the stop reaches apt.
+    - name: Install the browsers
+      if: inputs.lookup-only != 'true'
+      shell: bash
+      working-directory: web
+      env:
+        ENGINES: ${{ inputs.engines }}
+      run: |
+        read -ra engines <<< "$ENGINES"
+        packages="$HOME/.cache/playwright-packages"
+        mkdir -p "$packages/partial"
+        printf 'Dir::Cache::archives "%s/";\nAPT::Keep-Downloaded-Packages "true";\n' "$packages" \
+          | sudo tee /etc/apt/apt.conf.d/99playwright-packages
+        for try in 1 2 3 4 5; do
+          if sudo env "PATH=$PATH" timeout --kill-after=10 75 node_modules/.bin/playwright install-deps "${engines[@]}"; then break; fi
+          [ "$try" != 5 ] || exit 1
+          echo "::warning::The system packages did not arrive in 75 seconds. Asking again."
+          sudo dpkg --configure -a
+        done
+        pnpm exec playwright install "${engines[@]}"

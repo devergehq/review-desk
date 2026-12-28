@@ -1,0 +1,52 @@
+# Cargo in CI: one set of build settings and one cache, for every job that compiles.
+#
+# Cargo reuses a compiled dependency only when it was built with the same settings, so the
+# job that fills the cache (`caches.yml`) and the jobs that read it all come through here.
+#
+# **This only ever reads.** `caches.yml` on `master` is the one place that saves. A cache
+# that a pull request saves can be read by that pull request alone.
+name: Cargo, with the dependencies already built
+description: Sets the build settings and restores the compiled dependencies that master saved.
+
+inputs:
+  lookup-only:
+    description: Only ask whether the cache is there, and restore nothing.
+    default: 'false'
+
+outputs:
+  key:
+    description: The key this toolchain and these manifests are cached under.
+    value: ${{ steps.cache.outputs.cache-primary-key }}
+  hit:
+    description: '"true" when exactly that key was found.'
+    value: ${{ steps.cache.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    # Line numbers in a backtrace are kept. The rest of the debug information is only for a
+    # debugger, and it is most of what linking a hundred test programs has to write.
+    # Incremental state is only of use to a second build of the same checkout.
+    - name: Build settings, and the toolchain
+      id: toolchain
+      shell: bash
+      run: |
+        echo "CARGO_PROFILE_DEV_DEBUG=line-tables-only" >> "$GITHUB_ENV"
+        echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+        rustc --version
+        cargo --version
+        echo "rustc=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+
+    # An older entry still helps: only the dependencies that changed are built again.
+    - name: Restore the compiled dependencies
+      id: cache
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          target
+        key: cargo-deps-${{ runner.os }}-${{ steps.toolchain.outputs.rustc }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', '.github/actions/cargo/action.yml') }}
+        restore-keys: cargo-deps-${{ runner.os }}-${{ steps.toolchain.outputs.rustc }}-
+        lookup-only: ${{ inputs.lookup-only }}

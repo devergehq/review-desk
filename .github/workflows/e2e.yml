@@ -34,16 +34,11 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  e2e:
-    name: A review, through the binary, in a browser
+  build:
+    name: The binary under test
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    timeout-minutes: 20
-
-    defaults:
-      run:
-        working-directory: web
-
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -54,56 +49,26 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
 
-      # SQLite is compiled from source by rusqlite's bundled feature, so caching the build
-      # is worth more here than it would be otherwise.
-      - name: Cache cargo
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: cargo-e2e-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: cargo-e2e-${{ runner.os }}-
+      - uses: ./.github/actions/cargo
 
       - name: Install
+        working-directory: web
         run: pnpm install --frozen-lockfile
 
-      # Chromium, and Safari's engine for the sign-in link alone. The dashboard is served from loopback to one developer who chose
-      # their own browser, so running the suite three times over would cost three times as
-      # much to learn nothing about this app.
-      # No `restore-keys`, deliberately: a browser build from another lockfile need not match
-      # the Playwright that drives it. That makes this the one cache a miss costs in full —
-      # about 25 seconds — and since DEV-961 removed the push-to-`master` run, the miss is
-      # paid once per open pull request after a `web/pnpm-lock.yaml` change rather than once
-      # on `master`. Measured as too small to be worth a warming job; the README has the sum.
-      - name: Cache the browser
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-safari-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
-
-      # Safari's engine needs system packages the runner does not have, which the cache does
-      # not hold, so this runs on a hit too. The browsers themselves are then not downloaded.
-      - name: Install the browsers
-        run: pnpm exec playwright install --with-deps chromium webkit
-
-      # `pnpm run e2e` builds what it tests, in the one order that works: `nuxt generate`
-      # writes web/.output/public, and `cargo build` embeds whatever was there when it ran.
+      # `pnpm run e2e:build` builds in the one order that works: `nuxt generate` writes
+      # web/.output/public, and `cargo build` embeds whatever was there when it ran.
       # Running the test against a stale binary is the failure this avoids, and it is a
       # confusing one — the screens are there, they are simply the previous build's.
-      - name: Record a review, serve it, and drive it
-        run: pnpm run e2e
+      - name: Build it
+        working-directory: web
+        run: pnpm run e2e:build
 
       # The binary really did have the dashboard in it, asserted separately so that a
       # front-endless build fails here with that sentence rather than as a missing element.
       - name: The binary under test had the dashboard embedded
         run: |
-          ../target/debug/review-desk serve --port 0 --json > served.json &
+          ./target/debug/review-desk serve --port 0 --json > served.json &
           server=$!
           for _ in $(seq 1 50); do
             [ -s served.json ] && break
@@ -115,12 +80,119 @@ jobs:
         env:
           REVIEW_DESK_DB: ${{ runner.temp }}/e2e-embedded.db
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: e2e-binary
+          path: target/debug/review-desk
+          if-no-files-found: error
+          retention-days: 1
+
+  # **The browser tests, on seven machines, each with one worker.** Side by side on one
+  # machine they would slow each other down, and many of them measure time.
+  #
+  # `review-desk.spec.ts` is a sequence over one record, so it stays whole and is the longest
+  # part. `the rest` is every file that no other part names: a new spec file lands there by
+  # itself. The last job checks that the parts add up.
+  # A pattern comes before `--project`, which would otherwise take it for a second project.
+  browser:
+    name: Browser (${{ matrix.part }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: the whole path, engine: chromium, tests: 'review-desk\.spec --project desk' }
+          - { part: the shell, engine: chromium, tests: 'shell\.spec --project desk' }
+          - { part: the rest, engine: chromium, tests: '^(?!.*/(review-desk|shell|sign-in)\.spec) --project desk' }
+          - { part: sign-in 1, engine: chromium, tests: 'sign-in\.spec --project desk --shard 1/2' }
+          - { part: sign-in 2, engine: chromium, tests: 'sign-in\.spec --project desk --shard 2/2' }
+          - { part: Safari 1, engine: webkit, tests: '--project safari --shard 1/2' }
+          - { part: Safari 2, engine: webkit, tests: '--project safari --shard 2/2' }
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - uses: ./.github/actions/playwright
+        with:
+          engines: ${{ matrix.engine }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: e2e-binary
+          path: target/debug
+
+      # The second command only lists: it writes down every test there is, for the last job.
+      # It comes after the tests because the specs read the addresses that the run leaves.
+      - name: Record a review, serve it, and drive it
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: |
+          read -ra tests <<< "$TESTS"
+          chmod +x ../target/debug/review-desk
+          mkdir -p e2e-parts
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/e2e-parts/ran.json" \
+            pnpm exec playwright test --config e2e/playwright.config.ts --reporter=github,list,json "${tests[@]}"
+          PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/e2e-parts/whole.json" \
+            pnpm exec playwright test --config e2e/playwright.config.ts --reporter=json --list \
+            --project desk --project safari
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: e2e-part-${{ strategy.job-index }}
+          path: web/e2e-parts
+          if-no-files-found: error
+          retention-days: 1
+
       # Only on a failure: a passing run leaves nothing behind, and a failing one leaves
       # the trace that says which step of the review it got to.
       - name: Keep the trace
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-trace
+          name: e2e-trace-${{ strategy.job-index }}
           path: web/test-results
           retention-days: 7
+
+  # The one answer, under the name this check has always had.
+  e2e:
+    name: A review, through the binary, in a browser
+    needs: [build, browser]
+    # `always()`: without it a failed part leaves this job skipped, and a skipped job reads
+    # as one that did not object.
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULTS: ${{ needs.build.result }} ${{ needs.browser.result }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: e2e-part-*
+          path: parts
+
+      - name: The parts add up to every test
+        run: |
+          set -o pipefail
+          node web/scripts/e2e-parts.mjs parts | tee -a "$GITHUB_STEP_SUMMARY"

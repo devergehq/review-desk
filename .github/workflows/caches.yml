@@ -1,0 +1,160 @@
+# Fills the caches that every pull request reads.
+#
+# **The only workflow that saves a build cache, and it runs on `master` for that reason.** A
+# pull request can read the caches of its base branch and its own, and nobody else's. While
+# nothing ran on `master`, each pull request started from nothing and saved 4.5 GB of its
+# own, and GitHub keeps 10 GB for the whole repository.
+#
+# It tests nothing. When nothing changed it finds its keys and stops after a few seconds.
+name: Caches
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# Not cancelled by the next merge: a run stopped halfway saves nothing.
+concurrency:
+  group: caches-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  cargo:
+    name: Compiled dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Is it there already
+        id: there
+        uses: ./.github/actions/cargo
+        with:
+          lookup-only: 'true'
+
+      # Every build that `ci.yml` and `e2e.yml` make, because each asks for its own
+      # features and so for its own copy of some dependencies.
+      - name: Build what the checks build
+        if: steps.there.outputs.hit != 'true'
+        run: |
+          rustup component add clippy
+          cargo clippy --all-targets --all-features
+          cargo test --workspace --all-features --no-run
+          cargo test -p review-desk-server --no-run
+          cargo test -p review-desk --test serve --no-run
+          cargo build
+          cargo build --features review-desk/e2e
+
+      # **Our own crates are left out.** They change with every pull request, so a cached
+      # copy is never used, and a hundred test programs made the cache 2.7 GB: loading it
+      # took longer than compiling without it.
+      - name: Keep only the dependencies
+        if: steps.there.outputs.hit != 'true'
+        run: |
+          mapfile -t ours < <(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name')
+          cargo clean "${ours[@]/#/--package=}"
+          du -sh target
+
+      - name: Save
+        if: steps.there.outputs.hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.there.outputs.key }}
+
+  browsers:
+    name: The browsers
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Are they there already
+        id: there
+        uses: ./.github/actions/playwright
+        with:
+          lookup-only: 'true'
+
+      - uses: pnpm/action-setup@v6
+        if: steps.there.outputs.browsers-hit != 'true' || steps.there.outputs.packages-hit != 'true'
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@v7
+        if: steps.there.outputs.browsers-hit != 'true' || steps.there.outputs.packages-hit != 'true'
+        with:
+          node-version: 24
+
+      - name: Install
+        if: steps.there.outputs.browsers-hit != 'true' || steps.there.outputs.packages-hit != 'true'
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      # The same install that the browser tests make, so what it fetched is what they need.
+      - uses: ./.github/actions/playwright
+        if: steps.there.outputs.browsers-hit != 'true' || steps.there.outputs.packages-hit != 'true'
+        with:
+          engines: chromium webkit
+
+      - name: Save the browsers
+        if: steps.there.outputs.browsers-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.there.outputs.browsers-key }}
+
+      # `autoclean` takes out what Ubuntu has replaced. `partial` belongs to apt's own user,
+      # and the cache could not read it.
+      - name: Keep only the current packages
+        if: steps.there.outputs.packages-hit != 'true'
+        run: |
+          sudo apt-get autoclean
+          sudo rm -rf ~/.cache/playwright-packages/{partial,lock}
+          du -sh ~/.cache/playwright-packages
+
+      - name: Save the system packages
+        if: steps.there.outputs.packages-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/playwright-packages
+          key: ${{ steps.there.outputs.packages-key }}
+
+  # Compiling it takes two and a half minutes, which is most of the Dependencies workflow.
+  audit:
+    name: cargo-audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # The version is pinned in one place, the workflow that runs it.
+      - name: Which version
+        id: version
+        run: |
+          version=$(sed -n 's/^  CARGO_AUDIT_VERSION: *//p' .github/workflows/dependencies.yml)
+          test -n "$version" || { echo "::error::no CARGO_AUDIT_VERSION in dependencies.yml"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install and save it, unless it is there
+        id: audit
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ steps.version.outputs.version }}-${{ runner.os }}
+          lookup-only: true
+
+      - name: Install
+        if: steps.audit.outputs.cache-hit != 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: cargo install cargo-audit --version "$VERSION" --locked
