@@ -155,7 +155,7 @@ fn the_lists_say_on_which_mac_a_review_was_taken() {
 fn a_mac_that_may_not_sign_off_may_only_ask() {
     use review_desk_server::route::Operation;
     let free: Vec<String> = Operation::ALL
-        .into_iter()
+        .iter()
         .filter(|one| !one.route().starts_with("GET ") && !one.needs_sign_off_right())
         .map(|one| one.route())
         .collect();

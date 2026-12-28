@@ -114,6 +114,8 @@ fn launch(desk: &Desk, home: Arc<TempDir>, configure: impl FnOnce(&mut Command))
         .env("REVIEW_DESK_DB", desk.db())
         .env("REVIEW_DESK_RULEBOOK", "")
         .env("HOME", home.path())
+        // Millryte's socket is looked for under the user's own home, whatever `HOME` says.
+        .env("REVIEW_DESK_FAKE_ALLELE_HOME", home.path())
         .env_remove("MILLRYTE_SAFE_MODE")
         .env_remove("MILLRYTE_LOCK_FD")
         .stdin(Stdio::piped())
@@ -1107,4 +1109,66 @@ fn a_copy_in_safe_mode_starts_as_any_mac_and_reads_no_role() {
     assert!(health.as_object().unwrap().contains_key("old_rows_mac"));
     assert_eq!(health["old_rows_mac"], Value::Null);
     assert!(macs(&desk).is_empty());
+}
+
+/// **Without Macs it asks Allele as ever, and with them Millryte**, which is told the Mac. Both
+/// sockets are there each time. Only a test build can be pointed at them.
+#[cfg(feature = "fake-allele")]
+#[test]
+fn it_asks_millryte_about_sessions_only_where_macs_are_joined() {
+    for mac in [None, Some(TOWER)] {
+        let desk = Desk::new();
+        ask_a_question(&desk);
+        let home = home();
+        let (heard, asked) = std::sync::mpsc::channel();
+        for name in [".allele/control.sock", ".millryte/sessions.sock"] {
+            let socket = home.path().join(name);
+            std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+            let listener = UnixListener::bind(&socket).unwrap();
+            std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let heard = heard.clone();
+            thread::spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    let mut line = String::new();
+                    std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line)
+                        .unwrap();
+                    let _ = heard.send((name, serde_json::from_str::<Value>(&line).unwrap()));
+                    let state = json!({ "session_id": "session-1", "state": "running" });
+                    let _ = writeln!(
+                        &stream,
+                        "{}",
+                        json!({ "result": "status", "session": state })
+                    );
+                }
+            });
+        }
+        if mac.is_some() {
+            mac_json(&home, &records(TOWER, "Tower"));
+        }
+        let said = mac.map_or(Value::Null, |id| json!({ "id": id, "name": "Tower" }));
+        let app = start_with(
+            &desk,
+            home.clone(),
+            |_| {},
+            |line| {
+                if mac.is_some() {
+                    line["mac"] = said;
+                }
+            },
+        );
+        let shown = body(&app.ask(0, "GET", "/api/v1/reviews/1/session", ""));
+        assert_eq!(shown["reading"]["status"], "running", "{shown}");
+        let (name, request) = asked.recv().unwrap();
+        match mac {
+            None => {
+                assert_eq!(name, ".allele/control.sock");
+                assert!(request.get("mac").is_none() && shown.get("session_mac").is_none());
+            }
+            Some(id) => {
+                assert_eq!(name, ".millryte/sessions.sock");
+                assert_eq!(request["mac"], id);
+                assert_eq!(shown["session_mac"], "Tower");
+            }
+        }
+    }
 }
