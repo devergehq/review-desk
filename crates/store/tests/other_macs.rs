@@ -381,6 +381,8 @@ fn the_same_session_on_the_same_mac_answers_no_request_for_a_fresh_one() {
     // It had no Mac, which means this one.
     link(&store, id, Some("9f2c1a7b"), Some(DESKTOP));
     assert!(waits());
+    link(&store, id, Some("9f2c1a7b"), None);
+    assert!(waits());
     link(&store, id, Some("9f2c1a7b"), Some(LAPTOP));
     assert!(!waits(), "one on another Mac is another session");
 }
