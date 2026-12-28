@@ -95,6 +95,7 @@ jobs:
   # `review-desk.spec.ts` is a sequence over one record, so it stays whole and is the longest
   # part. `the rest` is every file that no other part names: a new spec file lands there by
   # itself. The last job checks that the parts add up.
+  # A pattern comes before `--project`, which would otherwise take it for a second project.
   browser:
     name: Browser (${{ matrix.part }})
     needs: build
@@ -104,11 +105,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: the whole path, engine: chromium, tests: '--project desk review-desk\.spec' }
-          - { part: the shell, engine: chromium, tests: '--project desk shell\.spec' }
-          - { part: the rest, engine: chromium, tests: '--project desk ^(?!.*/(review-desk|shell|sign-in)\.spec)' }
-          - { part: sign-in 1, engine: chromium, tests: '--project desk sign-in\.spec --shard 1/2' }
-          - { part: sign-in 2, engine: chromium, tests: '--project desk sign-in\.spec --shard 2/2' }
+          - { part: the whole path, engine: chromium, tests: 'review-desk\.spec --project desk' }
+          - { part: the shell, engine: chromium, tests: 'shell\.spec --project desk' }
+          - { part: the rest, engine: chromium, tests: '^(?!.*/(review-desk|shell|sign-in)\.spec) --project desk' }
+          - { part: sign-in 1, engine: chromium, tests: 'sign-in\.spec --project desk --shard 1/2' }
+          - { part: sign-in 2, engine: chromium, tests: 'sign-in\.spec --project desk --shard 2/2' }
           - { part: Safari 1, engine: webkit, tests: '--project safari --shard 1/2' }
           - { part: Safari 2, engine: webkit, tests: '--project safari --shard 2/2' }
     defaults:

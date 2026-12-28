@@ -23,8 +23,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Four jobs side by side, so that none waits for another. DEV-961's rule stands: every one
-  # runs on every push to a ready pull request.
+  # Four jobs side by side, so that none waits for another.
   check:
     name: Format, lint and the ordinary build
     runs-on: ubuntu-latest

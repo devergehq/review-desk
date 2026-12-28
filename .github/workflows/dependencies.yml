@@ -19,9 +19,9 @@
 # `converted_to_draft` exists to stop work: its jobs skip, and the run cancels whatever the
 # ready pull request still had in flight. The schedule and
 # `workflow_dispatch` are unaffected — the gate only looks at a `pull_request` event — so the
-# authoritative weekly run on `master` is exactly what it was — and it is now the only thing
+# authoritative weekly run on `master` is exactly what it was — and it is now the only check
 # that runs against `master` at all, which makes it worth more than it was. There is no
-# longer a push-to-`master` trigger: a merge runs nothing anywhere. The README says what
+# longer a push-to-`master` trigger: a merge tests nothing anywhere. The README says what
 # that costs, because a pull request's run covers the base as it stood when the event fired
 # and not the tree the merge actually produces.
 #
