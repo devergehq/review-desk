@@ -2629,6 +2629,8 @@ the next change is a new entry.
 | 31 | `finding_evidence_ids`: the evidence items a finding cites, `E-12`, in order. A carry copies them |
 | 32 | `repository_settings`: what Review Desk is told about a repository, one row each. So far the `pr-assets` folder style, `pr` or `ticket`; no row is `pr` |
 | 35 | A third style for `repository_settings`, `link`: the repository takes no images, and a finding links the evidence page |
+| 36 | `review_takings`: which dispatcher has a review, one open row each. `macs`: the Macs that have called, with their newest names |
+| 37 | `notices`: what was sent to a session through Millryte, and what became of it. The Mac that a review's session is on and that a message came from |
 
 A brief written before migration 5 requires confirmation, which is the only honest
 backfill: it was written under a rule that said the developer confirms, and defaulting it

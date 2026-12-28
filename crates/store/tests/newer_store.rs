@@ -218,3 +218,18 @@ fn a_program_that_makes_the_store_waits_longer_for_another_one() {
     other.execute_batch("COMMIT").unwrap();
     assert_eq!(opening.join().unwrap().unwrap(), newest_version());
 }
+
+/// The longer wait is for making the store only. A page or a command that waited half a minute
+/// for each of its writes would look dead.
+#[test]
+fn after_the_store_is_made_a_write_waits_as_long_as_before() {
+    let dir = TempDir::new().unwrap();
+    let path = db_path(&dir);
+    let store = Store::open(&path).unwrap();
+    let other = Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let began = std::time::Instant::now();
+    store.create_review(a_review(1)).expect_err("it is locked");
+    let waited = began.elapsed().as_secs();
+    assert!((4..20).contains(&waited), "it waited {waited} seconds");
+}

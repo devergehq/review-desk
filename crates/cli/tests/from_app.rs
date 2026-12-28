@@ -914,6 +914,24 @@ fn a_store_it_must_not_open_ends_with_78_and_is_not_touched() {
     assert_eq!(std::fs::read(desk.db()).unwrap(), before);
 }
 
+/// 78, because starting it again would not help.
+#[test]
+fn a_store_that_a_test_build_made_ends_with_78_and_is_unchanged() {
+    let desk = Desk::new();
+    drop(review_desk_store::Store::open_at_version(desk.db(), 34).unwrap());
+    rusqlite::Connection::open(desk.db())
+        .unwrap()
+        .execute_batch("CREATE TABLE review_takings (id INTEGER); PRAGMA user_version = 35")
+        .unwrap();
+    let before = std::fs::read(desk.db()).unwrap();
+    let mut app = launch(&desk, home(), |_| {});
+    let line = app.listeners.start_line();
+    app.say(&line);
+    assert_eq!(app.ended().0, Some(78), "{}", app.said());
+    assert!(app.said().contains("test build"), "{}", app.said());
+    assert_eq!(std::fs::read(desk.db()).unwrap(), before);
+}
+
 #[test]
 fn no_other_option_goes_with_it() {
     for option in [
