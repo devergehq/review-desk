@@ -469,15 +469,22 @@ mod tests {
             }
             program.kill().unwrap();
             program.wait().unwrap();
-            // The stand-in sends 4 s after it started.
-            std::thread::sleep(Duration::from_secs(6));
+            // The stand-in sends 8 s after it started.
+            std::thread::sleep(Duration::from_secs(10));
             sent.exists()
         };
         let clock = review_desk_store::now;
+        // macOS takes about 3 s to start a script for the first time, so that happens here. The
+        // stand-in ends at once without `SENT`.
+        let _ = Gh::with_program(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/stand-ins/gh-that-sends-late"
+        ))
+        .post_review("devergehq/locus", 64, "{}", i64::MAX);
         std::thread::scope(|all| {
             let in_time = all.spawn(|| sends("30000", i64::MAX));
-            let too_long = all.spawn(|| sends("300", i64::MAX));
-            let too_late = all.spawn(|| sends("30000", clock() + 2));
+            let too_long = all.spawn(|| sends("4000", i64::MAX));
+            let too_late = all.spawn(|| sends("30000", clock() + 5));
             assert!(in_time.join().unwrap(), "the stand-in never sends at all");
             assert!(!too_long.join().unwrap(), "sent after its limit");
             assert!(!too_late.join().unwrap(), "sent after the attempt was over");
