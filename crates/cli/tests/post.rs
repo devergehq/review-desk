@@ -37,6 +37,7 @@ impl FakeGh {
                  hold() {{ n=0; while [ -f \"$1\" ] && [ $n -lt 300 ]; do /bin/sleep 0.1; n=$((n+1)); done; }}\n\
                  case \"$*\" in */reviews*) ;; 'api repos/'*/pulls/*)\n\
                  echo \"$@\" >> '{here}/looks'; hold '{here}/hold-look'\n\
+                 if [ -f '{here}/look-fails' ]; then /bin/cat '{here}/look-fails' >&2; exit 1; fi\n\
                  /bin/cat '{here}/head' || exit 1; exit 0;; esac\n\
                  echo \"$@\" >> '{here}/calls'\n\
                  case \"$*\" in *--paginate*) /bin/cat '{here}/reviews' 2>/dev/null; exit 0;; esac\n\
@@ -926,6 +927,26 @@ fn an_approval_taken_back_during_the_send_is_told_as_it_is() {
     }
 }
 
+/// What the user asked for beside the draft stays on offer for an agent, as it does for a review
+/// that was posted in the ordinary way. The draft itself does not.
+#[test]
+fn a_ticket_asked_for_before_the_send_stays_on_offer() {
+    use review_desk_store::{WorkFilter, WorkKind};
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    let review = approved(&desk);
+    let store = desk.store();
+    store.request_nit_ticket(review, None).unwrap();
+    let kinds = || -> Vec<WorkKind> {
+        let all = store.work_list(&WorkFilter::default()).unwrap();
+        all.into_iter().map(|item| item.kind).collect()
+    };
+    assert_eq!(kinds(), [WorkKind::DraftApproved]);
+    let back = || send_back(&desk, review);
+    gh.meanwhile("post", back, || tool_refuses(&desk, &gh, review));
+    assert_eq!(kinds(), [WorkKind::NitsToTicket]);
+}
+
 /// The same, when nobody heard GitHub's answer: the new draft is already approved when the next
 /// call finds the old review. It is not sent, not marked as posted, and not handed out for a
 /// post by hand either.
@@ -1070,6 +1091,43 @@ fn a_commit_that_cannot_be_read_stops_the_post_and_keeps_the_approval() {
     assert_eq!(gh.looks(), 2, "once for each call");
     // GitHub writes the commit out in full.
     gh.head(Some("9535132aaaabbbbccccddddeeeeffff000011112"));
+    by_tool(&desk, &gh, review);
+}
+
+/// A `gh` that is logged out or not there is something only the user can repair, so the answer
+/// says that and nothing about a commit.
+#[test]
+fn a_gh_that_cannot_ask_says_what_is_to_be_repaired() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    let review = approved(&desk);
+    let look_fails = gh.dir.path().join("look-fails");
+    let logged_out = "To get started with GitHub CLI, please run: gh auth login";
+    std::fs::write(&look_fails, logged_out).unwrap();
+    let given = serde_json::json!({ "review": review, "session": "session-1" });
+    let none = TempDir::new().unwrap();
+    for (path, says) in [
+        (gh.dir.path(), "gh auth login"),
+        (none.path(), "not installed"),
+    ] {
+        let (said, failed) = tool_with(mcp(&desk, &gh).env("PATH", path), &given);
+        assert!(failed, "{said}");
+        assert!(said.contains(says), "{said}");
+        assert!(said.contains("was not posted"), "{said}");
+        assert!(said.contains("call again when that is repaired"), "{said}");
+        assert!(!said.contains("new commit"), "{said}");
+    }
+    assert!(gh.calls().is_empty(), "it was sent: {:?}", gh.calls());
+
+    // GitHub's own trouble is not the user's, and the record keeps what `gh` said.
+    std::fs::write(&look_fails, "gh: Bad Gateway (HTTP 502)").unwrap();
+    let said = tool_refuses(&desk, &gh, review);
+    assert!(said.contains("did not say whether"), "{said}");
+    let rows = desk.store().posted_tags(review).unwrap();
+    let kept = rows[2].failure.as_deref().unwrap();
+    assert!(kept.contains("502"), "{kept}");
+
+    std::fs::remove_file(&look_fails).unwrap();
     by_tool(&desk, &gh, review);
 }
 

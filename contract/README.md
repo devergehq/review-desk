@@ -143,7 +143,7 @@ repository" apart from its number), and these fixed sentences —
 - "Nothing has been posted. This is what GitHub will show."
 - "Starts with the problem brief. No findings are written until you confirm it."
 - "Saved as feedback when you approve. Three edits of the same kind become a proposed rule."
-- "The review session posts it under your name, with no bot banner."
+- "An agent posts it under your name, with no bot banner, and does not ask you again."
 - "written before the diff was read"
 - "Waiting for an agent", and beside it either "no session is working on it" or "no round
   has been opened", on a row the queue draws under "Requested, not started" — the group is

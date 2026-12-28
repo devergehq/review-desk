@@ -275,7 +275,16 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
     // still stands, the time. Nothing that can wait comes after them.
     let head = match gh.pull_request(&pending.review.repo, pending.review.pr) {
         Ok(at_github) if !at_github.head_sha.trim().is_empty() => at_github.head_sha,
-        _ => return stopped(CliError::HeadUnknown),
+        Ok(_) => return stopped(CliError::HeadUnknown),
+        // Only the developer can repair these, so they have to hear it.
+        Err(error @ (HarvestError::GhMissing | HarvestError::GhNotAuthenticated)) => {
+            return stopped(error.into())
+        }
+        Err(error) => {
+            let why = format!("{}: {error}", CliError::HeadUnknown);
+            store.fail_post(attempt.id, &why)?;
+            return Err(CliError::HeadUnknown);
+        }
     };
     match is_the_approved_commit(store, &pending.review, &head) {
         Ok(true) => {}

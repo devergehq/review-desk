@@ -72,7 +72,10 @@ const heading = computed(() => {
    * DEV-957's screenshots showed the first of those over "Not posted — the pull request
    * merged". A posted draft is exempt and is answered above: it did post.
    */
-  if (detail.data.value && notForSigning(detail.data.value)) return 'Nothing left to do.'
+  const why = detail.data.value && notForSigning(detail.data.value)
+  // The line under it names two things to do.
+  if (why?.reason === 'older_on_github') return 'This version was not posted.'
+  if (why) return 'Nothing left to do.'
   if (status === 'approved') return 'Signed off.'
   if (status === 'sent_back') return 'Sent back.'
   if (status === 'drafting') return 'Still being written.'
@@ -617,6 +620,14 @@ function notForSigningLine(why: NotForSigning, data: DraftDetail): string {
   const when = day ? ` on ${day}` : ''
   return `Not posted — the pull request ${why.how}${when}. No round of it can be posted `
     + 'now, so this draft stays as it is on the record.'
+}
+
+/** What the preview is, over the preview: what GitHub shows, will show, or never will. */
+function previewLabel(data: DraftDetail): string {
+  if (data.draft.status === 'posted') return 'What GitHub shows'
+  return notForSigning(data)?.reason === 'older_on_github'
+    ? 'This version, not on GitHub'
+    : 'What GitHub will show'
 }
 
 /** The link to the older version of this draft on GitHub, or null when there is none. */
@@ -1200,7 +1211,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                 <div class="main">
                   <div class="view-bar">
                     <p class="rd-label view-label">
-                      {{ data.draft.status === 'posted' ? 'What GitHub shows' : 'What GitHub will show' }}
+                      {{ previewLabel(data) }}
                     </p>
                     <div
                       role="tablist"

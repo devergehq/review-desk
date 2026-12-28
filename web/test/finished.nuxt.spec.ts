@@ -446,6 +446,8 @@ describe('the draft page of a review that cannot be posted', () => {
     const page = await draftOf(60)
     expect(page.text()).toContain('Not posted — superseded by round 2')
     expect(page.text()).toContain('The author pushed past the commit')
+    expect(page.text()).toContain('Nothing left to do.')
+    expect(page.text()).toContain('What GitHub will show')
     expect(page.findAll('button').map(one => one.text()).some(label => label.startsWith('Sign off'))).toBe(false)
   })
 
@@ -462,6 +464,11 @@ describe('the draft page of a review that cannot be posted', () => {
     )
     const link = page.find('a[href="https://github.com/globex/portal/pull/2316#pullrequestreview-4140231301"]')
     expect(link.text()).toBe('Open it on GitHub')
+    /* It promises nothing about this version, and names it as what it is. */
+    expect(page.text()).toContain('This version was not posted.')
+    expect(page.text()).toContain('This version, not on GitHub')
+    expect(page.text()).not.toContain('Nothing left to do.')
+    expect(page.text()).not.toContain('What GitHub will show')
     expect(page.findAll('button').map(one => one.text()).some(label => label.startsWith('Sign off'))).toBe(false)
 
     const refused = await useReviewDesk().approveDraft(61, 'comment')

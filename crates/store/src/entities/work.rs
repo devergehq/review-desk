@@ -92,12 +92,16 @@ impl Store {
         // repository".
         let repo = filter.repo.as_deref().map(normalise::repo);
 
+        // **A draft whose older version is on GitHub asks nothing of an agent**, as a posted one
+        // does not: nothing more of its round can be posted. What else was asked for the review
+        // stays, such as a ticket for the nits.
         let mut statement = self.conn.prepare(&format!(
             "SELECT {REVIEW_COLUMNS},
                     b.confirmed_at          AS brief_confirmed_at,
                     b.confirmation_required AS brief_confirmation_required,
                     b.updated_at            AS brief_updated_at,
-                    d.status                AS draft_status,
+                    CASE WHEN {OLDER_ON_GITHUB} THEN 'posted'
+                         ELSE d.status END  AS draft_status,
                     d.sent_back_at          AS draft_sent_back_at,
                     d.sent_back_note        AS draft_sent_back_note,
                     d.approved_at           AS draft_approved_at,
@@ -110,7 +114,6 @@ impl Store {
              LEFT JOIN fresh_session_requests f ON f.review_id = v.id
              WHERE {NEWEST_ROUND}
                AND {IN_PLAY}
-               AND NOT {OLDER_ON_GITHUB}
                AND (?1 IS NULL OR v.id = ?1)
                AND (?2 IS NULL OR v.repo = ?2)"
         ))?;
