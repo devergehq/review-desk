@@ -273,8 +273,13 @@ impl Server {
     ///
     /// Not asked for, this is a Mac that was never joined with another, which is what the
     /// tests get. See [`Api::records_mac`].
-    pub fn on_the_mac(mut self, mac_file: MacFile, started_for: Option<MacName>) -> Self {
-        self.api = self.api.on_the_mac(mac_file, started_for);
+    pub fn on_the_mac(
+        mut self,
+        mac_file: MacFile,
+        started_for: Option<MacName>,
+        joined: bool,
+    ) -> Self {
+        self.api = self.api.on_the_mac(mac_file, started_for, joined);
         self
     }
 

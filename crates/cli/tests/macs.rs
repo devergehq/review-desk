@@ -152,10 +152,20 @@ fn an_object_that_does_not_fit_mac_json_is_refused_before_the_store() {
     assert!(!desk.db().exists());
 }
 
+/// What a tool answered, as the agent reads it.
+fn read(answer: &Value) -> Value {
+    assert_eq!(answer["isError"], false, "{answer}");
+    serde_json::from_str(answer["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
 /// One request to `review-desk mcp`, and the answer to it.
 fn tool(desk: &Desk, caller: Option<&str>) -> Value {
+    tool_with(desk, caller, "review_find", &json!({}))
+}
+
+fn tool_with(desk: &Desk, caller: Option<&str>, name: &str, arguments: &Value) -> Value {
     let asked = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                        "params": { "name": "review_find", "arguments": {} } });
+                        "params": { "name": name, "arguments": arguments } });
     let mut command = desk.command();
     if let Some(caller) = caller {
         command.env("MILLRYTE_CALLER", caller);
@@ -220,6 +230,23 @@ fn a_linked_session_is_on_the_callers_mac_and_nothing_else_of_the_caller_is_kept
         assert_eq!(work["session_id"], worker);
         let shown = run(&desk, caller, &["review", "show", "--review", &id]).1;
         assert_eq!(shown["session_on"], work["session_on"]);
+        // The tools say it wherever they give the session's id.
+        let one = json!({ "repo": "acme/portal", "pr": 7 });
+        let summary = read(&tool_with(
+            &desk,
+            caller,
+            "review_read",
+            &json!({ "review": opened["review"]["id"] }),
+        ));
+        let summary = &summary["summary"];
+        for said in [
+            &read(&tool(&desk, caller))["work"][0],
+            &read(&tool_with(&desk, caller, "review_find", &one))["reviews"][0],
+            summary,
+            &summary["work"][0],
+        ] {
+            assert_eq!(said["session_on"], work["session_on"], "{said}");
+        }
         work["session_on"].clone()
     };
     assert_eq!(
@@ -305,5 +332,17 @@ fn the_agent_is_told_that_a_message_is_no_approval() {
     assert!(
         plain.contains("(from Laptop, no approval): Yes, post it."),
         "{plain}"
+    );
+    let summary = read(&tool_with(
+        &desk,
+        None,
+        "review_read",
+        &json!({ "review": 1 }),
+    ));
+    let unread = &summary["summary"]["unread_messages"][0];
+    assert_eq!(
+        (&unread["approval"], &unread["mac_name"]),
+        (&json!(false), &json!("Laptop")),
+        "{summary}"
     );
 }

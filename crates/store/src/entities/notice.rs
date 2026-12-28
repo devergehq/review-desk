@@ -7,6 +7,7 @@
 use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
+use crate::entities::inbox::IN_PLAY;
 use crate::entities::message::Handover;
 use crate::error::{Result, StoreError};
 use crate::model::string_enum;
@@ -55,17 +56,20 @@ impl Store {
     /// before that one has ended.
     pub fn notice_for(&self, question: &Handover, mac: &str, text: &str) -> Result<Notice> {
         let write = Write::begin(&self.conn)?;
-        // Nobody needs the notice of a message that was read, or of a session the review has
-        // not any more.
+        // Nobody needs the notice of a message that was read, of a session the review has not
+        // any more, or of a review that has left the desk.
         self.conn.execute(
-            "UPDATE notices SET ended = 'dropped'
+            &format!(
+                "UPDATE notices SET ended = 'dropped'
               WHERE ended IS NULL AND mac = ?1 AND session_id = ?2
                 AND (EXISTS (SELECT 1 FROM review_messages m
                               WHERE m.review_id = notices.review_id
                                 AND m.seq = notices.message_seq AND m.read_at IS NOT NULL)
                      OR EXISTS (SELECT 1 FROM reviews v
                                  WHERE v.id = notices.review_id
-                                   AND v.session_id IS NOT notices.session_id))",
+                                   AND (v.session_id IS NOT notices.session_id
+                                        OR NOT ({IN_PLAY}))))"
+            ),
             params![mac, question.session_id],
         )?;
         let open = self

@@ -1172,3 +1172,21 @@ fn it_asks_millryte_about_sessions_only_where_macs_are_joined() {
         }
     }
 }
+
+/// Whom to ask about sessions is chosen at the start. **A server from before Macs were joined
+/// would ask Allele here about a session on another Mac**, and hear that it is gone.
+#[test]
+fn a_server_from_before_macs_were_joined_answers_nothing_until_it_is_started_again() {
+    let desk = Desk::new();
+    let home = home();
+    let app = start_with(&desk, home.clone(), |_| {}, |_| {});
+    assert_eq!(app.health().0, "200");
+    mac_json(&home, &records(TOWER, "Tower"));
+    for path in ["/health", "/api/v1/inbox"] {
+        assert_eq!(status(&app.ask(0, "GET", path, "")), "503", "{path}");
+    }
+    assert!(macs(&desk).is_empty());
+    drop(app);
+    let app = start_with(&desk, home.clone(), |_| {}, |_| {});
+    assert_eq!(app.health().1["old_rows_mac"], TOWER);
+}

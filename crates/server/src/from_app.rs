@@ -162,8 +162,9 @@ impl Start {
 
     /// Serve until standard input ends or SIGTERM arrives.
     ///
-    /// **Nothing is printed on standard output**, and a sign-in link nowhere at all.
-    pub fn serve(self, records: Records, github: Github, allele: Allele) {
+    /// **Nothing is printed on standard output**, and a sign-in link nowhere at all. `joined`
+    /// is [`Start::is_joined`] as it was when `allele` was chosen.
+    pub fn serve(self, records: Records, github: Github, allele: Allele, joined: bool) {
         let base = self
             .hostname
             .as_ref()
@@ -172,7 +173,7 @@ impl Start {
         let server = Server::on(self.listeners, self.address, self.hostname, records, github)
             .reading_sessions_from(allele)
             .reading_rules_from(Rulebook::installed())
-            .on_the_mac(MacFile::of_this_user(), self.mac);
+            .on_the_mac(MacFile::of_this_user(), self.mac, joined);
         let shared = server.api.shared().clone();
         shared.take_changes(self.changes);
         // Before `/health` is answered for the first time.

@@ -513,6 +513,7 @@ impl Store {
                 AND NOT EXISTS (SELECT 1 FROM notices n
                                  WHERE n.review_id = m.review_id AND n.message_seq = m.seq
                                    AND n.session_id = v.session_id
+                                   AND n.mac = {SESSION_MAC}
                                    AND n.ended IN ('unconfirmed', 'dropped'))
               ORDER BY m.created_at, m.review_id, m.seq"
         ))?;

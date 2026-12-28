@@ -144,6 +144,7 @@ describe('agentLine', () => {
 
   it('says when Allele could not be reached', () => {
     expect(agentLine(reading('unreachable'))).toEqual({ tone: 'off', text: 'Can\'t reach Allele' })
+    expect(agentLine(reading('unreachable'), [], 'Laptop')).toEqual({ tone: 'off', text: 'Can\'t reach Laptop' })
   })
 
   it('says one way, as the conversation’s header does, when a session wrote and Allele did not answer', () => {

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 
 import { expect, test, type Page } from './test'
 
-import { BINARY, cli, fresh, scratch, serve, signedIn, stop, type Serving } from './harness'
+import { BINARY, cli, environment, fresh, scratch, serve, signedIn, stop, type Serving } from './harness'
 
 /*
  * **A review taken from a Mac that is switched off is released on the page** -- DEV-2002: the
@@ -18,11 +18,14 @@ test.beforeEach(async ({ context }) => {
 })
 test.afterEach(() => stop(desk))
 
+/** A Mac's id is the 64 characters of its key. */
+const ID: Record<string, string> = { Laptop: 'b'.repeat(64), Studio: 'a'.repeat(64) }
+
 /** One dispatcher asks for the review. A refusal exits 1 and still prints its answer. */
 function take(mac: string): { outcome: string, taken: { mac_name: string }, review: { id: number } } {
   const caller = JSON.stringify({
     format: 1,
-    mac: `key-${mac}`,
+    mac: ID[mac],
     mac_name: mac,
     here: mac === 'Studio',
     project: 'bakery',
@@ -35,7 +38,7 @@ function take(mac: string): { outcome: string, taken: { mac_name: string }, revi
       'review', 'take', '--repo', 'acme/portal', '--pr', '777', '--head', '4f1a9c2',
       '--title', 'Retry deliveries that time out', '--json',
     ], {
-      env: { ...process.env, REVIEW_DESK_DB: database, MILLRYTE_CALLER: caller },
+      env: environment(database, { MILLRYTE_CALLER: caller }),
       encoding: 'utf8',
     }))
   }
@@ -87,11 +90,9 @@ test('a page that is out of date releases nobody else', async ({ page }) => {
 
   /* Meanwhile the first one releases it, and the other takes it. */
   execFileSync(BINARY, ['review', 'release', '--review', id], {
-    env: {
-      ...process.env,
-      REVIEW_DESK_DB: database,
-      MILLRYTE_CALLER: JSON.stringify({ format: 1, mac: 'key-Laptop', mac_name: 'Laptop', here: false, session: 's' }),
-    },
+    env: environment(database, {
+      MILLRYTE_CALLER: JSON.stringify({ format: 1, mac: ID.Laptop, mac_name: 'Laptop', here: false, session: 's' }),
+    }),
   })
   expect(take('Studio').outcome).toBe('taken')
 

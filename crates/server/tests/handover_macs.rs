@@ -31,6 +31,7 @@ struct Script {
     prompt: HashMap<&'static str, String>,
     delay: HashMap<&'static str, Duration>,
     status: String,
+    status_delay: Duration,
     list: Value,
     seen: Vec<Value>,
 }
@@ -100,7 +101,7 @@ fn converse(mut stream: UnixStream, script: &Mutex<Script>) {
                     .to_string(),
                     Duration::ZERO,
                 ),
-                "sessions_status" => (script.status.clone(), Duration::ZERO),
+                "sessions_status" => (script.status.clone(), script.status_delay),
                 "sessions_list" => (script.list.to_string(), Duration::ZERO),
                 "sessions_prompt" => (
                     script.prompt.get(mac).cloned().unwrap_or_else(prompted),
@@ -499,4 +500,57 @@ fn the_page_says_which_mac_cannot_be_reached_and_never_gone() {
         "{}",
         fresh.text()
     );
+}
+
+/// An update may begin while the state of a held session is being asked for. **A notice typed
+/// then would be missing from the copy of the store**, and be typed again from it.
+#[test]
+fn nothing_is_typed_when_an_update_began_while_the_state_was_asked_for() {
+    let millryte = Millryte::new();
+    millryte.says(|script| {
+        script
+            .prompt
+            .insert(LAPTOP, error("session_awaiting_person"));
+        script.status = state("awaiting_input");
+    });
+    let shared = std::cell::OnceCell::new();
+    let harness = start_configured(|server| {
+        shared.set(server.shared().clone()).unwrap();
+        server
+            .reading_sessions_from(Allele::across_macs(&millryte.path))
+            .sweeping_every(OFTEN)
+    });
+    let shared = shared.get().unwrap();
+    know_both(&harness.store);
+    let review_id = seed(&harness.store).review_id;
+    link(&harness.store, review_id, SESSION, Some(LAPTOP));
+    let seq = ask(&harness, review_id);
+    eventually("it is held", || !millryte.prompts().is_empty());
+    some_sweeps();
+
+    let asked = |script: &Script| {
+        let of_state = script.seen.iter();
+        of_state
+            .filter(|one| one["op"] == "sessions_status")
+            .count()
+    };
+    let mut before = 0;
+    millryte.says(|script| {
+        script.status = state("response_ready");
+        script.status_delay = Duration::from_secs(1);
+        script.prompt.clear();
+        before = asked(script);
+    });
+    eventually("its state is asked for", || {
+        asked(&millryte.script.lock().unwrap()) > before
+    });
+    shared.take_changes(false);
+    let prompts = millryte.prompts().len();
+    thread::sleep(Duration::from_millis(1500));
+    assert_eq!(millryte.prompts().len(), prompts);
+
+    shared.take_changes(true);
+    eventually("it is sent afterwards", || {
+        count(&harness, review_id, seq) == 1
+    });
 }

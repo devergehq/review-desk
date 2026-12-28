@@ -1146,11 +1146,13 @@ in `crates/store/src/this_mac.rs`.
 | No such file | Works as ever |
 | Has the records | Works, and keeps which Mac made what |
 | Is joined to another, or the file cannot be read | Ends with 78 and opens no store. A page server that finds this out later answers `503` `wrong_mac` to everything |
+| Was joined, or left, since the page server started | The page server answers `503` `wrong_mac` until it is started again, because whom it asks about sessions is chosen at the start |
 
 An agent tool does not end with 78. It answers the call with an error that says why.
 
 **A session is on the Mac that linked it**, with `review link --session` or `review open
---session`. Nothing else ties a review to a Mac. `work list` and `review show` say where it is:
+--session`. Nothing else ties a review to a Mac. The commands and the agent tools say where it is, wherever
+they list reviews with their sessions:
 
 ```json
 "session_id": "9f2c1a7b-…", "session_on": { "mac_name": "Laptop", "same_mac": false }
@@ -1160,7 +1162,8 @@ An agent tool does not end with 78. It answers the call with an error that says 
 session, and that does not mean that it has ended.
 
 **Review Desk asks Millryte instead of Allele**, at `~/.millryte/sessions.sock` in the home folder
-that macOS has for the user, and only when the socket is the user's own and has mode 0600.
+that macOS has for the user, and only when the socket is the user's own and has mode 0600. `serve --allele-socket` is refused
+where Macs are joined.
 
 | Millryte answers a notice with | Review Desk |
 | -- | -- |

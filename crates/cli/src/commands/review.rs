@@ -743,10 +743,12 @@ pub(crate) fn find(store: &Store, repo: &str, pr: i64) -> Result<Report> {
     // `reviews[0].round` keeps working, which is the rule every addition to this
     // output has followed. Merged the way `review show` merges the provenance into
     // its document, which is this file's own idiom for exactly this.
+    let caller = Caller::of_this_command(None)?;
     let rows = reviews
         .iter()
         .map(|review| -> Result<serde_json::Value> {
             let mut row = serde_json::to_value(review)?;
+            super::work::say_where_the_session_is(store, review.id, &caller, &mut row)?;
             if let Some(fields) = row.as_object_mut() {
                 fields.insert(
                     "started".to_string(),

@@ -120,12 +120,13 @@ pub fn run_from_app(args: &ServeArgs) -> Option<ExitCode> {
         // Anything else is worth another try, so it ends as a crash does.
         Err(error) => return fail(&error, crate::EXIT_BROKEN),
     };
-    let allele = if start.is_joined() {
+    let joined = start.is_joined();
+    let allele = if joined {
         Allele::millryte_socket().map_or_else(Allele::none, Allele::across_macs)
     } else {
         Allele::default_socket().map_or_else(Allele::none, Allele::at)
     };
-    start.serve(Records::new(store), Github::new(Gh::new()), allele);
+    start.serve(Records::new(store), Github::new(Gh::new()), allele, joined);
     Some(ExitCode::SUCCESS)
 }
 
@@ -184,11 +185,16 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
     }
     let store = Store::open_default()?;
     let database = store.path().display().to_string();
+    let joined = review_desk_store::this_mac()?.is_some();
     let allele = match &args.allele_socket {
-        Some(socket) => Allele::at(socket),
-        None if review_desk_store::this_mac()?.is_some() => {
-            Allele::millryte_socket().map_or_else(Allele::none, Allele::across_macs)
+        Some(_) if joined => {
+            return Err(CliError::bad_input(
+                "--allele-socket",
+                "Macs are joined, so Millryte is asked about sessions and not one Allele",
+            ))
         }
+        Some(socket) => Allele::at(socket),
+        None if joined => Allele::millryte_socket().map_or_else(Allele::none, Allele::across_macs),
         None => Allele::default_socket().map_or_else(Allele::none, Allele::at),
     };
     let allele_socket = allele.socket().map(|path| path.display().to_string());
@@ -198,7 +204,7 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
         .also_answering_to(args.hostname.clone())
         .reading_sessions_from(allele.clone())
         .reading_rules_from(Rulebook::installed())
-        .on_the_mac(MacFile::of_this_user(), None);
+        .on_the_mac(MacFile::of_this_user(), None, joined);
 
     let url = server.url();
     if json {

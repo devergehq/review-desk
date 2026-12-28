@@ -340,3 +340,81 @@ fn a_notice_that_may_have_been_typed_is_never_followed_by_another_to_that_sessio
         assert_eq!(offered(), 1, "a fresh session, after {end:?}");
     }
 }
+
+/// A desk both Macs are known on, and a review whose session was linked before that.
+fn a_review_from_before(store: &Store, pr: i64) -> i64 {
+    let id = store
+        .create_review(new_review("acme/portal", pr, "aaa1111", 1))
+        .unwrap()
+        .id;
+    link(store, id, Some("9f2c1a7b"), None);
+    for who in [desktop(), laptop()] {
+        store.note_mac(&who).unwrap();
+    }
+    id
+}
+
+/// What a notice came to on one Mac says nothing about a session on another.
+#[test]
+fn a_question_is_sent_to_the_mac_a_session_turns_out_to_be_on() {
+    let (_dir, store) = temp_store();
+    let id = a_review_from_before(&store, 7);
+    store
+        .ask_session(id, ReviewLayerName::Draft, "Why?")
+        .unwrap();
+    let question = store.messages_to_hand_over().unwrap().remove(0);
+    let notice = store.notice_for(&question, DESKTOP, "One").unwrap();
+    store.end_notice(&notice, NoticeEnd::Dropped).unwrap();
+    assert!(store.messages_to_hand_over().unwrap().is_empty());
+
+    link(&store, id, Some("9f2c1a7b"), Some(LAPTOP));
+    let again = store.messages_to_hand_over().unwrap();
+    assert_eq!(again[0].mac.as_ref().unwrap().name, "Laptop");
+}
+
+#[test]
+fn the_same_session_on_the_same_mac_answers_no_request_for_a_fresh_one() {
+    let (_dir, store) = temp_store();
+    let id = a_review_from_before(&store, 7);
+    let waits = || store.fresh_session_request(id).unwrap().is_some();
+    store.request_fresh_session(id).unwrap();
+    // It had no Mac, which means this one.
+    link(&store, id, Some("9f2c1a7b"), Some(DESKTOP));
+    assert!(waits());
+    link(&store, id, Some("9f2c1a7b"), Some(LAPTOP));
+    assert!(!waits(), "one on another Mac is another session");
+}
+
+#[test]
+fn a_notice_about_a_review_that_left_the_desk_is_not_sent() {
+    let (_dir, store) = temp_store();
+    let (first, second) = (
+        a_review_from_before(&store, 7),
+        a_review_from_before(&store, 8),
+    );
+    let ask = |id| {
+        store
+            .ask_session(id, ReviewLayerName::Draft, "Why?")
+            .unwrap();
+        let offered = store.messages_to_hand_over().unwrap();
+        let question = offered.iter().find(|one| one.message.review_id == id);
+        store.notice_for(question.unwrap(), DESKTOP, "One").unwrap()
+    };
+    assert_eq!(ask(first).review_id, first);
+    // The Mac was away, and then the developer dismissed the first.
+    store.dismiss_review(first, "Not needed").unwrap();
+    assert_eq!(ask(second).review_id, second);
+}
+
+#[test]
+fn a_file_named_from_the_folder_it_is_in_is_kept() {
+    let (_dir, store) = temp_store();
+    let (id, _folder, mut run, files) = a_run(&store);
+    let dotted = format!("./{}", files[0]);
+    run.document = run
+        .document
+        .replace(&format!("\"{}\"", files[0]), &format!("\"{dotted}\""));
+    store.put_evidence_run_from(id, &run, &laptop()).unwrap();
+    let kept = store.evidence_file(id, 1, &dotted).unwrap();
+    assert_eq!(fs::read_to_string(kept).unwrap(), files[0]);
+}

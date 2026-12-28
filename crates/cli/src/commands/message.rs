@@ -186,12 +186,17 @@ pub(crate) fn document(message: &ReviewMessage) -> Value {
         "answer": message.answer,
         "superseded_by": message.superseded_by,
     });
-    // Only on a message from a Mac that might not sign off: it is no approval.
+    mark_no_approval(message, &mut document);
+    document
+}
+
+/// Only on a message from a Mac that might not sign off: it is no approval, whatever it says.
+/// Every way an agent reads a message needs this.
+pub(crate) fn mark_no_approval(message: &ReviewMessage, document: &mut Value) {
     if let Some(approval) = message.approval {
         document["approval"] = json!(approval);
         document["mac_name"] = json!(message.mac_name);
     }
-    document
 }
 
 fn line(message: &ReviewMessage) -> String {

@@ -225,9 +225,10 @@ impl Store {
                 value: file.clone(),
                 expected: format!("a file in the run's folder, which the document names ({why})"),
             };
+            use std::path::Component::{CurDir, Normal};
             if !Path::new(file)
                 .components()
-                .all(|part| matches!(part, std::path::Component::Normal(_)))
+                .all(|part| matches!(part, Normal(_) | CurDir))
             {
                 return Err(refused("its path leads out of the folder"));
             }

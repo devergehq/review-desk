@@ -374,6 +374,11 @@ impl Handover {
         if self.still_held(&candidate.session_id, candidate.mac.as_ref()) {
             return;
         }
+        // Asking may have taken seconds, and an update may have begun in them. A notice written
+        // and typed now would be missing from the copy of the store, and be typed again.
+        if !self.shared.may_start_work() {
+            return;
+        }
         if self.allele.is_across_macs() {
             self.send_notice(&candidate);
         } else {

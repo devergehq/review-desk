@@ -68,6 +68,8 @@ pub struct Api {
     mac_file: MacFile,
     /// The Mac the app started this for, when Macs are joined.
     started_for: Option<MacName>,
+    /// Whether Macs were joined when this started.
+    joined: bool,
 }
 
 /// One answer: a status, a document, and the cookie to set when the answer is a sign-in.
@@ -101,13 +103,22 @@ impl Api {
             from_app: false,
             mac_file: MacFile::none(),
             started_for: None,
+            joined: false,
         }
     }
 
     /// Read this Mac's role here, and answer only as the Mac the app started this for.
-    pub fn on_the_mac(mut self, mac_file: MacFile, started_for: Option<MacName>) -> Self {
+    /// `joined` is whether Macs were joined at the start, which decided who is asked about
+    /// sessions.
+    pub fn on_the_mac(
+        mut self,
+        mac_file: MacFile,
+        started_for: Option<MacName>,
+        joined: bool,
+    ) -> Self {
         self.mac_file = mac_file;
         self.started_for = started_for;
+        self.joined = joined;
         self
     }
 
@@ -132,6 +143,12 @@ impl Api {
                      nothing is answered until the Millryte app starts it again",
                 ))
             }
+            // Who is asked about sessions was chosen at the start. Allele here would say of a
+            // session on another Mac that it is gone.
+            _ if found.is_some() != self.joined => Err(ApiError::wrong_mac(
+                "Macs were joined, or separated, since Review Desk was started, so nothing is \
+                 answered until it is started again",
+            )),
             _ => Ok(found),
         }
     }
