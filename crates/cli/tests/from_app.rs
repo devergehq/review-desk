@@ -1198,9 +1198,11 @@ fn a_mac_that_is_joined_before_the_start_line_opens_no_store() {
     let desk = Desk::new();
     let home = home();
     let mut app = launch(&desk, home.clone(), |_| {});
-    // Long enough for the look at `mac.json` that every command begins with.
-    thread::sleep(Duration::from_secs(1));
-    assert!(app.child.try_wait().unwrap().is_none(), "{}", app.said());
+    // More than a pipe holds, so this returns only once the program reads its start line. By
+    // then it has looked at `mac.json`, as every command does first. JSON may begin with spaces.
+    let spaces = " ".repeat(1 << 20);
+    let pipe = app.pipe.as_mut().unwrap();
+    pipe.write_all(spaces.as_bytes()).unwrap();
     mac_json(&home, &joined());
     let line = app.listeners.start_line();
     app.say(&line);
