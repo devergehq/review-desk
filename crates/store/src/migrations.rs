@@ -103,7 +103,7 @@
 //! renumbered when DEV-1381's 28 merged first. Nullable and nought on every row already
 //! held, so a message written before it reads as never handed over.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 
@@ -2389,8 +2389,10 @@ CREATE INDEX notices_of_a_message ON notices (review_id, message_seq);
 
 /// How long a write waits for another program's: what rusqlite sets on every connection.
 const WAIT_FOR_A_WRITE: Duration = Duration::from_secs(5);
-/// The same while the store is made or upgraded.
-const WAIT_FOR_A_STEP: Duration = Duration::from_secs(30);
+/// How long making or upgrading the store may take before a step does not wait any more. **For
+/// all steps together**: the Millryte app ends a tool that has not answered about 25 seconds
+/// after its start.
+const WAIT_FOR_ALL_STEPS: Duration = Duration::from_secs(15);
 
 /// Steps 36 and 37 were 35 and 36 in builds of a branch that was never released, and 35 is
 /// another step now. **A store that ran one of those has the table that the next step makes**,
@@ -2412,6 +2414,7 @@ pub fn applied_version(conn: &Connection) -> Result<i64> {
 /// Forward-only: a database already at or above `target` is left alone. A database
 /// beyond the newest migration this build knows is refused rather than guessed at.
 pub fn migrate_to(conn: &Connection, target: i64) -> Result<i64> {
+    let until = Instant::now() + WAIT_FOR_ALL_STEPS;
     let from = applied_version(conn)?;
     refuse_newer(from)?;
 
@@ -2422,8 +2425,10 @@ pub fn migrate_to(conn: &Connection, target: i64) -> Result<i64> {
     if missing.peek().is_some() {
         // Several programs may be making the same store, and each step is a write of its own.
         // On a busy Mac one of them waits longer for its turn than for any other write.
-        conn.busy_timeout(WAIT_FOR_A_STEP)?;
-        let done = missing.try_for_each(|migration| apply(conn, migration));
+        let done = missing.try_for_each(|migration| {
+            conn.busy_timeout(until.saturating_duration_since(Instant::now()))?;
+            apply(conn, migration)
+        });
         conn.busy_timeout(WAIT_FOR_A_WRITE)?;
         done?;
     }

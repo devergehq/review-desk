@@ -219,7 +219,22 @@ fn a_program_that_makes_the_store_waits_longer_for_another_one() {
     assert_eq!(opening.join().unwrap().unwrap(), newest_version());
 }
 
-/// The longer wait is for making the store only. A page or a command that waited half a minute
+/// The Millryte app ends a tool that has not answered about 25 seconds after its start.
+#[test]
+fn a_program_that_makes_the_store_gives_up_before_the_app_would_end_it() {
+    let dir = TempDir::new().unwrap();
+    let path = db_path(&dir);
+    drop(Store::open_at_version(&path, newest_version() - 2).unwrap());
+    let other = Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let began = std::time::Instant::now();
+    let error = Store::open(&path).expect_err("it is locked");
+    let waited = began.elapsed().as_secs();
+    assert_eq!(error.code(), "migration_failed", "{error}");
+    assert!((13..20).contains(&waited), "it waited {waited} seconds");
+}
+
+/// The longer wait is for making the store only. A page or a command that waited 15 seconds
 /// for each of its writes would look dead.
 #[test]
 fn after_the_store_is_made_a_write_waits_as_long_as_before() {
