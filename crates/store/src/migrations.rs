@@ -103,6 +103,8 @@
 //! renumbered when DEV-1381's 28 merged first. Nullable and nought on every row already
 //! held, so a message written before it reads as never handed over.
 
+use std::time::{Duration, Instant};
+
 use rusqlite::Connection;
 
 use crate::error::{Result, StoreError};
@@ -2261,6 +2263,33 @@ SELECT d.review_id, 1, d.body,
     },
     Migration {
         version: 35,
+        name: "repository-takes-links",
+        sql: r#"
+-- **A repository that takes no images**: `link`, beside `pr` and `ticket`. Its findings link
+-- the evidence page and nothing is committed to `pr-assets`.
+--
+-- SQLite cannot change a CHECK, so the table is made again with the rows it had: at most one
+-- per repository, each as it was. Nothing refers to this table.
+--
+-- **The name is put in lower case**, as every other table holds it. It was kept as typed, so
+-- a style set for `Acme/Portal` was never found by the reviews of `acme/portal`. Of two rows
+-- that are one repository, the one set last stays (SQLite takes the bare column from the row
+-- that has the MAX).
+CREATE TABLE repository_settings_35 (
+    repo             TEXT    PRIMARY KEY,
+    pr_assets_folder TEXT    NOT NULL DEFAULT 'pr'
+                     CHECK (pr_assets_folder IN ('pr', 'ticket', 'link')),
+    updated_at       INTEGER NOT NULL
+);
+INSERT INTO repository_settings_35 (repo, pr_assets_folder, updated_at)
+    SELECT lower(trim(repo)), pr_assets_folder, MAX(updated_at) FROM repository_settings
+    GROUP BY lower(trim(repo));
+DROP TABLE repository_settings;
+ALTER TABLE repository_settings_35 RENAME TO repository_settings;
+"#,
+    },
+    Migration {
+        version: 36,
         name: "review-takings",
         sql: r#"
 -- **Which dispatcher has a review** -- DEV-2002. A dispatcher takes a review before it starts
@@ -2307,15 +2336,14 @@ CREATE UNIQUE INDEX macs_one_has_unnamed_rows ON macs (has_unnamed_rows)
 
 -- Two new tables: no row that is there changes. To undo it, which loses the takings and
 -- nothing else:
---   DROP TABLE review_takings; DROP TABLE macs; PRAGMA user_version = 34;
+--   DROP TABLE review_takings; DROP TABLE macs; PRAGMA user_version = 35;
 --
 -- When this step gets another number, the undo above and its test in `tests/taking.rs` name
--- the one before it, and have to change too. Two steps with one number do not: a store that
--- ran the other one skips this one.
+-- the one before it, and have to change too.
 "#,
     },
     Migration {
-        version: 36,
+        version: 37,
         name: "sessions-on-other-macs",
         sql: r#"
 -- **Which Mac a review's session is on** -- DEV-2001: the one that `review link --session` or
@@ -2354,10 +2382,22 @@ CREATE INDEX notices_of_a_message ON notices (review_id, message_seq);
 
 -- No row that is there changes. To undo it, which loses the Macs of sessions and messages and
 -- the notices, and nothing else:
---   DROP TABLE notices; ALTER TABLE reviews DROP COLUMN session_mac; ALTER TABLE review_messages DROP COLUMN mac; ALTER TABLE review_messages DROP COLUMN sign_off; PRAGMA user_version = 35;
+--   DROP TABLE notices; ALTER TABLE reviews DROP COLUMN session_mac; ALTER TABLE review_messages DROP COLUMN mac; ALTER TABLE review_messages DROP COLUMN sign_off; PRAGMA user_version = 36;
 "#,
     },
 ];
+
+/// How long a write waits for another program's: what rusqlite sets on every connection.
+const WAIT_FOR_A_WRITE: Duration = Duration::from_secs(5);
+/// How long making or upgrading the store may take before a step does not wait any more. **For
+/// all steps together**: the Millryte app ends a tool that has not answered about 25 seconds
+/// after its start.
+const WAIT_FOR_ALL_STEPS: Duration = Duration::from_secs(15);
+
+/// Steps 36 and 37 were 35 and 36 in builds of a branch that was never released, and 35 is
+/// another step now. **A store that ran one of those has the table that the next step makes**,
+/// and lacks today's 35.
+const FIRST_NUMBERED_ONE_LOWER: &[(i64, &str)] = &[(36, "review_takings"), (37, "notices")];
 
 /// The version a freshly created database lands on.
 pub fn newest_version() -> i64 {
@@ -2374,14 +2414,27 @@ pub fn applied_version(conn: &Connection) -> Result<i64> {
 /// Forward-only: a database already at or above `target` is left alone. A database
 /// beyond the newest migration this build knows is refused rather than guessed at.
 pub fn migrate_to(conn: &Connection, target: i64) -> Result<i64> {
+    migrate_until(conn, target, Instant::now() + WAIT_FOR_ALL_STEPS)
+}
+
+/// [`migrate_to`], where no step waits for another program after `until`.
+fn migrate_until(conn: &Connection, target: i64, until: Instant) -> Result<i64> {
     let from = applied_version(conn)?;
     refuse_newer(from)?;
 
-    for migration in MIGRATIONS {
-        if migration.version <= from || migration.version > target {
-            continue;
-        }
-        apply(conn, migration)?;
+    let mut missing = MIGRATIONS
+        .iter()
+        .filter(|migration| migration.version > from && migration.version <= target)
+        .peekable();
+    if missing.peek().is_some() {
+        // Several programs may be making the same store, and each step is a write of its own.
+        // On a busy Mac one of them waits longer for its turn than for any other write.
+        let done = missing.try_for_each(|migration| {
+            conn.busy_timeout(until.saturating_duration_since(Instant::now()))?;
+            apply(conn, migration)
+        });
+        conn.busy_timeout(WAIT_FOR_A_WRITE)?;
+        done?;
     }
 
     // Read again: another program may have taken it further while this one waited.
@@ -2406,7 +2459,7 @@ pub(crate) fn refuse_newer(found: i64) -> Result<()> {
 /// the loser would run a migration that has just been applied and fail on a table that
 /// already exists.
 fn apply(conn: &Connection, migration: &Migration) -> Result<()> {
-    let run = || -> rusqlite::Result<bool> {
+    let run = || -> Result<bool> {
         // IMMEDIATE takes the write lock before the read, so the version this reads
         // cannot change under it and a competing process waits rather than racing.
         conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -2418,6 +2471,20 @@ fn apply(conn: &Connection, migration: &Migration) -> Result<()> {
             return Ok(false);
         }
 
+        for (_, table) in FIRST_NUMBERED_ONE_LOWER
+            .iter()
+            .filter(|(version, _)| *version == migration.version)
+        {
+            let there: bool = conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                [table],
+                |row| row.get(0),
+            )?;
+            if there {
+                return Err(StoreError::OfATestBuild { found: current });
+            }
+        }
+
         conn.execute_batch(migration.sql)?;
         // PRAGMA will not take a bound parameter, so the version is formatted in. It
         // comes from the const table above, never from a caller.
@@ -2426,12 +2493,15 @@ fn apply(conn: &Connection, migration: &Migration) -> Result<()> {
         Ok(true)
     };
 
-    run().map(|_| ()).map_err(|source| {
+    run().map(|_| ()).map_err(|error| {
         let _ = conn.execute_batch("ROLLBACK");
-        StoreError::Migration {
-            version: migration.version,
-            name: migration.name,
-            source,
+        match error {
+            StoreError::Sqlite(source) => StoreError::Migration {
+                version: migration.version,
+                name: migration.name,
+                source,
+            },
+            other => other,
         }
     })
 }
@@ -2450,6 +2520,22 @@ mod tests {
                 migration.name
             );
         }
+    }
+
+    /// The time is for all steps together: the first ones may have used it up.
+    #[test]
+    fn a_step_does_not_wait_once_the_time_for_all_steps_is_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("review-desk.db");
+        let conn = Connection::open(&path).unwrap();
+        migrate_to(&conn, newest_version() - 1).unwrap();
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+        let began = Instant::now();
+        let error = migrate_until(&conn, newest_version(), began).expect_err("it is locked");
+        assert!(matches!(error, StoreError::Migration { .. }), "{error}");
+        assert!(began.elapsed() < Duration::from_secs(4), "it waited");
     }
 
     #[test]

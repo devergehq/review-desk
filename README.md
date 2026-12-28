@@ -622,9 +622,11 @@ sign-off and before sending the review. If that commit or push fails, nothing is
 ```sh
 review-desk repo pr-assets --repo bakery/storefront --folder ticket   # pr-assets/<ticket>/
 review-desk repo pr-assets --repo devergehq/fini                           # pr-assets/pr-<n>/, the default
+review-desk repo pr-assets --repo bakery/clientwork --folder link      # no images: links the evidence page
 ```
 
-A `ticket` repository's review with no ticket is refused rather than filed under `pr-<n>/`.
+With `link` nothing is committed: a finding links the item on the run's page, and only people
+the page is shared with can open it. A `ticket` repository's review with no ticket is refused rather than filed under `pr-<n>/`.
 [docs/evidence-runs.md](docs/evidence-runs.md), *Where a posted screenshot lives*, has the
 rest.
 
@@ -1485,6 +1487,7 @@ With `--json`, the document carries the reason as well:
 | `database_error` | SQLite refused for any other reason |
 | `migration_failed` | A migration could not be applied |
 | `database_from_the_future` | The database is newer than this build understands |
+| `database_of_a_test_build` | The database was made by a build that was never released, and has other steps under the same numbers |
 | `no_home` | No home directory, so the default path is unknowable |
 | `cannot_serialise` | A record on the database could not be turned into JSON |
 | `duplicate_github_comment` | That GitHub review comment is already linked to another finding |
@@ -2625,6 +2628,9 @@ the next change is a new entry.
 | 30 | `evidence_runs`: one row per evidence run, the document whole and its counts. Versions 6 to 29 are described where they are declared |
 | 31 | `finding_evidence_ids`: the evidence items a finding cites, `E-12`, in order. A carry copies them |
 | 32 | `repository_settings`: what Review Desk is told about a repository, one row each. So far the `pr-assets` folder style, `pr` or `ticket`; no row is `pr` |
+| 35 | A third style for `repository_settings`, `link`: the repository takes no images, and a finding links the evidence page |
+| 36 | `review_takings`: which dispatcher has a review, one open row each. `macs`: the Macs that have called, with their newest names |
+| 37 | `notices`: what was sent to a session through Millryte, and what became of it. The Mac that a review's session is on and that a message came from |
 
 A brief written before migration 5 requires confirmation, which is the only honest
 backfill: it was written under a rule that said the developer confirms, and defaulting it

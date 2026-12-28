@@ -115,9 +115,11 @@ pub fn run_from_app(args: &ServeArgs) -> Option<ExitCode> {
     }
     let store = match Store::open_for_pages() {
         Ok(store) => store,
-        Err(error @ (StoreError::SafeMode { .. } | StoreError::FromTheFuture { .. })) => {
-            return fail(&error, EXIT_STORE_REFUSED)
-        }
+        Err(
+            error @ (StoreError::SafeMode { .. }
+            | StoreError::FromTheFuture { .. }
+            | StoreError::OfATestBuild { .. }),
+        ) => return fail(&error, EXIT_STORE_REFUSED),
         Err(error) if error.is_wrong_place() => return fail(&error, EXIT_STORE_REFUSED),
         // Anything else is worth another try, so it ends as a crash does.
         Err(error) => return fail(&error, crate::EXIT_BROKEN),

@@ -3222,7 +3222,7 @@ pub struct ReviewMessage {
     /// same question, and a `cant` by the next parsed `answer` to it. Nothing else is.
     pub superseded_by: Option<i64>,
     /// `false` on a message from a Mac that might not sign off when it was sent, and otherwise
-    /// left out. **Such a message is no approval, whatever its words are.** Migration 36.
+    /// left out. **Such a message is no approval, whatever its words are.** Migration 37.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval: Option<bool>,
     /// That Mac's name. There exactly when `approval` is.

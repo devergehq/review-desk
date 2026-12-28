@@ -528,7 +528,7 @@ fn everything(conn: &Connection) -> Vec<String> {
 fn the_migration_changes_no_row_and_its_undo_leaves_the_file_as_it_was() {
     let dir = TempDir::new().unwrap();
     let path = db_path(&dir);
-    drop(Store::open_at_version(&path, 34).unwrap());
+    drop(Store::open_at_version(&path, 35).unwrap());
     let conn = Connection::open(&path).unwrap();
     conn.execute_batch(
         "INSERT INTO reviews (id, repo, pr, head_sha, round, created_at)
@@ -540,8 +540,8 @@ fn the_migration_changes_no_row_and_its_undo_leaves_the_file_as_it_was() {
     .unwrap();
     let before = everything(&conn);
 
-    let store = Store::open_at_version(&path, 35).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 35);
+    let store = Store::open_at_version(&path, 36).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 36);
     let after = everything(&conn);
     assert!(
         before.iter().all(|line| after.contains(line)),
@@ -562,12 +562,17 @@ fn the_migration_changes_no_row_and_its_undo_leaves_the_file_as_it_was() {
     conn.execute_batch(&format!("DROP TABLE review_takings;{undo}"))
         .unwrap();
     assert_eq!(everything(&conn), before);
+    // Read before the store is opened, which would take one that is too low up again.
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 35);
     assert_eq!(
-        Store::open_at_version(&path, 34)
+        Store::open_at_version(&path, 35)
             .unwrap()
             .schema_version()
             .unwrap(),
-        34
+        35
     );
     // And forward again.
     assert_eq!(

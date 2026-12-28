@@ -60,24 +60,29 @@ fn of_many_processes_at_the_same_moment_one_gets_the_review() {
 
         // Every process is started and waits on one pipe, and closing it lets them all go.
         let binary = assert_cmd::cargo::cargo_bin("review-desk");
+        let take = |n: usize| {
+            let mut command = Process::new("/bin/sh");
+            command
+                .args(["-c", "read _; exec \"$0\" \"$@\""])
+                .arg(&binary)
+                .args(TAKE)
+                .arg("--json")
+                .env("REVIEW_DESK_DB", desk.db())
+                .env(
+                    "MILLRYTE_CALLER",
+                    caller(
+                        &n.to_string().repeat(64),
+                        &format!("Mac {n}"),
+                        n == 0,
+                        json!("s"),
+                    ),
+                );
+            command
+        };
         let (gate, open) = std::io::pipe().unwrap();
         let waiting: Vec<_> = (0..AT_ONCE)
             .map(|n| {
-                Process::new("/bin/sh")
-                    .args(["-c", "read _; exec \"$0\" \"$@\""])
-                    .arg(&binary)
-                    .args(TAKE)
-                    .arg("--json")
-                    .env("REVIEW_DESK_DB", desk.db())
-                    .env(
-                        "MILLRYTE_CALLER",
-                        caller(
-                            &n.to_string().repeat(64),
-                            &format!("Mac {n}"),
-                            n == 0,
-                            json!("s"),
-                        ),
-                    )
+                take(n)
                     .stdin(gate.try_clone().unwrap())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped())
@@ -92,6 +97,26 @@ fn of_many_processes_at_the_same_moment_one_gets_the_review() {
             .into_iter()
             .map(|child| {
                 let output = child.wait_with_output().unwrap();
+                let answer: Value = serde_json::from_slice(&output.stdout)
+                    .unwrap_or_else(|error| panic!("{error}: {output:?}"));
+                (output.status.code(), answer)
+            })
+            .collect();
+        // All eight make the store when there is none, and on a very busy Mac one can give up
+        // before its turn. It has taken nothing, so it asks again, as a dispatcher would.
+        let answers: Vec<(Option<i32>, Value)> = answers
+            .into_iter()
+            .enumerate()
+            .map(|(n, (code, answer))| {
+                let error = &answer["error"];
+                let gave_up = error["code"] == "migration_failed"
+                    && error["message"]
+                        .as_str()
+                        .is_some_and(|why| why.contains("database is locked"));
+                if !gave_up {
+                    return (code, answer);
+                }
+                let output = take(n).output().unwrap();
                 let answer = serde_json::from_slice(&output.stdout)
                     .unwrap_or_else(|error| panic!("{error}: {output:?}"));
                 (output.status.code(), answer)
