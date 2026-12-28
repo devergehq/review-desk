@@ -2259,6 +2259,33 @@ SELECT d.review_id, 1, d.body,
   FROM drafts d;
 "#,
     },
+    Migration {
+        version: 35,
+        name: "repository-takes-links",
+        sql: r#"
+-- **A repository that takes no images**: `link`, beside `pr` and `ticket`. Its findings link
+-- the evidence page and nothing is committed to `pr-assets`.
+--
+-- SQLite cannot change a CHECK, so the table is made again with the rows it had: at most one
+-- per repository, each as it was. Nothing refers to this table.
+--
+-- **The name is put in lower case**, as every other table holds it. It was kept as typed, so
+-- a style set for `Acme/Portal` was never found by the reviews of `acme/portal`. Of two rows
+-- that are one repository, the one set last stays (SQLite takes the bare column from the row
+-- that has the MAX).
+CREATE TABLE repository_settings_35 (
+    repo             TEXT    PRIMARY KEY,
+    pr_assets_folder TEXT    NOT NULL DEFAULT 'pr'
+                     CHECK (pr_assets_folder IN ('pr', 'ticket', 'link')),
+    updated_at       INTEGER NOT NULL
+);
+INSERT INTO repository_settings_35 (repo, pr_assets_folder, updated_at)
+    SELECT lower(trim(repo)), pr_assets_folder, MAX(updated_at) FROM repository_settings
+    GROUP BY lower(trim(repo));
+DROP TABLE repository_settings;
+ALTER TABLE repository_settings_35 RENAME TO repository_settings;
+"#,
+    },
 ];
 
 /// The version a freshly created database lands on.

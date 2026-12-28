@@ -488,6 +488,8 @@ prose, at the column's width and never wider. The note saying what signing off c
 which folder, heads the preview in the question wash (`--rd-question-wash`), because it is the
 one thing on the page that happens to the repository and not to the review. The check sits with
 the others and reads in words, *10 to attach, 1 not*, with each refused image named under it.
+In a repository that takes no images the finding carries a link, the note says that nothing is
+committed and who can open it, and the check reads *2 to link*.
 
 Rules are in `web/app/utils/evidence.ts` (Overview), `evidenceCase.ts` (Understanding),
 `evidenceFinding.ts` (Findings) and `draftShots.ts` (Draft).

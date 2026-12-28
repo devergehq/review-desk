@@ -103,7 +103,14 @@ repository uses and the address is part of what is signed off:
 ```sh
 review-desk repo pr-assets --repo bakery/storefront --folder ticket   # pr-assets/<ticket>/
 review-desk repo pr-assets --repo devergehq/fini                           # prints the style; pr unless set
+review-desk repo pr-assets --repo bakery/clientwork --folder link      # no images at all
 ```
+
+**`link` is for a repository that must take no images**, a client's for example. A finding then
+carries `[E-12 · caption](<artifact_url>#E-12)` where the image would be, and `post` commits
+nothing. The page is private until its owner shares it, so share it with the pull request's
+author before posting. A run with no `artifact_url` has nothing to link: the Draft's check names
+the screenshot and why. The secret check is the same.
 
 `pr` (the default) is `pr-<n>/`. `ticket` is the review's ticket key, as `review open --ticket`
 recorded it, and **a review with no ticket that cites a screenshot is refused rather than filed

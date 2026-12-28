@@ -7,7 +7,7 @@ use review_desk_store::{
     newest_version, Actor, CriterionStatus, Decision, DescriptionLintStatus, DraftSectionKind,
     DraftStatus, FileCheck, FindingDecision, FindingHunk, HunkLine, HunkLineMarker,
     NewAcceptanceCriterion, NewDescriptionLintResult, NewDraft, NewFileChange, NewFinding,
-    NewReviewSource, NewRoundCommit, NitTicketStatus, ReviewFacts, ReviewLayerName,
+    NewReviewSource, NewRoundCommit, NitTicketStatus, PrAssetsFolder, ReviewFacts, ReviewLayerName,
     ReviewLayerState, RoundStatus, Severity, SourceKind, Store, StoreError, Verification,
     WorkFilter,
 };
@@ -1083,4 +1083,45 @@ fn a_draft_written_before_versions_were_kept_is_its_own_first_version() {
     assert_eq!(texts, ["first", "second — \u{fc}"]);
     assert!(store.draft_versions(2).unwrap()[0].sections.is_empty());
     assert_eq!(store.draft_edit(1).unwrap(), None);
+}
+
+/// Migration 35 makes `repository_settings` again to let a repository take links. What a
+/// machine upgrading has to keep is the style each repository was already given.
+#[test]
+fn a_repository_keeps_its_folder_style_when_links_become_a_style() {
+    let dir = TempDir::new().unwrap();
+    let path = db_path(&dir);
+    const FROM: i64 = 34;
+    {
+        let old = Store::open_at_version(&path, FROM).expect("open at 34");
+        assert_eq!(old.schema_version().unwrap(), FROM);
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO repository_settings (repo, pr_assets_folder, updated_at)
+                     VALUES ('Acme/Portal', 'ticket', 1002), ('acme/portal', 'pr', 1000),
+                            ('acme/site', 'pr', 1001);",
+            )
+            .expect("write the rows a released build left");
+    }
+
+    let migrated = Store::open(&path).expect("reopen migrates");
+    let style = |repo| migrated.pr_assets_folder(repo).unwrap();
+    assert_eq!(
+        style("acme/portal"),
+        PrAssetsFolder::Ticket,
+        "found in any case, and the one set last stands"
+    );
+    assert_eq!(style("acme/site"), PrAssetsFolder::Pr);
+
+    migrated
+        .set_pr_assets_folder("acme/site", PrAssetsFolder::Link)
+        .expect("the record takes the new style");
+    assert_eq!(style("acme/site"), PrAssetsFolder::Link);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    assert!(
+        conn.execute_batch("UPDATE repository_settings SET pr_assets_folder = 'jira'")
+            .is_err(),
+        "a style nobody knows is still refused by the record itself"
+    );
 }

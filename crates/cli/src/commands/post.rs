@@ -157,7 +157,10 @@ pub fn run(args: &PostArgs) -> Result<Report> {
     let shots: Vec<_> = store
         .posted_shots(args.review)?
         .into_iter()
-        .filter(|shot| shot.attached() && pending.body_carries(&shot.raw_url))
+        // A shot with a page is linked there, and its repository takes no images.
+        .filter(|shot| {
+            shot.attached() && shot.page_url.is_none() && pending.body_carries(&shot.raw_url)
+        })
         .collect();
     let committed = match crate::assets::commit(&pending.review.repo, pending.review.pr, &shots) {
         Ok(committed) => committed,

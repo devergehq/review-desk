@@ -353,7 +353,7 @@ fn a_ticket_repository_refuses_a_review_with_no_ticket_rather_than_using_pr_n() 
 }
 
 #[test]
-fn the_folder_style_is_pr_until_set_and_only_pr_or_ticket() {
+fn the_folder_style_is_pr_until_set_and_only_a_known_one() {
     let desk = Desk::new();
     let shown = desk.json(&["repo", "pr-assets", "--repo", "example/larder"]);
     assert_eq!(shown["pr_assets_folder"], "pr");
@@ -366,4 +366,133 @@ fn the_folder_style_is_pr_until_set_and_only_pr_or_ticket() {
         "jira",
     ]);
     assert_eq!(refused["error"]["code"], "invalid_value", "{refused}");
+}
+
+/// Tell the store example/larder takes links and not images.
+fn takes_links(desk: &Desk) {
+    desk.run(&[
+        "repo",
+        "pr-assets",
+        "--repo",
+        "example/larder",
+        "--folder",
+        "link",
+    ]);
+}
+
+/// Give the run's row a page, or none, whatever the document said.
+fn page(desk: &Desk, review: &str, url: Option<&str>) {
+    rusqlite::Connection::open(desk.db())
+        .unwrap()
+        .execute(
+            "UPDATE evidence_runs SET artifact_url = ?2 WHERE review_id = ?1",
+            rusqlite::params![review, url],
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_repository_that_takes_links_gets_a_link_and_no_commit() {
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    takes_links(&desk);
+    let (review, run) = cited(&desk, None);
+    page(&desk, &review, Some("https://pages.test/run(1)"));
+    // Nothing is copied, so the link stands without this machine's file.
+    std::fs::remove_file(run.join("shots/f1-apply-code-03.png")).unwrap();
+    approve(&desk, &review).unwrap();
+
+    let bin = fake_gh(desk.dir());
+    let done: Value = serde_json::from_slice(
+        &post(&desk, &review, &bin, &remote)
+            .success()
+            .get_output()
+            .stdout,
+    )
+    .unwrap();
+    assert_eq!(done["screenshots"]["paths"], serde_json::json!([]));
+    assert_eq!(git(&remote, &["for-each-ref"]), "", "nothing is pushed");
+
+    let body = sent(&bin)["body"].as_str().unwrap().to_string();
+    assert!(
+        body.contains("[E-5 · After Apply](https://pages.test/run%281%29#E-5)"),
+        "{body}"
+    );
+    assert!(body.contains("<sub>E-5 · run 1 at 9803f33</sub>"), "{body}");
+    assert!(!body.contains("!["), "no image at all: {body}");
+    assert!(!body.contains("raw.githubusercontent.com"), "{body}");
+}
+
+#[test]
+fn a_run_with_no_page_to_link_is_named_and_not_dropped_in_silence() {
+    let desk = Desk::new();
+    takes_links(&desk);
+    let (review, _) = cited(&desk, None);
+    page(&desk, &review, None);
+
+    let shots = desk.store().posted_shots(review.parse().unwrap()).unwrap();
+    assert!(!shots[0].attached());
+    let why = shots[0].refused.as_deref().unwrap();
+    assert!(why.contains("no page to link"), "{why}");
+}
+
+#[test]
+fn a_link_is_refused_when_its_item_fails_the_secret_check() {
+    let desk = Desk::new();
+    takes_links(&desk);
+    let (review, _) = cited(&desk, None);
+    page(&desk, &review, Some("https://pages.test/run"));
+    rusqlite::Connection::open(desk.db())
+        .unwrap()
+        .execute(
+            "UPDATE evidence_runs SET document = replace(document, \
+             '\"caption\": \"After Apply\"', \
+             '\"caption\": \"After Apply\", \"target\": \"postgres://app:pw@db/x\"') \
+             WHERE review_id = ?1",
+            [&review],
+        )
+        .unwrap();
+
+    let shots = desk.store().posted_shots(review.parse().unwrap()).unwrap();
+    assert!(shots[0].refused.as_deref().unwrap().contains("target"));
+}
+
+#[test]
+fn a_draft_signed_off_with_images_is_not_posted_once_the_repository_takes_links() {
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, _) = signed_off(&desk);
+    page(&desk, &review, Some("https://pages.test/run"));
+    takes_links(&desk);
+
+    let bin = fake_gh(desk.dir());
+    post(&desk, &review, &bin, &remote).code(1);
+    assert!(
+        !bin.join("payload.json").exists(),
+        "GitHub was sent nothing"
+    );
+    assert_eq!(git(&remote, &["for-each-ref"]), "");
+}
+
+#[test]
+fn a_style_set_in_another_case_reaches_the_reviews_of_that_repository() {
+    let desk = Desk::new();
+    desk.run(&[
+        "repo",
+        "pr-assets",
+        "--repo",
+        "Example/Larder",
+        "--folder",
+        "link",
+    ]);
+    let (review, _) = cited(&desk, None);
+    page(&desk, &review, Some("https://pages.test/run"));
+
+    let shots = desk.store().posted_shots(review.parse().unwrap()).unwrap();
+    assert_eq!(
+        shots[0].page_url.as_deref(),
+        Some("https://pages.test/run#E-5")
+    );
+    let shown = desk.json(&["repo", "pr-assets", "--repo", "EXAMPLE/larder"]);
+    assert_eq!(shown["pr_assets_folder"], "link");
 }
