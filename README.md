@@ -90,6 +90,9 @@ run with it slower than one without. A changed `Cargo.lock` still finds the olde
 builds only what changed. The build settings are in the action too, because Cargo reuses a
 dependency only when it was built with the same ones.
 
+**pnpm's packages are not cached.** Fetching them from the registry takes ten seconds, and
+loading a cache of them takes as long (measured on 28 December 2026).
+
 **The long test runs are split over machines, and nothing may fall between them.** The Rust
 tests are in two halves by the first letter of the test file, and one pattern is the
 other's opposite. The browser tests are in seven parts, and the last job of `e2e.yml` fails

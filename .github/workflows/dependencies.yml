@@ -111,8 +111,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
 
       # cargo-audit is a compiled binary, so it is cached by the version pinned above
       # rather than rebuilt every Monday. Keyed on the version: a cache that outlives the
