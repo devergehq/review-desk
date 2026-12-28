@@ -10,6 +10,13 @@ import { fresh, openAFreshReview, scratch, serve, stop, type Serving } from './h
  */
 test.use({ storageState: { cookies: [], origins: [] } })
 
+/*
+ * **No test here needs another**: each starts a server and a store of its own. Saying so lets
+ * CI give this file to two machines (`--shard`). With one worker they still run one by one,
+ * which they need: most of them measure how long something takes.
+ */
+test.describe.configure({ mode: 'parallel' })
+
 let link: string
 let desk: Serving
 let database: string
