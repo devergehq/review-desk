@@ -619,11 +619,11 @@ function notForSigningLine(why: NotForSigning, data: DraftDetail): string {
     + 'now, so this draft stays as it is on the record.'
 }
 
-/** Where the older version of this draft is on GitHub, or null when there is none. */
-function olderOnGithub(data: DraftDetail): string | null {
-  return notForSigning(data)?.reason === 'older_on_github'
-    ? postedReview(data.review)?.href ?? null
-    : null
+/** The link to the older version of this draft on GitHub, or null when there is none. */
+function olderOnGithub(data: DraftDetail): { href: string, text: string } | null {
+  if (notForSigning(data)?.reason !== 'older_on_github') return null
+  const posted = postedReview(data.review)
+  return posted && { href: posted.href, text: 'Open it on GitHub' }
 }
 
 /**
@@ -1062,6 +1062,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
         tab="draft"
         :headline="heading"
         :sub="detail.data.value ? statusLine(detail.data.value) : null"
+        :sub-link="detail.data.value ? olderOnGithub(detail.data.value) : null"
         :act="signOffAct"
       >
         <!--
@@ -1432,12 +1433,6 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                     </p>
                     <p class="rd-note">
                       {{ notForSigningLine(notForSigning(data)!, data) }}
-                      <a
-                        v-if="olderOnGithub(data)"
-                        :href="olderOnGithub(data)!"
-                        target="_blank"
-                        rel="noreferrer"
-                      >Open it on GitHub</a>
                     </p>
                     <p class="rd-meta foot">
                       The draft, the findings and your decisions are all still on the
