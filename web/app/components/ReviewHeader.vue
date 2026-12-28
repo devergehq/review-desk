@@ -133,9 +133,11 @@ const signingOff = computed(() => primaryAction(
   { round: review.value.round, head: review.value.head_sha },
 ))
 
-/** The line under the button describes it, with the sentence saying why it is disabled. */
-const describedBy = computed(() =>
-  [props.act?.disabled ? props.act.describedBy : null, 'action-under'].filter(Boolean).join(' '))
+/**
+ * What describes the button to a reader: why it is disabled, while the page draws a sentence
+ * for that, and otherwise the line under it.
+ */
+const describedBy = computed(() => (props.act?.disabled && props.act.describedBy) || 'action-under')
 
 /**
  * The facts line, each fact only when the record holds it.
