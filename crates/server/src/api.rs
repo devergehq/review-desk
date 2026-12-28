@@ -446,9 +446,9 @@ impl Api {
         caller: &Caller,
     ) -> Result<(u16, Value), ApiError> {
         match operation {
-            Operation::GetInbox => self.inbox(),
+            Operation::GetInbox => self.inbox(caller),
             Operation::ListRepos => self.repos(),
-            Operation::ListReviews => self.reviews(query),
+            Operation::ListReviews => self.reviews(query, caller),
             Operation::StartReview => self.start_review(body),
             Operation::GetReview { review_id } => self.review(review_id, caller),
             Operation::ListEvidenceRuns { review_id } => self.evidence_runs(review_id),
@@ -513,7 +513,7 @@ impl Api {
     // -- inbox --------------------------------------------------------------------
 
     /// `GET /inbox`: everything waiting on the developer, in one call.
-    fn inbox(&self) -> Result<(u16, Value), ApiError> {
+    fn inbox(&self, caller: &Caller) -> Result<(u16, Value), ApiError> {
         let briefs = self.records.reviews_with_unconfirmed_brief()?;
         let drafts = self.records.reviews_with_draft_status(DraftStatus::Ready)?;
         let replies = self.records.reviews_with_author_activity()?;
@@ -544,6 +544,7 @@ impl Api {
         // from. Read with the rest rather than later: it is the same kind of fact as the
         // five above and belongs in the same place as them.
         let on_the_desk = self.records.newest_rounds_in_play()?;
+        let taken = self.records.taken_on(caller)?;
 
         let briefs_to_confirm = briefs
             .iter()
@@ -894,7 +895,7 @@ impl Api {
             .iter()
             .filter(|review| !drawn.contains(&(review.repo.as_str(), review.pr)))
             .map(|review| {
-                json!({
+                let mut item = json!({
                     // **The newest round, so the row needs no `newest_round` of its own.**
                     // This group holds only that round — `newest_rounds_in_play` is what
                     // says so — and DEV-983's rule is that the queue's row for a pull
@@ -916,7 +917,11 @@ impl Api {
                     // DEV-962 the author pushing again moves an unposted round's head
                     // rather than opening another, so it is not disturbed by that either.
                     "requested_at": wire::rfc3339(review.created_at),
-                })
+                });
+                if let Some(mac) = taken.get(&review.id) {
+                    item["taken_on"] = json!(mac);
+                }
+                item
             })
             .collect();
 
@@ -1089,7 +1094,7 @@ impl Api {
     /// `listReviewTimings` check the same parameter: an unchecked filter answers a
     /// mistyped repository with an empty list, which reads as "no reviews there" rather
     /// than "there is no such repository".
-    fn reviews(&self, query: &str) -> Result<(u16, Value), ApiError> {
+    fn reviews(&self, query: &str, caller: &Caller) -> Result<(u16, Value), ApiError> {
         // **Normalised once, here, so the rows and the echo are about one repository.**
         // The store keys on the canonical spelling and every list below normalises for
         // itself, so the rows were always right — but the answer echoed the query, and
@@ -1155,11 +1160,12 @@ impl Api {
             })?,
         };
 
+        let taken = self.records.taken_on(caller)?;
         let reviews: Vec<Value> = self
             .records
             .reviews_at_step(repo.as_deref(), shown)?
             .iter()
-            .map(wire::review_list_item)
+            .map(|at| wire::review_list_item(at, taken.get(&at.review.id)))
             .collect();
 
         Ok((

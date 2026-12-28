@@ -99,6 +99,9 @@ pub fn run(command: &WorkCommand) -> Result<Report> {
                 .map(|item| -> Result<Value> {
                     let mut document = document(item);
                     document["taken"] = json!(store.taken(item.review.id, &caller)?);
+                    if let Some(on) = store.session_on(item.review.id, &caller)? {
+                        document["session_on"] = json!(on);
+                    }
                     Ok(document)
                 })
                 .collect::<Result<Vec<_>>>()?;

@@ -604,9 +604,14 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
             // place the two meet, and `FullReview` stays the shape three other changes in
             // flight are also editing.
             let mut document = serde_json::to_value(&full)?;
-            let taken = store.taken(*review, &Caller::of_this_command(None)?)?;
+            let caller = Caller::of_this_command(None)?;
+            let taken = store.taken(*review, &caller)?;
+            let session_on = store.session_on(*review, &caller)?;
             if let Some(fields) = document.as_object_mut() {
                 fields.insert("taken".to_string(), serde_json::to_value(&taken)?);
+                if let Some(on) = session_on {
+                    fields.insert("session_on".to_string(), serde_json::to_value(on)?);
+                }
                 fields.insert("provenance".to_string(), serde_json::to_value(&provenance)?);
                 fields.insert(
                     "description_lint_passes".to_string(),

@@ -205,7 +205,7 @@ pub fn inbox_posted(posted: &PostedReview) -> Value {
 /// The step's three fields are absent together, for a review nothing has reported on at
 /// all. Absent rather than a number: "nothing has started" and "the lint is pending" are
 /// different sentences, and the page draws the first in words.
-pub fn review_list_item(at: &ReviewAtStep) -> Value {
+pub fn review_list_item(at: &ReviewAtStep, taken_on: Option<&String>) -> Value {
     let mut item = json!({
         "review": review(&at.review),
         "rounds_on_pr": at.rounds_on_pr,
@@ -239,6 +239,9 @@ pub fn review_list_item(at: &ReviewAtStep) -> Value {
     // one file is how the one that can panic ends up copied. The match always holds — the
     // `json!` above is an object literal — which is exactly why nothing should panic if it
     // somehow did not.
+    if let Some(mac) = taken_on {
+        item["taken_on"] = json!(mac);
+    }
     if let (Some(step), Value::Object(object)) = (&at.step, &mut item) {
         object.insert("step_number".to_string(), json!(step.number));
         object.insert("step_name".to_string(), json!(step.name.as_str()));

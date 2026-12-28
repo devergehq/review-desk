@@ -8,12 +8,36 @@ use crate::this_mac::MacName;
 use crate::write::Write;
 use crate::Store;
 
+/// Where a review's session is, for the agent that asks. **Only an Allele on that Mac knows how
+/// it is**: another one says that there is no such session, which is not that it has ended.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SessionOn {
+    pub mac_name: String,
+    /// Whether it is the Mac that asks.
+    pub same_mac: bool,
+}
+
 /// The id of the Mac that the session of review `v` is on, in SQL: the one stored with it, or
 /// the one that rows without a Mac belong to. Null while no Mac was ever joined.
 pub(crate) const SESSION_MAC: &str =
     "coalesce(v.session_mac, (SELECT id FROM macs WHERE has_unnamed_rows = 1))";
 
 impl Store {
+    /// Where a review's session is, seen from `caller`. `None` as [`Store::session_mac`].
+    pub fn session_on(&self, review_id: i64, caller: &Caller) -> Result<Option<SessionOn>> {
+        let Some(mac) = self.session_mac(review_id)? else {
+            return Ok(None);
+        };
+        let asking = match &caller.mac {
+            Some(asking) => Some(asking.id.clone()),
+            None => self.old_rows_mac()?,
+        };
+        Ok(Some(SessionOn {
+            same_mac: asking.as_ref() == Some(&mac.id),
+            mac_name: mac.name,
+        }))
+    }
+
     /// The Mac a review's session is on. `None` for a review without a session, and while no
     /// Mac was ever joined.
     pub fn session_mac(&self, review_id: i64) -> Result<Option<MacName>> {

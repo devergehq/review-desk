@@ -145,7 +145,7 @@ One new table, **`evidence_runs`**, one row per run of a review's evidence:
 | `criteria_total`, `criteria_met`, `drifts`, `evidence_total`, `rows_not_run` | counted at ingest | Overview's four numbers, without opening the document. `drifts` is every trace note that is not `consistent` |
 | `rows_total`, `rows_met`, `open_blockers` | counted at ingest | What `evidence show` prints beside them |
 | `artifact_url` | `--artifact`, or `run.artifact_url` | the published page; `https://` only, because it is drawn as a link. Null until it is published |
-| `dir` | the evidence directory on this machine | files are served from here, never copied into the DB |
+| `dir` | the evidence directory on this machine | files are served from here, never copied into the DB. For a run from another Mac it is a copy beside the store, by its path from there |
 | `document` | the whole `evidence.json`, as written | the screens read this; it is the contract |
 | `schema` | `evidence-run/v1` | a v2 document is refused until a reader for it exists |
 | `put_at` | when it was recorded | |

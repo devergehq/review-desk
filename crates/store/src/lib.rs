@@ -57,6 +57,7 @@ pub use crate::entities::evidence_run::{
     EvidenceDecision, EvidenceRun, EvidenceScope, NewEvidenceRun, ReviewEvidence,
 };
 pub use crate::entities::house_style::thread_marker;
+pub use crate::entities::mac::SessionOn;
 pub use crate::entities::message::{Handover, HANDOVER_AGAIN_AFTER_SECS, HANDOVER_AT_MOST};
 pub use crate::entities::notice::{Notice, NoticeEnd};
 pub use crate::entities::posted::{PendingPost, PostRequest};

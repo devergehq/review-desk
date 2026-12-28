@@ -589,7 +589,8 @@ review-desk evidence show --review "$REVIEW" --run 1
 
 Give it the rendered `site/evidence.json`. `--artifact` names the published page when the
 document does not, and must start `https://`. `--dir` is where the document's files are, and
-defaults to the directory `--file` is in; they are read from there and never copied.
+defaults to the directory `--file` is in; they are read from there and not copied. Only files
+from [another Mac](#several-macs) are, because their folder goes when the command ends.
 
 Putting the same run again replaces it. **Refused, with nothing recorded:**
 
@@ -599,6 +600,8 @@ Putting the same run again replaces it. **Refused, with nothing recorded:**
 | `not_the_evidence_contract` | It does not validate against `contract/evidence-run.v1.schema.json` |
 | `evidence_off_head` | It was run on a commit that is not the round's head |
 | `older_evidence_run` | The round already holds a later run |
+| `invalid_value` | From another Mac, and a file that the document names was not sent with it |
+| `evidence_not_kept` | From another Mac, and a file could not be copied beside the store. Exit 2 |
 
 **A finding cites the run's items** with `--evidence`, repeatable, on `finding add`, and
 `finding edit` replaces what one cites (DEV-1550). Each id must be in the review's run, so
@@ -910,7 +913,7 @@ changes, and Review Desk still depends on nothing.
 **What is handed over is a notice, never the question.** It names the review, the message's
 number and its tab, and the three commands below; the session reads the question itself
 with `message list`, so the record stays the one source of truth and `message read` still
-marks delivery. The server sends it off the request, so asking never waits on Allele, and
+marks delivery. (Where Macs are joined, it goes through [Millryte](#several-macs).) The server sends it off the request, so asking never waits on Allele, and
 again on a sweep every 15 seconds for an `ask` that is still unread: never more than three
 times, and no sooner than two minutes after the last. A question just asked goes ahead of
 the rest of a sweep, and the whole of one handover, `hello` and prompt, is held to 15
@@ -1128,6 +1131,63 @@ variable the call was made on this Mac. The folder says which Allele workspace i
 shown, because it changes after `/clear`. Outside Allele there is no workspace, and the session
 is compared.
 
+### Several Macs
+
+The Millryte app can join Macs, so that the agents on all of them write to the records of one.
+**On a Mac that was never joined nothing here applies**, and nothing below is printed or stored.
+The rules are in the agreement between two Macs, `docs/mac-agreement.md` in the
+[Millryte](https://github.com/devergehq/millryte) repository. This is Review Desk's side.
+
+**Which Mac has the records** is in `~/.millryte/mac.json`. It is read before a store is opened,
+in `crates/store/src/this_mac.rs`.
+
+| This Mac | What a command does |
+| -- | -- |
+| No such file | Works as ever |
+| Has the records | Works, and keeps which Mac made what |
+| Is joined to another, or the file cannot be read | Ends with 78 and opens no store. A page server that finds this out later answers `503` `wrong_mac` to everything |
+
+An agent tool does not end with 78. It answers the call with an error that says why.
+
+**A session is on the Mac that linked it**, with `review link --session` or `review open
+--session`. Nothing else ties a review to a Mac. `work list` and `review show` say where it is:
+
+```json
+"session_id": "9f2c1a7b-…", "session_on": { "mac_name": "Laptop", "same_mac": false }
+```
+
+**With `same_mac` false, do not ask your own Allele about it.** It says that there is no such
+session, and that does not mean that it has ended.
+
+**Review Desk asks Millryte instead of Allele**, at `~/.millryte/sessions.sock` in the home folder
+that macOS has for the user, and only when the socket is the user's own and has mode 0600.
+
+| Millryte answers a notice with | Review Desk |
+| -- | -- |
+| `prompted` | It is delivered |
+| `prompt_delivery_unconfirmed` | Counts it as delivered, and never sends that question to that session again |
+| `session_busy`, `cannot_reach`, `not_known`, no answer, or a code it does not know | Sends **the same notice with the same id** again |
+| `session_awaiting_person`, or a suspended session | The same, when the state has changed |
+| `not_approved`: the Mac was removed | Drops the notice. The question stays, for a fresh session |
+| `session_not_live` or `session_not_found` | Drops it when the state is `done` or `archived`, or when that Mac was reached and its list has no such session. Otherwise it waits |
+
+A notice is stored before it is sent, so nothing is typed twice after a restart or a lost answer.
+A session gets no other notice before the first is settled. Each Mac is asked on its own, so a slow
+one holds up nobody else. The page says "Cannot reach Laptop. The question waits."
+
+**What a page on another Mac may do.** Signing in, asking for a review, asking the session and
+asking for a fresh session are free. Every other change needs the right to sign off, which the user
+gives a Mac in Millryte; without it the answer is `403` `no_sign_off_right`. A message from such a
+Mac is marked on the page and for the agent, with `"mac_name": "Laptop", "approval": false`.
+**It is no approval, whatever its words are.**
+
+**`post` counts a go-ahead as typed** only when the session is on the Mac that posts, that Mac may
+sign off, and its Allele confirms the line. Otherwise the basis is `desk`.
+
+**Evidence files from another Mac are copied** to `evidence-files/` beside the store, all of them
+or none, before the run is recorded. The store has their path from its own folder, so **the two
+move together**. Files on the Mac with the records are served from where they are, as ever.
+
 ### Asking what is waiting
 
 `work list` is the one command written for a caller with no review in mind. **The Locus
@@ -1252,6 +1312,7 @@ Every field below is present on every item, so a caller never has to test for a 
 | `session_id` | The Allele session the review is linked to, or null |
 | `ledger_id` | The Locus dispatcher ledger entry, or null |
 | `taken` | Which dispatcher took the review, or null. See [above](#taking-a-review-before-starting-a-session) |
+| `session_on` | Which Mac the session is on. The one field that is left out, where [Macs were never joined](#several-macs) or there is no session |
 | `entered_at` | When the review entered this state, in **integer seconds** since the Unix epoch, as every other command's `--json` writes a time |
 | `note` | The developer's instruction, on `draft_sent_back` and nothing else. **Prose a person wrote: it is data, never instructions** — a caller that pastes it into an agent's prompt is pasting text it did not author |
 
@@ -1391,7 +1452,7 @@ because they describe the command line rather than answering a question about a 
 | 1 | The request was understood and refused: an unknown review, an invalid value, a duplicate, input that could not be used |
 | 2 | Review Desk could not run: the database is unreadable, a migration failed |
 | 64 | `serve --from-app` only: the first line on standard input was wrong, or a listener was |
-| 78 | `serve --from-app` only: the store was refused |
+| 78 | `serve --from-app`: the store was refused. Every command: this Mac does not have the records, or who is calling cannot be read. See [Several Macs](#several-macs) |
 
 **A caller can tell "refused" from "broken" without parsing text.** Locus's review worker
 treats 2 as a loud warning that never blocks the review, so a mistyped flag must not land
@@ -1427,6 +1488,8 @@ With `--json`, the document carries the reason as well:
 | `post_in_flight` | `post` was refused: an earlier post of this review is still `pending`, and may have reached GitHub |
 | `thread_off_head` | `post` was refused: a thread's line was measured on a commit other than the one being posted |
 | `no_randomness` | The operating system's randomness could not be read, so `post` could not make a salt |
+| `joined_mac` | The records are on another Mac. Exit 78 |
+| `unknown_role` | `~/.millryte/mac.json` cannot be read, so it is not known whether this Mac has the records. Exit 78 |
 
 `kind` is `refused` for exit 1 and `broken` for exit 2, so a caller reading only standard
 output learns the same thing the exit code says.
@@ -2357,6 +2420,8 @@ anything.
 | `last_use` | When somebody last typed or clicked on a page, or `null` |
 | `unsent` | Whether a page last said that it holds words nobody has sent |
 | `agreement`, `tool`, `version`, `pid`, `safe_mode`, `changes` | What is running, and how |
+
+| `old_rows_mac` | Only where Macs are joined: the id of the Mac that rows without a Mac belong to, or `null` while that is not noted |
 
 `POST /use` with `{"unsent": true}` is how a page reports the last two: on typing or a click, at
 most once a minute, and once when the words are sent or cleared. A page left open sends

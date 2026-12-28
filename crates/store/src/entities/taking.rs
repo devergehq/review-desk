@@ -145,6 +145,23 @@ impl Store {
         Ok(taken)
     }
 
+    /// The Mac that has each review somebody took, by the review's id, for a list of them. Each
+    /// is worded as [`Store::taken`] words it.
+    pub fn taken_on(&self, caller: &Caller) -> Result<std::collections::HashMap<i64, String>> {
+        let ids: Vec<i64> = self
+            .conn
+            .prepare("SELECT review_id FROM review_takings WHERE released_at IS NULL")?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut on = std::collections::HashMap::new();
+        for id in ids {
+            if let Some(taken) = self.taken(id, caller)? {
+                on.insert(id, taken.mac_name);
+            }
+        }
+        Ok(on)
+    }
+
     /// Who has this review, or `None`. `caller` is who asks, for [`Taken::same_mac`].
     pub fn taken(&self, review_id: i64, caller: &Caller) -> Result<Option<Taken>> {
         // The Mac that rows without a Mac belong to, once one is known.

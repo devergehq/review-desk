@@ -388,3 +388,15 @@ describe('a reply that did not follow the format', () => {
     expect(kept.data.value!.messages.map(one => one.seq)).toEqual([2])
   })
 })
+
+describe('a message from a Mac that may not sign off', () => {
+  it('says that it is no approval, and says nothing beside any other', async () => {
+    await resetDesk({
+      messages: [ASK, { ...ASK, seq: 2, approval: false, mac_name: 'Laptop' }],
+    })
+    const page = await panel()
+    const who = page.findAll('.mine .who').map(one => one.text())
+    expect(who[0]).not.toContain('approval')
+    expect(who[1]).toBe(`${who[0]} · from Laptop, no approval`)
+  })
+})

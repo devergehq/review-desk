@@ -189,3 +189,121 @@ fn an_agent_tool_says_in_its_answer_why_it_may_not_be_used() {
     assert_eq!(tool(&desk, None)["isError"], false);
     assert_eq!(macs(&desk).len(), 1, "a tool call notes the Mac too");
 }
+
+#[test]
+fn a_linked_session_is_on_the_callers_mac_and_nothing_else_of_the_caller_is_kept() {
+    let desk = Desk::new();
+    mac_json(&desk, &records(TOWER, "Tower"));
+    let laptop = caller(LAPTOP, "Laptop", false);
+    let (_, opened) = run(
+        &desk,
+        Some(&laptop),
+        &[
+            "review",
+            "open",
+            "--repo",
+            "acme/portal",
+            "--pr",
+            "7",
+            "--head",
+            "aaa1111",
+        ],
+    );
+    let id = opened["review"]["id"].to_string();
+    // The dispatcher is in its own workspace, `9f2c1a7b`, and links the session it started.
+    let worker = "c0ffee00-0000-4000-8000-000000000001";
+    let link = ["review", "link", "--review", &id, "--session", worker];
+    assert_eq!(run(&desk, Some(&laptop), &link).0, 0);
+
+    let on = |caller: Option<&str>| {
+        let work = run(&desk, caller, LIST).1["work"][0].clone();
+        assert_eq!(work["session_id"], worker);
+        let shown = run(&desk, caller, &["review", "show", "--review", &id]).1;
+        assert_eq!(shown["session_on"], work["session_on"]);
+        work["session_on"].clone()
+    };
+    assert_eq!(
+        on(Some(&laptop)),
+        json!({ "mac_name": "Laptop", "same_mac": true })
+    );
+    assert_eq!(on(None), json!({ "mac_name": "Laptop", "same_mac": false }));
+
+    // **A command that somebody else runs, in whatever folder, ties the review to nobody.**
+    let visitor = caller(TOWER, "Tower", true);
+    let ledger = ["review", "link", "--review", &id, "--ledger", "l-1"];
+    assert_eq!(run(&desk, Some(&visitor), &ledger).0, 0);
+    assert_eq!(
+        run(&desk, Some(&visitor), &["message", "list", "--review", &id]).0,
+        0
+    );
+    assert_eq!(on(None)["mac_name"], "Laptop");
+
+    let store = std::fs::read(desk.db()).unwrap();
+    let has = |text: &str| {
+        store
+            .windows(text.len())
+            .any(|part| part == text.as_bytes())
+    };
+    assert!(
+        has(worker) && !has("9f2c1a7b"),
+        "the dispatcher's workspace was kept"
+    );
+}
+
+#[test]
+fn without_mac_json_nothing_says_where_a_session_is() {
+    let desk = Desk::new();
+    let open = [
+        "review",
+        "open",
+        "--repo",
+        "acme/portal",
+        "--pr",
+        "7",
+        "--head",
+        "aaa1111",
+        "--session",
+        "s-1",
+    ];
+    assert_eq!(run(&desk, None, &open).0, 0);
+    let work = run(&desk, None, LIST).1["work"][0].clone();
+    assert_eq!(work["session_id"], "s-1");
+    assert!(work.get("session_on").is_none(), "{work}");
+    let kept: Option<String> = rusqlite::Connection::open(desk.db())
+        .unwrap()
+        .query_row("SELECT session_mac FROM reviews", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(kept, None);
+}
+
+#[test]
+fn the_agent_is_told_that_a_message_is_no_approval() {
+    let desk = Desk::new();
+    let store = desk.store();
+    let id = store
+        .open_review("acme/portal", 7, "aaa1111")
+        .unwrap()
+        .review
+        .id;
+    let from =
+        review_desk_store::Caller::of_this_request(Some(&caller(LAPTOP, "Laptop", false)), None)
+            .unwrap();
+    store.note_mac(&from).unwrap();
+    let step = review_desk_store::ReviewLayerName::Draft;
+    store
+        .ask_session_from(id, step, None, "Yes, post it.", &from)
+        .unwrap();
+    let id = id.to_string();
+    let list = ["message", "list", "--review", &id];
+    let message = run(&desk, None, &list).1["messages"][0].clone();
+    assert_eq!(
+        (&message["approval"], &message["mac_name"]),
+        (&json!(false), &json!("Laptop"))
+    );
+    let plain = desk.command().args(list).output().unwrap().stdout;
+    let plain = String::from_utf8(plain).unwrap();
+    assert!(
+        plain.contains("(from Laptop, no approval): Yes, post it."),
+        "{plain}"
+    );
+}

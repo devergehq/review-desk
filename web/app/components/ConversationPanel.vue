@@ -48,7 +48,11 @@ const session = desk.session(reviewId.value)
 const route = useRoute()
 
 const messages = computed<ReviewMessage[]>(() => conversation.data.value?.messages ?? [])
-const header = computed(() => answering(session.data.value?.reading, messages.value))
+const header = computed(() => answering(
+  session.data.value?.reading,
+  messages.value,
+  session.data.value?.session_mac,
+))
 const asks = computed(() => canAsk(header.value.mode))
 const oneWay = computed(() => header.value.mode === 'one_way')
 
@@ -143,7 +147,9 @@ function onKey(event: KeyboardEvent): void {
 function youLine(message: ReviewMessage): string {
   if (message.kind === 'send_back') return 'You · sent the draft back'
   const on = askedOnLabel(message.about)
-  return on ? `You · ${on}` : 'You'
+  // Said here as it is said to the agent, which must not take the message for a yes.
+  const from = message.approval === false ? `from ${message.mac_name}, no approval` : null
+  return ['You', on, from].filter(Boolean).join(' · ')
 }
 
 function start(question: string): void {

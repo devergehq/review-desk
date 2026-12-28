@@ -2321,7 +2321,9 @@ function onTabKey(event: KeyboardEvent) {
                 <span class="rd-meta what-detail">{{
                   item.review_id == null
                     ? 'no round has been opened'
-                    : 'no session is working on it'
+                    : item.taken_on
+                      ? `taken on ${item.taken_on}, no session is working on it`
+                      : 'no session is working on it'
                 }}</span>
               </QueueRow>
             </DeskSection>

@@ -695,6 +695,14 @@ impl Records {
         self.with(|store| store.end_notice(notice, end))
     }
 
+    /// See [`Store::taken_on`].
+    pub fn taken_on(
+        &self,
+        caller: &Caller,
+    ) -> Result<std::collections::HashMap<i64, String>, ApiError> {
+        self.with(|store| store.taken_on(caller))
+    }
+
     /// See [`Store::session_mac`].
     pub fn session_mac(&self, review_id: i64) -> Result<Option<MacName>, ApiError> {
         self.with(|store| store.session_mac(review_id))

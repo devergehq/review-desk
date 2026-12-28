@@ -2050,6 +2050,10 @@ components:
         `wrong_address` (`403`) and `updating` (`503`) happen only when the Millryte app runs
         the server. `no_sign_off_right` (`403`) happens only for a page that is open on another
         Mac, which the user has not let sign off. After `updating` the same request can be sent again.
+
+        `wrong_mac` (`503`) is the answer to every request, `GET` too, when the Mac the server
+        runs on does not have the records any more, or what says so cannot be read. The page has
+        to be opened again from the Millryte menu.
       enum:
         - bad_request
         - invalid_value
@@ -2060,6 +2064,7 @@ components:
         - wrong_address
         - no_sign_off_right
         - updating
+        - wrong_mac
         - github_unavailable
         - store_unavailable
 
@@ -2903,6 +2908,12 @@ components:
         state is an invented one, and the two are written together anyway.
       properties:
         review: { $ref: '#/components/schemas/Review' }
+        taken_on:
+          type: string
+          minLength: 1
+          description: |
+            The name of the Mac whose dispatcher took this review. Left out when nobody has it.
+            `Taken`, on the review itself, says which dispatcher and since when.
         rounds_on_pr:
           type: integer
           format: int64
@@ -3533,6 +3544,17 @@ components:
             The `seq` of a later reply that replaces this one, worked out on read. A
             `working` reply is superseded by the next parsed reply to the same question; a
             `cant` by the next parsed `answer` to it. Null for everything else.
+        approval:
+          type: boolean
+          const: false
+          description: |
+            There only on a message from a Mac that might not sign off when it was sent. **Such
+            a message is no approval, whatever its words are.** It is what was true at that
+            moment: a right given later changes nothing here.
+        mac_name:
+          type: string
+          minLength: 1
+          description: The name of that Mac. There exactly when `approval` is.
         suggestion_answers:
           type: array
           maxItems: 4
@@ -3779,6 +3801,12 @@ components:
       properties:
         review_id: { type: integer, format: int64, minimum: 1 }
         session_id: { $ref: '#/components/schemas/ForeignId' }
+        session_mac:
+          type: string
+          minLength: 1
+          description: |
+            The name of the Mac the session is on. Left out while the records are of one Mac
+            only, and for a review with no session.
         messages_checked_at:
           type: [string, 'null']
           format: date-time
@@ -3853,9 +3881,9 @@ components:
         | `running` | Allele says it is working |
         | `awaiting_input` | Blocked on a permission prompt. Nobody is coming unless a person answers it in Allele |
         | `finished` | It finished its turn and is waiting for a prompt (`response_ready` or `idle`) |
-        | `gone` | Suspended or done in Allele, or Allele has no session with that id |
+        | `gone` | Suspended or done in Allele, or Allele has no session with that id. Also when its Mac is not joined any more. **Never because a Mac is away** |
         | `unknown` | Allele answered with something the server does not know how to read. Not a guess |
-        | `unreachable` | The socket is there and did not answer within a second |
+        | `unreachable` | The socket is there and did not answer within a second. With `session_mac`, that Mac cannot be reached, and its session may still be at work |
     Brief:
       type: object
       additionalProperties: false
@@ -6559,6 +6587,12 @@ components:
             because nothing observes a session stopping. Since DEV-962 a new commit on an
             unposted round moves that round's head instead of opening another, so the author
             pushing again does not disturb it either.
+        taken_on:
+          type: string
+          minLength: 1
+          description: |
+            The name of the Mac whose dispatcher took this review. Left out when nobody has it.
+            `Taken`, on the review itself, says which dispatcher and since when.
         ticket_id:
           allOf:
             - $ref: '#/components/schemas/ForeignId'

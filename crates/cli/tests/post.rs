@@ -607,4 +607,69 @@ mod allele {
         let done = document(&post(&desk, &gh, review, &Some(socket)).assert().success());
         assert_eq!(done["posted"]["basis"], "desk", "{done}");
     }
+
+    const TOWER: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const LAPTOP: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    /// **From a joined Mac the proof is the same**: Millryte asks the Allele there. What is
+    /// typed on a Mac that may not sign off, or on another than the session's, is no go-ahead.
+    #[test]
+    fn a_post_from_another_mac_is_typed_when_that_mac_may_sign_off() {
+        for (from, sign_off, basis) in [
+            (LAPTOP, true, "typed"),
+            (LAPTOP, false, "desk"),
+            (TOWER, true, "desk"),
+        ] {
+            let desk = Desk::new();
+            let gh = FakeGh::new();
+            let review = approved(&desk);
+            let calling = |mac: &str, sign_off: bool| {
+                serde_json::json!({ "format": 1, "mac": mac, "mac_name": "A Mac",
+                    "here": mac == TOWER, "session": "session-1", "sign_off": sign_off })
+                .to_string()
+            };
+            desk.command()
+                .env("MILLRYTE_CALLER", calling(LAPTOP, false))
+                .args(["review", "link", "--review", &review.to_string()])
+                .args(["--session", "session-1"])
+                .assert()
+                .success();
+
+            // Allele's own socket is there too, and nobody asks it.
+            let sockets = TempDir::new().unwrap();
+            let yes = r#"{"result": "prompt_verified", "typed": true}"#;
+            let _own = allele(sockets.path(), r#"{"result": "error", "code": "asked"}"#);
+            let folder = sockets.path().join(".millryte");
+            std::fs::create_dir_all(&folder).unwrap();
+            let listener = UnixListener::bind(folder.join("sessions.sock")).unwrap();
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let owner_only = std::fs::Permissions::from_mode(0o600);
+                std::fs::set_permissions(folder.join("sessions.sock"), owner_only).unwrap();
+            }
+            let (heard, asked) = std::sync::mpsc::channel();
+            thread::spawn(move || {
+                let (stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                heard.send(line).unwrap();
+                writeln!(&stream, "{yes}").unwrap();
+            });
+
+            let mut command = post(&desk, &gh, review, &Some(sockets.path().to_path_buf()));
+            command.env("MILLRYTE_CALLER", calling(from, sign_off));
+            let done = document(&command.assert().success());
+            assert_eq!(done["posted"]["basis"], basis, "{from} {sign_off}: {done}");
+            match asked.try_recv() {
+                Ok(line) => {
+                    assert_eq!(basis, "typed", "nobody needed to be asked");
+                    let asked: Value = serde_json::from_str(&line).unwrap();
+                    assert_eq!(asked["op"], "prompts_verify");
+                    assert_eq!(asked["mac"], LAPTOP);
+                    assert_eq!(asked["session_id"], "session-1");
+                }
+                Err(_) => assert_eq!(basis, "desk"),
+            }
+        }
+    }
 }
