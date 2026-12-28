@@ -46,7 +46,9 @@
 
 use rusqlite::{params, Row};
 
-use crate::entities::inbox::{row_to_review, IN_PLAY, NEWEST_ROUND, REVIEW_COLUMNS};
+use crate::entities::inbox::{
+    row_to_review, IN_PLAY, NEWEST_ROUND, OLDER_ON_GITHUB, REVIEW_COLUMNS,
+};
 use crate::error::Result;
 use crate::model::{
     DraftStatus, NitTicketStatus, Review, SignOff, Timestamp, WorkFilter, WorkItem, WorkKind,
@@ -108,6 +110,7 @@ impl Store {
              LEFT JOIN fresh_session_requests f ON f.review_id = v.id
              WHERE {NEWEST_ROUND}
                AND {IN_PLAY}
+               AND NOT {OLDER_ON_GITHUB}
                AND (?1 IS NULL OR v.id = ?1)
                AND (?2 IS NULL OR v.repo = ?2)"
         ))?;

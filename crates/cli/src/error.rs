@@ -48,6 +48,31 @@ pub enum CliError {
          so the next try is quicker"
     )]
     TooLate,
+
+    /// GitHub did not say in time at which commit the pull request is. Nothing was posted
+    /// (DEV-2072).
+    #[error("GitHub did not say whether the pull request has a new commit")]
+    HeadUnknown,
+
+    /// Another draft was approved while this one was being prepared. Nothing was posted.
+    #[error("the user approved another version of the draft while this one was being prepared")]
+    ApprovedAnew,
+
+    /// The review is on GitHub, and its approval ended while it was being sent.
+    #[error(
+        "the review is on GitHub: {link}. {} while it was being sent, too late to stop it. This \
+         round cannot be posted again. Edit the review on GitHub, or wait for the next commit, \
+         which starts a new round",
+        if *by_a_commit { "A new commit took the approval off" } else { "The approval was taken back" }
+    )]
+    ApprovalEnded { link: String, by_a_commit: bool },
+
+    /// The review is on GitHub, and the record could not be told.
+    #[error(
+        "the review is on GitHub: {link}. Review Desk could not record that: {detail}. Post it \
+         again after two minutes, so that it is recorded. It is not sent twice"
+    )]
+    NotRecorded { link: String, detail: String },
 }
 
 impl CliError {
@@ -84,6 +109,10 @@ impl CliError {
             CliError::Json(_) => "cannot_serialise",
             CliError::Assets { .. } => "pr_assets_failed",
             CliError::TooLate => "post_too_late",
+            CliError::HeadUnknown => "head_unknown",
+            CliError::ApprovedAnew => "approved_anew",
+            CliError::ApprovalEnded { .. } => "posted_after_approval_ended",
+            CliError::NotRecorded { .. } => "posted_not_recorded",
         }
     }
 
@@ -94,7 +123,13 @@ impl CliError {
             CliError::Store(error) => error.is_refusal(),
             CliError::Harvest(error) => error.is_refusal(),
             CliError::BadInput { .. } => true,
-            CliError::Json(_) | CliError::Assets { .. } | CliError::TooLate => false,
+            CliError::Json(_)
+            | CliError::Assets { .. }
+            | CliError::TooLate
+            | CliError::HeadUnknown
+            | CliError::ApprovedAnew
+            | CliError::ApprovalEnded { .. }
+            | CliError::NotRecorded { .. } => false,
         }
     }
 

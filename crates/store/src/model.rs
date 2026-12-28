@@ -758,6 +758,9 @@ pub enum NotForSigning {
         /// The newest round of the pull request, which is the one that can still post.
         by_round: i64,
     },
+    /// An older version of this round's draft is on GitHub: its approval ended while it was
+    /// being sent (DEV-2072). The review's `github_review_id` says which one it is.
+    OlderOnGithub,
 }
 
 /// A review to create.

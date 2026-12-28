@@ -1578,6 +1578,7 @@ fn not_for_signing_document(why: Option<NotForSigning>) -> Value {
             "reason": "superseded",
             "by_round": by_round,
         }),
+        Some(NotForSigning::OlderOnGithub) => json!({ "reason": "older_on_github" }),
     }
 }
 

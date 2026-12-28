@@ -675,6 +675,9 @@ fn reply(store: &Store, given: &Value) -> Result<Value> {
 const LOOK_AGAIN: &str = "Wait two minutes and call again: it first looks whether the review is \
 there. Do not post it in another way.";
 
+const NOT_AGAIN: &str = "This round cannot be posted again. They can edit the review on GitHub, \
+or wait for the next commit, which starts a new round.";
+
 const NOT_IN_SAFE_MODE: &str = "Safe mode: nothing is posted to GitHub.";
 
 /// Post the draft that the user approved. Everything that protects it is in [`post::post`],
@@ -711,11 +714,9 @@ fn posted(given: &Value) -> std::result::Result<String, String> {
         answer["pull_request"] = json!(format!("{}#{}", review.repo, review.pr));
         answer["event"] = json!(draft.event);
         answer["comments"] = json!(threads.len());
-        answer["link"] = json!(format!(
-            "https://github.com/{}/pull/{}#pullrequestreview-{}",
-            review.repo,
-            review.pr,
-            done.posted.github_review_id.unwrap_or_default(),
+        answer["link"] = json!(post::review_link(
+            &review,
+            &done.posted.github_review_id.unwrap_or_default()
         ));
     }
     Ok(answer.to_string())
@@ -767,11 +768,38 @@ fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
              GitHub. Nothing was posted now. Wait two minutes and call again. Do not post it in \
              another way."
         ),
+        CliError::Store(StoreError::OlderOnGithub {
+            github_review_id, ..
+        }) => {
+            let at = store.get_review(id).map_or_else(
+                |_| github_review_id.clone(),
+                |review| post::review_link(&review, github_review_id),
+            );
+            format!(
+                "An older version of review {id} is on GitHub: {at}. Nothing was posted now. Tell \
+                 the user. {NOT_AGAIN}"
+            )
+        }
+        CliError::ApprovalEnded { link, by_a_commit } => {
+            let ended = if *by_a_commit {
+                "A new commit took the approval off"
+            } else {
+                "The user took the approval back"
+            };
+            format!(
+                "Review {id} is on GitHub: {link}. {ended} while it was being sent, too late to \
+                 stop it. Tell them. {NOT_AGAIN}"
+            )
+        }
+        CliError::NotRecorded { link, .. } => format!(
+            "Review {id} is on GitHub: {link}. Review Desk could not record that. Call again \
+             after two minutes, so that it is recorded. It is not sent twice."
+        ),
         // It says itself that nothing was posted, and what to do.
         CliError::Store(StoreError::ThreadOffHead { .. }) => format!("{}.", for_a_tool(error)),
         error if error.is_refusal() => format!("{}. Nothing was posted.", for_a_tool(error)),
         // Nothing has to be repaired first.
-        CliError::TooLate => {
+        CliError::TooLate | CliError::HeadUnknown | CliError::ApprovedAnew => {
             format!(
                 "Review {id} was not posted: {error}. The approval stands, so you can call again."
             )

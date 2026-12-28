@@ -17,8 +17,8 @@ use rusqlite::{params, OptionalExtension, Row, Transaction, TransactionBehavior}
 use crate::entities::shown::shown_of;
 use crate::error::{Result, StoreError};
 use crate::model::{
-    DraftStatus, DraftThread, PostBasis, PostedTag, PostedTagStatus, Review, ReviewEvent,
-    TagReading, Timestamp,
+    Draft, DraftShown, DraftStatus, DraftThread, PostBasis, PostedTag, PostedTagStatus, Review,
+    ReviewEvent, TagReading, Timestamp,
 };
 use crate::tag::{self, ApprovalStatement, Tag, APPROVAL_SCHEMA, TAG_MAX_BYTES};
 use crate::Store;
@@ -95,60 +95,12 @@ impl Store {
             .map(tag::normalise_line)
             .filter(|line| !line.is_empty());
 
-        self.refuse_if_dismissed(review_id, "posting its draft")?;
         let salt = salt()?;
 
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        self.refuse_if_dismissed(review_id, "posting its draft")?;
 
-        let draft = self.get_draft(review_id)?;
-        if draft.status != DraftStatus::Approved {
-            return Err(StoreError::DraftStatus {
-                review_id,
-                found: draft.status,
-                wanted: "only a draft the developer approved in the dashboard is posted",
-            });
-        }
-
-        // **A sign-off given before migration 24 recorded nothing it was of**, and cannot be
-        // posted on the strength of one. Sending it back clears it; the session writes the
-        // draft ready again, and the developer approves what they are shown.
-        let approved = draft
-            .approved_shown
-            .clone()
-            .ok_or(StoreError::DraftStatus {
-                review_id,
-                found: draft.status,
-                wanted: "a draft approved since Review Desk records what was approved. Send it \
-                         back and approve it again",
-            })?;
-
-        // **What was approved, compared with what is held now** — before the hand-over's own
-        // refusals, so a draft that moved since its sign-off says so. Hashed with `shown_of`
-        // over the draft read in this transaction and its threads.
-        let now = shown_of(&draft, &self.draft_threads(review_id)?);
-        let mut moved = Vec::new();
-        if now.draft_rev != approved.draft_rev {
-            moved.push(format!(
-                "it is revision {} and revision {} was approved",
-                now.draft_rev, approved.draft_rev
-            ));
-        }
-        if now.body_sha256 != approved.body_sha256 {
-            moved.push("the body is not the one approved".to_string());
-        }
-        if now.threads_sha256 != approved.threads_sha256 {
-            moved.push("the comments on the code are not the ones approved".to_string());
-        }
-        if !moved.is_empty() {
-            return Err(StoreError::ShownMoved {
-                what: "draft",
-                review_id,
-                moved: format!(
-                    "it is not the draft that was approved ({}), so nothing was posted",
-                    moved.join("; ")
-                ),
-            });
-        }
+        let (draft, approved) = self.approved_now(review_id)?;
 
         if let Some((tag_id, since)) = self
             .conn
@@ -174,7 +126,7 @@ impl Store {
         // transaction, so nothing can have written between; checked anyway, because the body
         // and comments it carries are what the POST sends, and the hash is only worth what it
         // was taken over.
-        if shown_of(&handover.draft, &handover.threads) != now {
+        if shown_of(&handover.draft, &handover.threads) != approved {
             return Err(StoreError::ShownMoved {
                 what: "draft",
                 review_id,
@@ -207,19 +159,7 @@ impl Store {
             wanted: "an approved draft with the event it is to be posted as",
         })?;
 
-        let statement = ApprovalStatement {
-            schema: APPROVAL_SCHEMA,
-            review_id,
-            repo: review.repo.clone(),
-            pr: review.pr,
-            head_sha: review.head_sha.clone(),
-            round: review.round,
-            event,
-            body_sha256: approved.body_sha256,
-            threads_sha256: approved.threads_sha256,
-            draft_rev: approved.draft_rev,
-        }
-        .canonical();
+        let statement = statement_of(&review, event, approved);
 
         let install_id = self.install_id()?;
         let tag = Tag {
@@ -276,7 +216,91 @@ impl Store {
         })
     }
 
+    /// The approved draft and what was approved, or the refusal when the draft is not approved
+    /// or is not what was approved any more.
+    fn approved_now(&self, review_id: i64) -> Result<(Draft, DraftShown)> {
+        let draft = self.get_draft(review_id)?;
+        if draft.status != DraftStatus::Approved {
+            return Err(StoreError::DraftStatus {
+                review_id,
+                found: draft.status,
+                wanted: "only a draft the developer approved in the dashboard is posted",
+            });
+        }
+
+        // **A sign-off given before migration 24 recorded nothing it was of**, and cannot be
+        // posted on the strength of one. Sending it back clears it; the session writes the
+        // draft ready again, and the developer approves what they are shown.
+        let approved = draft
+            .approved_shown
+            .clone()
+            .ok_or(StoreError::DraftStatus {
+                review_id,
+                found: draft.status,
+                wanted: "a draft approved since Review Desk records what was approved. Send it \
+                         back and approve it again",
+            })?;
+
+        // **What was approved, compared with what is held now** — before the hand-over's own
+        // refusals, so a draft that moved since its sign-off says so. Hashed with `shown_of`
+        // over the draft read in this transaction and its threads.
+        let now = shown_of(&draft, &self.draft_threads(review_id)?);
+        let mut moved = Vec::new();
+        if now.draft_rev != approved.draft_rev {
+            moved.push(format!(
+                "it is revision {} and revision {} was approved",
+                now.draft_rev, approved.draft_rev
+            ));
+        }
+        if now.body_sha256 != approved.body_sha256 {
+            moved.push("the body is not the one approved".to_string());
+        }
+        if now.threads_sha256 != approved.threads_sha256 {
+            moved.push("the comments on the code are not the ones approved".to_string());
+        }
+        if !moved.is_empty() {
+            return Err(StoreError::ShownMoved {
+                what: "draft",
+                review_id,
+                moved: format!(
+                    "it is not the draft that was approved ({}), so nothing was posted",
+                    moved.join("; ")
+                ),
+            });
+        }
+        Ok((draft, approved))
+    }
+
+    /// The approval statement as the record gives it now, or the refusal.
+    fn statement_now(&self, review_id: i64) -> Result<String> {
+        let (draft, approved) = self.approved_now(review_id)?;
+        let event = draft.event.ok_or(StoreError::DraftStatus {
+            review_id,
+            found: draft.status,
+            wanted: "an approved draft with the event it is to be posted as",
+        })?;
+        Ok(statement_of(&self.get_review(review_id)?, event, approved))
+    }
+
+    /// The last look before an attempt is sent (DEV-2072): whether the approval it was made
+    /// from is still the one in force. The uploads and the question to GitHub can take a
+    /// minute, and the developer can take the approval back in it.
+    ///
+    /// `false` when another approval is in force now, for a changed draft or another commit.
+    /// The refusal when none is.
+    pub fn still_approved(&self, attempt: &PostedTag) -> Result<bool> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.refuse_if_dismissed(attempt.review_id, "posting its draft")?;
+        let now = self.statement_now(attempt.review_id)?;
+        tx.commit()?;
+        Ok(now == attempt.statement)
+    }
+
     /// GitHub accepted the post: record the review it became, and mark the draft posted.
+    ///
+    /// **Only the draft that was sent.** When its approval ended meanwhile, the review is
+    /// recorded as being on GitHub and the draft is left as it is, so that a newer text never
+    /// counts as posted. [`Store::older_on_github`] is then true of the round.
     ///
     /// One transaction, so the tag row and the draft cannot disagree about whether the
     /// review went up.
@@ -297,7 +321,25 @@ impl Store {
              WHERE id = ?1",
             params![tag_id, github_review_id, self.now()],
         )?;
-        self.record_posted(row.review_id, github_review_id)?;
+        let is_what_was_sent = match self.statement_now(row.review_id) {
+            Ok(now) => now == row.statement,
+            // Reported by hand meanwhile: the same review is no news, another one is refused.
+            Err(StoreError::DraftStatus {
+                found: DraftStatus::Posted,
+                ..
+            }) => true,
+            Err(error) if error.is_refusal() => false,
+            Err(error) => return Err(error),
+        };
+        if is_what_was_sent {
+            self.record_posted(row.review_id, github_review_id)?;
+        } else {
+            self.conn.execute(
+                "UPDATE reviews SET github_review_id = ?2 WHERE id = ?1",
+                params![row.review_id, github_review_id],
+            )?;
+            self.mark_review_active(row.review_id)?;
+        }
         tx.commit()?;
         self.get_posted_tag(tag_id)
     }
@@ -412,11 +454,28 @@ impl Store {
     }
 }
 
+/// The approval statement, as the bytes that are kept and signed.
+fn statement_of(review: &Review, event: ReviewEvent, approved: DraftShown) -> String {
+    ApprovalStatement {
+        schema: APPROVAL_SCHEMA,
+        review_id: review.id,
+        repo: review.repo.clone(),
+        pr: review.pr,
+        head_sha: review.head_sha.clone(),
+        round: review.round,
+        event,
+        body_sha256: approved.body_sha256,
+        threads_sha256: approved.threads_sha256,
+        draft_rev: approved.draft_rev,
+    }
+    .canonical()
+}
+
 /// Whether two commits are the same one, when either may be abbreviated.
 ///
 /// The rule `same_commit` in `crates/cli/src/commands/draft.rs` states, for the same pair:
 /// a case-insensitive prefix match on the shorter, and blank matches nothing.
-fn same_commit(one: &str, two: &str) -> bool {
+pub fn same_commit(one: &str, two: &str) -> bool {
     let shortest = one.len().min(two.len());
     shortest > 0
         && one

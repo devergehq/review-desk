@@ -10,10 +10,13 @@
 //!    is approved and is still the draft that was approved. It refuses too while an earlier
 //!    attempt is in flight.
 //! 2. It commits a `pending` row holding the salt, the approval statement and the tag.
-//! 3. This sends the body, **with the tag already at its end**, the threads, the event and
+//! 3. It uploads the screenshots, asks GitHub at which commit the pull request is, and looks
+//!    once more whether the approval still stands. Each of them can end the attempt, and
+//!    nothing was sent then (DEV-2072).
+//! 4. This sends the body, **with the tag already at its end**, the threads, the event and
 //!    `commit_id` pinned to the reviewed head, in one call.
-//! 4. The answer is recorded: `posted` with the GitHub review's id, which marks the draft
-//!    posted in the same transaction, or `failed` when GitHub certainly created nothing.
+//! 5. The answer is recorded: `posted` with the GitHub review's id, which marks the draft
+//!    posted in the same transaction if it is still the one that was sent, or `failed` when GitHub certainly created nothing.
 //!    Any other outcome stays `pending`, and the next `post` looks for that attempt's tag on
 //!    the pull request before it sends anything.
 //!
@@ -32,10 +35,13 @@ use std::path::PathBuf;
 
 use clap::Args;
 use review_desk_harvest::gh::{Gh, POST_DEADLINE};
-use review_desk_harvest::HarvestError;
+use review_desk_harvest::{GitHub, HarvestError};
 use review_desk_server::allele::GoAhead;
 use review_desk_server::Allele;
-use review_desk_store::{tag, PostBasis, PostRequest, PostedTag, Store};
+use review_desk_store::{
+    same_commit, tag, DraftStatus, HeadUpdateKind, PostBasis, PostRequest, PostedTag, Review,
+    Store, StoreError,
+};
 use serde_json::json;
 
 use crate::assets::Committed;
@@ -206,10 +212,10 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
             });
             match found {
                 Some((github_review_id, _)) => {
-                    return Ok(Done {
-                        posted: store.finish_post(earlier.id, &github_review_id)?,
-                        sent: None,
-                    });
+                    let posted = record(store, &review, earlier.id, &github_review_id)?;
+                    // Its approval ended meanwhile, and what is approved now is not up.
+                    store.refuse_if_older_on_github(id, "posting its draft")?;
+                    return Ok(Done { posted, sent: None });
                 }
                 None => {
                     store.fail_post(
@@ -252,14 +258,53 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
     };
 
     // Asked of the record: another post may have taken this attempt for dead meanwhile.
-    let made = store
+    let attempt = store
         .pending_post(id)?
         .filter(|attempt| attempt.id == pending.tag_id)
-        .ok_or(CliError::TooLate)?
-        .created_at;
+        .ok_or(CliError::TooLate)?;
+    let made = attempt.created_at;
+    let stopped = |error: CliError| -> Result<Done> {
+        store.fail_post(attempt.id, &error.to_string())?;
+        Err(error)
+    };
     if review_desk_store::now() - made > START_UNTIL {
-        store.fail_post(pending.tag_id, &CliError::TooLate.to_string())?;
-        return Err(CliError::TooLate);
+        return stopped(CliError::TooLate);
+    }
+
+    // **As late as possible, and in this order:** the commit at GitHub, whether the approval
+    // still stands, the time. Nothing that can wait comes after them.
+    let head = match gh.pull_request(&pending.review.repo, pending.review.pr) {
+        Ok(at_github) if !at_github.head_sha.trim().is_empty() => at_github.head_sha,
+        _ => return stopped(CliError::HeadUnknown),
+    };
+    match is_the_approved_commit(store, &pending.review, &head) {
+        Ok(true) => {}
+        Ok(false) => {
+            store.fail_post(attempt.id, "the pull request is at another commit")?;
+            // What a harvest does with a new commit, and the page has promised it: the round
+            // moves on and its sign-off is taken off.
+            store.open_review(&pending.review.repo, pending.review.pr, &head)?;
+            return Err(match store.get_draft(id)?.status {
+                DraftStatus::Approved => CliError::ApprovedAnew,
+                found => StoreError::DraftStatus {
+                    review_id: id,
+                    found,
+                    wanted: "a draft approved for the commit that the pull request is at. It \
+                             has a new commit, so the sign-off was taken off and nothing was \
+                             posted",
+                }
+                .into(),
+            });
+        }
+        Err(error) => return stopped(error),
+    }
+    match store.still_approved(&attempt) {
+        Ok(true) => {}
+        Ok(false) => return stopped(CliError::ApprovedAnew),
+        Err(error) => return stopped(error.into()),
+    }
+    if review_desk_store::now() - made > START_UNTIL {
+        return stopped(CliError::HeadUnknown);
     }
 
     let payload = json!({
@@ -284,7 +329,22 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
         &payload.to_string(),
         made + SEND_UNTIL,
     ) {
-        Ok(github_review_id) => store.finish_post(pending.tag_id, &github_review_id)?,
+        Ok(github_review_id) => {
+            let posted = record(store, &pending.review, attempt.id, &github_review_id)?;
+            // GitHub has it, so no failure below may say that nothing was posted.
+            let link = review_link(&pending.review, &github_review_id);
+            let draft = store.get_draft(id).map_err(|error| CliError::NotRecorded {
+                link: link.clone(),
+                detail: error.to_string(),
+            })?;
+            if draft.status != DraftStatus::Posted {
+                return Err(CliError::ApprovalEnded {
+                    link,
+                    by_a_commit: draft.signoff_withdrawn_at.is_some_and(|at| at >= made),
+                });
+            }
+            posted
+        }
         // **Only a call GitHub certainly refused is `failed`.** A 4xx, or `gh` missing or
         // logged out: nothing was created, and a retry is safe.
         Err(error) if error.certainly_not_sent() => {
@@ -305,4 +365,44 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
             screenshots,
         }),
     })
+}
+
+/// Record the review that GitHub has. **A failure says that it is there**, because the caller
+/// must neither send it again nor hear that nothing was posted.
+fn record(
+    store: &Store,
+    review: &Review,
+    attempt: i64,
+    github_review_id: &str,
+) -> Result<PostedTag> {
+    store
+        .finish_post(attempt, github_review_id)
+        .map_err(|error| CliError::NotRecorded {
+            link: review_link(review, github_review_id),
+            detail: error.to_string(),
+        })
+}
+
+/// Where a review is on GitHub.
+pub(crate) fn review_link(review: &Review, github_review_id: &str) -> String {
+    format!(
+        "https://github.com/{}/pull/{}#pullrequestreview-{github_review_id}",
+        review.repo, review.pr
+    )
+}
+
+/// Whether the commit GitHub names is the approved one, or the newest commit that is recorded
+/// to have only brought the base branch in, which keeps a sign-off.
+fn is_the_approved_commit(store: &Store, review: &Review, at_github: &str) -> Result<bool> {
+    if same_commit(at_github, &review.head_sha) {
+        return Ok(true);
+    }
+    let updates = store.head_updates(review.id)?.updates;
+    let newest = updates
+        .iter()
+        .rev()
+        .find(|update| update.kind == HeadUpdateKind::BaseOnly);
+    Ok(newest.is_some_and(|update| {
+        same_commit(&update.from_sha, &review.head_sha) && same_commit(&update.to_sha, at_github)
+    }))
 }

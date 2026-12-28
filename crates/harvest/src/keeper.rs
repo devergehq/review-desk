@@ -66,7 +66,7 @@ fn watch(program: libc::pid_t, limit: i64, until: i64) -> ! {
     // Safety: system calls only, on this process and on its parent.
     unsafe {
         // What politely ends the group must not end the keeper before the program.
-        for signal in [libc::SIGHUP, libc::SIGINT, libc::SIGTERM] {
+        for signal in [libc::SIGHUP, libc::SIGINT, libc::SIGTERM, libc::SIGTSTP] {
             libc::signal(signal, libc::SIG_IGN);
         }
         // The program's pipes would otherwise stay open, and whoever reads them would wait for
