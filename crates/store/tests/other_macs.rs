@@ -7,7 +7,8 @@ use std::path::Path;
 
 use common::{db_path, new_review, temp_store};
 use review_desk_store::{
-    newest_version, Caller, NewEvidenceRun, ReviewLayerName, ReviewLinks, Store,
+    newest_version, Caller, Clock, NewEvidenceRun, NoticeEnd, ReviewLayerName, ReviewLinks, Store,
+    HANDOVER_AGAIN_AFTER_SECS,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -302,5 +303,40 @@ fn files_on_this_mac_are_served_from_where_they_are() {
             folder.path().canonicalize().unwrap()
         );
         assert_eq!(copies(&store), 0);
+    }
+}
+
+/// A question that nobody has read is told again after a while. **Not when the session may have
+/// the notice already**, or it would be typed twice. A fresh session has had nothing.
+#[test]
+fn a_notice_that_may_have_been_typed_is_never_followed_by_another_to_that_session() {
+    for (end, again) in [
+        (NoticeEnd::Delivered, true),
+        (NoticeEnd::Unconfirmed, false),
+        (NoticeEnd::Dropped, false),
+    ] {
+        let clock = Clock::fixed(1_763_900_000);
+        let dir = TempDir::new().unwrap();
+        let store = Store::open_with_clock(db_path(&dir), clock.clone()).unwrap();
+        for who in [desktop(), laptop()] {
+            store.note_mac(&who).unwrap();
+        }
+        let id = store
+            .create_review(new_review("acme/portal", 7, "aaa1111", 1))
+            .unwrap()
+            .id;
+        link(&store, id, Some("9f2c1a7b"), Some(LAPTOP));
+        store
+            .ask_session(id, ReviewLayerName::Draft, "Why?")
+            .unwrap();
+        let question = store.messages_to_hand_over().unwrap().remove(0);
+        let notice = store.notice_for(&question, LAPTOP, "One question").unwrap();
+        store.end_notice(&notice, end).unwrap();
+
+        clock.advance(HANDOVER_AGAIN_AFTER_SECS + 1);
+        let offered = || store.messages_to_hand_over().unwrap().len();
+        assert_eq!(offered(), usize::from(again), "{end:?}");
+        link(&store, id, Some("0d4e8b21"), Some(LAPTOP));
+        assert_eq!(offered(), 1, "a fresh session, after {end:?}");
     }
 }
