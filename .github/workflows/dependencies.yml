@@ -84,7 +84,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: Show the interpreter
         run: python3 -VV
@@ -102,7 +102,7 @@ jobs:
     needs: logic
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - uses: pnpm/action-setup@v6
         with:
@@ -151,7 +151,7 @@ jobs:
     needs: logic
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       # The real check, against the real registries. Roughly thirty seconds for
       # thirty-five dependencies, and the audit table goes to the run summary from the same
