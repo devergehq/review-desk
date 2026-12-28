@@ -145,11 +145,11 @@ pub enum StoreError {
         act: &'static str,
     },
 
-    /// An older version of this round's draft is on GitHub, so nothing more of the round can
+    /// This round's review went to GitHub before its approval ended, so nothing more of it can
     /// be posted (DEV-2072).
     #[error(
-        "an older version of review {review_id} is on GitHub as review {github_review_id}, so \
-         nothing would come of {act}. Edit the review on GitHub, or wait for the next commit, \
+        "review {review_id} is on GitHub as review {github_review_id}, sent before its approval \
+         ended, so nothing would come of {act}. Edit the review on GitHub, or wait for the next commit, \
          which starts a new round"
     )]
     OlderOnGithub {

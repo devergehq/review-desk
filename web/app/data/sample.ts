@@ -1466,8 +1466,8 @@ function refuseIfDismissed(id: number, act: string): void {
   }
   if (why?.reason === 'older_on_github') {
     throw conflict(
-      `An older version of review ${id} is on GitHub, so nothing would come of ${act}. Edit `
-      + 'the review on GitHub, or wait for the next commit, which starts a new round.',
+      `Review ${id} is on GitHub, sent before its approval ended, so nothing would come of `
+      + `${act}. Edit the review on GitHub, or wait for the next commit, which starts a new round.`,
     )
   }
 }

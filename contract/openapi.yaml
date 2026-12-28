@@ -2978,9 +2978,10 @@ components:
             `dismissed` — the developer took it out of play. `finished` — its pull request
             merged or closed. `superseded` — a newer round of the same pull request exists
             and this round was never posted, so it can never be the review that posts.
-            `older_on_github` — an older version of this draft is on GitHub, because its
-            approval ended while it was being sent; `review.github_review_id` says which
-            review that is, and the next commit starts a new round.
+            `older_on_github` — this round's review went to GitHub before its approval
+            ended, so nothing more of the round can be posted. The draft can still be the
+            text that was sent, or a newer one. `review.github_review_id` says which review
+            that is, and the next commit starts a new round.
 
             **The order they are asked in is the order they are listed in**, and each
             ordering is a decision. Dismissed before finished: a dismissed review that

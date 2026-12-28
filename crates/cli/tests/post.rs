@@ -886,6 +886,27 @@ fn an_approval_taken_back_before_the_send_stops_it() {
     assert_eq!(gh.calls().len(), 1);
 }
 
+/// The approval in force is of a newer text, and the older one was made ready: the older one is
+/// not sent, and the next call posts the newer.
+#[test]
+fn another_version_approved_before_the_send_stops_the_older_one() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    let review = approved(&desk);
+    let anew = || {
+        send_back(&desk, review);
+        approve_again(&desk, review, "Another text.").unwrap();
+    };
+    let said = gh.meanwhile("look", anew, || tool_refuses(&desk, &gh, review));
+    assert!(said.contains("another version"), "{said}");
+    assert!(gh.calls().is_empty(), "it was sent: {:?}", gh.calls());
+
+    by_tool(&desk, &gh, review);
+    let sent = gh.payload();
+    let body = sent["body"].as_str().unwrap();
+    assert!(body.starts_with("Another text."), "{sent}");
+}
+
 /// Too late to stop it: the answer says that the review is on GitHub, and so does the record.
 /// Nothing else is posted in this round, whatever is approved, and the next one goes on.
 #[test]
@@ -967,7 +988,10 @@ fn a_new_draft_is_not_taken_for_the_older_one_on_github() {
         // Twice: the second call knows it from the record.
         for _ in 0..2 {
             let said = tool_refuses(&desk, &gh, review);
-            assert!(said.contains("An older version"), "{said}");
+            assert!(
+                said.contains("It was sent before its approval ended"),
+                "{said}"
+            );
             assert!(said.contains(ON_GITHUB), "{said}");
             assert!(said.contains("Nothing was posted now"), "{said}");
         }

@@ -452,7 +452,7 @@ describe('the draft page of a review that cannot be posted', () => {
   })
 
   /* DEV-2072: its approval ended while it was being sent, so the draft here is a newer one. */
-  it('offers no sign-off while an older version is on GitHub, and links to it', async () => {
+  it('offers no sign-off when the review went up before its approval ended, and links to it', async () => {
     const source = currentSource()
     source.reviews.find(one => one.review.id === 61)!.review.github_review_id = '4140231301'
     /* The sample draft holds a copy of its review; the server reads both from one row. */
@@ -474,7 +474,7 @@ describe('the draft page of a review that cannot be posted', () => {
     expect(page.findAll('button').map(one => one.text()).some(label => label.startsWith('Sign off'))).toBe(false)
 
     const refused = await useReviewDesk().approveDraft(61, 'comment')
-    expect(refused.error?.message).toContain('older version')
+    expect(refused.error?.message).toContain('sent before its approval ended')
 
     source.drafts.find(one => one.draft.review_id === 61)!.draft.status = 'approved'
     expect((await draftOf(61)).text()).toContain('This review was sent to GitHub before its approval ended')

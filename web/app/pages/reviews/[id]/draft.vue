@@ -599,7 +599,7 @@ function offTheDesk(data: DraftDetail): boolean {
  * when it does not: GitHub does not always give a time, and a date nobody holds must not
  * be invented — `dayLabel` returns null and the clause is left out.
  */
-function notForSigningLine(why: NotForSigning, data: DraftDetail): string {
+function notForSigningLine(why: NotForSigning): string {
   if (why.reason === 'older_on_github') {
     // True whether or not the draft was written again since it was sent.
     return 'This review was sent to GitHub before its approval ended, so nothing more of this '
@@ -629,7 +629,7 @@ function previewLabel(data: DraftDetail): string {
     : 'What GitHub will show'
 }
 
-/** The link to the older version of this draft on GitHub, or null when there is none. */
+/** The link to the review of this round that went to GitHub before its approval ended, or null. */
 function olderOnGithub(data: DraftDetail): { href: string, text: string } | null {
   if (notForSigning(data)?.reason !== 'older_on_github') return null
   const posted = postedReview(data.review)
@@ -998,7 +998,7 @@ function statusLine(data: DraftDetail): string {
    * the same breath — see the panel below.
    */
   const why = notForSigning(data)
-  if (why) return notForSigningLine(why, data)
+  if (why) return notForSigningLine(why)
   if (draft.status === 'approved' && data.body_is_stale) {
     /*
      * **The one state the session cannot post**, and the page has to say so: this body was
@@ -1442,7 +1442,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                       Nothing to sign off
                     </p>
                     <p class="rd-note">
-                      {{ notForSigningLine(notForSigning(data)!, data) }}
+                      {{ notForSigningLine(notForSigning(data)!) }}
                     </p>
                     <p class="rd-meta foot">
                       The draft, the findings and your decisions are all still on the

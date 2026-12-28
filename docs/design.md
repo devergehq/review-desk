@@ -564,7 +564,7 @@ tab's own width, a container query as Findings' bench is.
   the only go-ahead an agent needs. A later round reads *Sign off round 2
   and post*, and the note names the commit the round read, because a sign-off is withdrawn
   when the head moves past it (DEV-962). A draft that is signed off, sent back or being
-  rewritten has no sign-off, not a disabled one. Nor has one whose older version is on GitHub: the
+  rewritten has no sign-off, not a disabled one. Nor has one whose round went to GitHub before its approval ended: the
   page says so, with the link, and what the two ways on are. **On Draft the header is pinned** from 1,024px
   up, so the act stays in reach for the whole scroll, as the old aside's pinned panel kept it;
   the outline and the foot ride under it in the side column.

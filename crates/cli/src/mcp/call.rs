@@ -776,8 +776,8 @@ fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
                 |review| post::review_link(&review, github_review_id),
             );
             format!(
-                "An older version of review {id} is on GitHub: {at}. Nothing was posted now. Tell \
-                 the user. {NOT_AGAIN}"
+                "Review {id} is already on GitHub: {at}. It was sent before its approval ended. \
+                 Nothing was posted now. Tell the user. {NOT_AGAIN}"
             )
         }
         CliError::ApprovalEnded { link, by_a_commit } => {
