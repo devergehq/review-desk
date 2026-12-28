@@ -141,17 +141,17 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
 
       # The system packages an engine needs are not in the cache, so this runs on a hit too.
-      # The package server is now and then so slow that this takes a quarter of an hour, and
-      # seven machines meet that seven times as often. Then stop and ask again: what has
-      # arrived is kept. As root, so that the stop reaches apt.
+      # It takes 12 to 34 seconds. Now and then the package server sends next to nothing for
+      # minutes, and seven machines meet that seven times as often. Then stop and ask again:
+      # what has arrived is kept. As root, so that the stop reaches apt.
       - name: Install the browser
         env:
           ENGINE: ${{ matrix.engine }}
         run: |
-          for try in 1 2 3; do
-            if sudo env "PATH=$PATH" timeout --kill-after=10 150 node_modules/.bin/playwright install-deps "$ENGINE"; then break; fi
-            [ "$try" != 3 ] || exit 1
-            echo "::warning::The system packages did not arrive in 150 seconds. Asking again."
+          for try in 1 2 3 4 5; do
+            if sudo env "PATH=$PATH" timeout --kill-after=10 75 node_modules/.bin/playwright install-deps "$ENGINE"; then break; fi
+            [ "$try" != 5 ] || exit 1
+            echo "::warning::The system packages did not arrive in 75 seconds. Asking again."
             sudo dpkg --configure -a
           done
           pnpm exec playwright install "$ENGINE"
