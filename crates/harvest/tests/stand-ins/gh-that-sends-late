@@ -1,0 +1,6 @@
+#!/bin/sh
+# A `gh` that sends what it was given only after 4 s, for the test in src/gh.rs.
+/bin/cat > /dev/null
+: > "$SENT.started"
+/bin/sleep 4
+: > "$SENT"

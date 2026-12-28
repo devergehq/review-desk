@@ -40,6 +40,14 @@ pub enum CliError {
     /// was posted: the commit comes before the review is sent.
     #[error("the screenshots were not committed to pr-assets, so nothing was posted: {detail}")]
     Assets { detail: String },
+
+    /// Uploading the screenshots left too little of the attempt's time to send the review.
+    /// Nothing was posted (DEV-2082).
+    #[error(
+        "uploading the screenshots took too long, so the review was not sent. They are up now, \
+         so the next try is quicker"
+    )]
+    TooLate,
 }
 
 impl CliError {
@@ -75,6 +83,7 @@ impl CliError {
             CliError::BadInput { .. } => "bad_input",
             CliError::Json(_) => "cannot_serialise",
             CliError::Assets { .. } => "pr_assets_failed",
+            CliError::TooLate => "post_too_late",
         }
     }
 
@@ -85,7 +94,7 @@ impl CliError {
             CliError::Store(error) => error.is_refusal(),
             CliError::Harvest(error) => error.is_refusal(),
             CliError::BadInput { .. } => true,
-            CliError::Json(_) | CliError::Assets { .. } => false,
+            CliError::Json(_) | CliError::Assets { .. } | CliError::TooLate => false,
         }
     }
 

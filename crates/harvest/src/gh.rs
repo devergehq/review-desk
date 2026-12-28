@@ -57,7 +57,8 @@ query($owner: String!, $name: String!, $commit: String!, $file: String!) {
 /// **A bound the code enforces, not one it assumes of `gh`.** `review-desk post` settles an
 /// attempt whose outcome is unknown by looking for it on the pull request, but only once the
 /// attempt is older than its own window. That lookup is safe only if no call outlives that
-/// window, so the call is killed here, well inside it. A killed call is not a refusal: it may
+/// window, so the call is killed here, well inside it, and by [`crate::keeper`] when this
+/// process is no longer there to do it. A killed call is not a refusal: it may
 /// have reached GitHub, and is left for the lookup to settle.
 pub const POST_DEADLINE: Duration = Duration::from_secs(60);
 
@@ -102,7 +103,9 @@ impl Gh {
     ///
     /// Refused in safe mode, here as well as in the command, so that a caller added later
     /// cannot get past it.
-    pub fn post_review(&self, repo: &str, pr: i64, payload: &str) -> Result<String> {
+    ///
+    /// `until`, in seconds since 1970, is when the attempt is over: nothing is sent after it.
+    pub fn post_review(&self, repo: &str, pr: i64, payload: &str, until: i64) -> Result<String> {
         if review_desk_store::safe_mode() {
             return Err(HarvestError::SafeMode);
         }
@@ -116,7 +119,7 @@ impl Gh {
                 "-",
             ],
             Some(payload.as_bytes()),
-            Some(self.post_deadline),
+            Some((self.post_deadline, until)),
         )?;
         wire::created_review_id(&answer)
     }
@@ -155,7 +158,7 @@ impl Gh {
         &self,
         args: I,
         input: Option<&[u8]>,
-        deadline: Option<Duration>,
+        deadline: Option<(Duration, i64)>,
     ) -> Result<String>
     where
         I: IntoIterator<Item = S>,
@@ -177,7 +180,13 @@ impl Gh {
             },
         };
 
-        let mut child = Command::new(&self.program)
+        let mut command = Command::new(&self.program);
+        // A little later than the limit below, which can say what happened.
+        #[cfg(unix)]
+        if let Some((deadline, until)) = deadline {
+            crate::keeper::keep(&mut command, deadline + Duration::from_secs(1), until);
+        }
+        let mut child = command
             .args(&args)
             .stdin(if input.is_some() {
                 Stdio::piped()
@@ -200,7 +209,7 @@ impl Gh {
         }
         let output = match deadline {
             None => child.wait_with_output().map_err(spawn_error)?,
-            Some(deadline) => {
+            Some((deadline, _)) => {
                 // The pipes are drained on threads so a `gh` writing more than a pipe holds
                 // cannot stall against a parent that is only polling for its exit.
                 let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
@@ -398,7 +407,7 @@ mod tests {
         let gh = Gh::with_program(script).with_post_deadline(Duration::from_millis(300));
         let started = Instant::now();
         let error = gh
-            .post_review("devergehq/locus", 64, "{}")
+            .post_review("devergehq/locus", 64, "{}", i64::MAX)
             .expect_err("killed");
 
         assert!(
@@ -414,6 +423,76 @@ mod tests {
             !error.certainly_not_sent(),
             "a killed call may have been sent"
         );
+    }
+
+    /// Not a test by itself: the program that the next test starts and kills while its `gh` waits.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "started by the test below"]
+    fn posts_with_a_gh_that_sends_late() {
+        let script = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/stand-ins/gh-that-sends-late"
+        );
+        let until = std::env::var("UNTIL").unwrap().parse().unwrap();
+        let ms = std::env::var("LIMIT_MS").unwrap().parse().unwrap();
+        let _ = Gh::with_program(script)
+            .with_post_deadline(Duration::from_millis(ms))
+            .post_review("devergehq/locus", 64, "{}", until);
+    }
+
+    /// **A `gh` sends nothing after its time, also when the program that started it was
+    /// killed** (DEV-2082). The next attempt would not find the review, post it, and then the
+    /// first one would come through as well.
+    #[cfg(unix)]
+    #[test]
+    fn a_gh_whose_program_was_killed_does_not_send_after_its_time() {
+        // Killed while `gh` waits. Whether `gh` sent, once it had the time to.
+        let sends = |limit_ms: &str, until: i64| {
+            let dir = tempfile::tempdir().unwrap();
+            let sent = dir.path().join("sent");
+            let started = dir.path().join("sent.started");
+            let mut program = Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "--exact"])
+                .arg("gh::tests::posts_with_a_gh_that_sends_late")
+                .env("SENT", &sent)
+                .env("LIMIT_MS", limit_ms)
+                .env("UNTIL", until.to_string())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let began = Instant::now();
+            while !started.exists() {
+                assert!(began.elapsed() < Duration::from_secs(20), "gh never ran");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            program.kill().unwrap();
+            program.wait().unwrap();
+            // The stand-in sends 4 s after it started.
+            std::thread::sleep(Duration::from_secs(6));
+            sent.exists()
+        };
+        let clock = review_desk_store::now;
+        std::thread::scope(|all| {
+            let in_time = all.spawn(|| sends("30000", i64::MAX));
+            let too_long = all.spawn(|| sends("300", i64::MAX));
+            let too_late = all.spawn(|| sends("30000", clock() + 2));
+            assert!(in_time.join().unwrap(), "the stand-in never sends at all");
+            assert!(!too_long.join().unwrap(), "sent after its limit");
+            assert!(!too_late.join().unwrap(), "sent after the attempt was over");
+        });
+    }
+
+    /// Nothing is even started when the attempt is over, and nobody takes that for a refusal.
+    #[cfg(unix)]
+    #[test]
+    fn a_post_whose_time_is_over_is_not_started() {
+        let error = Gh::with_program("/usr/bin/true")
+            .post_review("devergehq/locus", 64, "{}", review_desk_store::now())
+            .expect_err("too late");
+        assert!(!error.certainly_not_sent(), "{error}");
+        assert!(error.to_string().contains("timed out"), "{error}");
     }
 
     #[test]

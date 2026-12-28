@@ -995,6 +995,7 @@ dependencies = [
 name = "review-desk-harvest"
 version = "0.4.14"
 dependencies = [
+ "libc",
  "review-desk-store",
  "serde",
  "serde_json",

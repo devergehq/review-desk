@@ -3600,7 +3600,7 @@ test.describe('the draft page after a sign-off', () => {
     const panel = page.locator('.watch')
 
     /* Who is expected to act, which nothing on this page said before. */
-    await expect(panel).toContainText('This review’s own session posts it, not Review Desk')
+    await expect(panel).toContainText('An agent posts it, not Review Desk')
     /* And what it cannot say: Allele owns whether a session is running. */
     await expect(panel).toContainText('not something Review Desk is told')
     await expect(panel).toContainText('within about 40 seconds')

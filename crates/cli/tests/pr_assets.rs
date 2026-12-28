@@ -496,3 +496,57 @@ fn a_style_set_in_another_case_reaches_the_reviews_of_that_repository() {
     let shown = desk.json(&["repo", "pr-assets", "--repo", "EXAMPLE/larder"]);
     assert_eq!(shown["pr_assets_folder"], "link");
 }
+
+/// **An upload that takes too long is not followed by the review** (DEV-2082). By then another
+/// post may have looked for this one, not found it, and sent the review itself.
+#[cfg(unix)]
+#[test]
+fn a_review_is_not_sent_when_its_screenshots_took_too_long() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, _) = signed_off(&desk);
+    let bin = fake_gh(desk.dir());
+    // A `git` that waits at its first call until it may go on.
+    let (waits, go) = (bin.join("waits"), bin.join("go"));
+    let script = bin.join("git");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\n: > '{}'\nn=0\nwhile [ ! -f '{}' ] && [ $n -lt 300 ]; do /bin/sleep 0.1; n=$((n+1)); done\nexec '{}/git' \"$@\"\n",
+            waits.display(),
+            go.display(),
+            git_path().display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    std::thread::scope(|both| {
+        both.spawn(|| {
+            let began = Instant::now();
+            while !waits.exists() && began.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            // A minute goes by.
+            let aged = rusqlite::Connection::open(desk.db()).unwrap().execute(
+                "UPDATE posted_tags SET created_at = created_at - 60 WHERE status = 'pending'",
+                [],
+            );
+            std::fs::write(&go, "").unwrap();
+            assert_eq!(aged.unwrap(), 1);
+        });
+        let said = post(&desk, &review, &bin, &remote).code(2);
+        let said: Value = serde_json::from_slice(&said.get_output().stdout).unwrap();
+        assert_eq!(said["error"]["code"], "post_too_late", "{said}");
+    });
+    assert!(!bin.join("payload.json").exists(), "the review was sent");
+
+    // The screenshot is up, and the same approval posts.
+    post(&desk, &review, &bin, &remote).success();
+    assert!(sent(&bin)["body"].as_str().unwrap().contains(RAW));
+    let rows = desk.store().posted_tags(review.parse().unwrap()).unwrap();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+}

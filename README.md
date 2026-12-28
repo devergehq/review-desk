@@ -838,6 +838,11 @@ carrying that attempt's tag. If it finds one, it records that review as posted a
 nothing. If not, it marks the attempt `failed` and posts afresh. Every attempt gets a new
 salt.
 
+**No earlier attempt can still send by then.** `gh` is killed after 60 seconds, by a small
+process of its own, so also when Review Desk itself was killed meanwhile, and at the latest 110
+seconds after the attempt began. When uploading the screenshots has taken more than 50 seconds,
+the review is not sent at all, and the post fails with `post_too_late` (DEV-2082).
+
 **A thread whose line was measured on another commit is refused** with `thread_off_head`.
 Every comment is pinned to the head, so such a line could land on the wrong code.
 

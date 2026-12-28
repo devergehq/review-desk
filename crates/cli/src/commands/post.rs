@@ -39,7 +39,7 @@ use review_desk_store::{tag, PostBasis, PostRequest, PostedTag, Store};
 use serde_json::json;
 
 use crate::assets::Committed;
-use crate::error::Result;
+use crate::error::{CliError, Result};
 use crate::input::read_text;
 use crate::report::Report;
 
@@ -67,11 +67,18 @@ pub struct PostArgs {
 /// request, in seconds.
 ///
 /// **Younger than this, it may still be in flight** in another process, and a lookup that
-/// missed it would mark a live call failed and let a second one start. Every write is killed
-/// at [`POST_DEADLINE`], so an attempt older than this has certainly finished one way or the
-/// other; the assertion below keeps the two in that order.
+/// missed it would mark a live call failed and let a second one start. So an attempt older than
+/// this must have finished one way or the other, also when the process that made it was killed:
+/// nothing is sent after [`SEND_UNTIL`], and `gh` has a keeper of its own that sees to it.
 const RECONCILE_AFTER: i64 = 120;
-const _: () = assert!(RECONCILE_AFTER as u64 >= 2 * POST_DEADLINE.as_secs());
+
+/// How old an attempt may be when its `gh` is killed at the latest, in seconds.
+const SEND_UNTIL: i64 = 110;
+
+/// How old it may be when `gh` starts, so that `gh` has all of its [`POST_DEADLINE`]. The
+/// screenshots are uploaded before that, which can take any time.
+const START_UNTIL: i64 = SEND_UNTIL - POST_DEADLINE.as_secs() as i64;
+const _: () = assert!(SEND_UNTIL < RECONCILE_AFTER && START_UNTIL >= 30);
 
 /// What a session brings along when it posts.
 pub(crate) struct Brought {
@@ -244,6 +251,17 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
         }
     };
 
+    // Asked of the record: another post may have taken this attempt for dead meanwhile.
+    let made = store
+        .pending_post(id)?
+        .filter(|attempt| attempt.id == pending.tag_id)
+        .ok_or(CliError::TooLate)?
+        .created_at;
+    if review_desk_store::now() - made > START_UNTIL {
+        store.fail_post(pending.tag_id, &CliError::TooLate.to_string())?;
+        return Err(CliError::TooLate);
+    }
+
     let payload = json!({
         "commit_id": pending.review.head_sha,
         "event": pending.event.as_str().to_ascii_uppercase(),
@@ -264,6 +282,7 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
         &pending.review.repo,
         pending.review.pr,
         &payload.to_string(),
+        made + SEND_UNTIL,
     ) {
         Ok(github_review_id) => store.finish_post(pending.tag_id, &github_review_id)?,
         // **Only a call GitHub certainly refused is `failed`.** A 4xx, or `gh` missing or
