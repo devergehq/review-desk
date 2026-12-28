@@ -94,8 +94,8 @@ const whyNot = computed(() => {
       + 'author has pushed past.'
   }
   if (why.reason === 'older_on_github') {
-    return 'This review is already on GitHub, so there is nothing for a confirmation to let '
-      + 'through. The next commit starts a new round.'
+    return 'This review is already on GitHub, so there is nothing left to confirm. The next '
+      + 'commit starts a new round.'
   }
   const day = dayLabel(why.at ?? null)
   return `The pull request ${why.how}${day ? ` on ${day}` : ''}. Nothing more will be `
