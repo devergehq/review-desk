@@ -244,7 +244,7 @@ function signOff(read: ReadAt | undefined): { label: string, note: string, under
  * | Replies in, with replies waiting that no answer here would be taken on | Read F3's reply, or Read 2 replies | the same |
  *
  * Every other state is nothing for the developer to do, so no action: a session working
- * or awaited (*Being written*, *Waiting for a session*), a review posted and quiet, and the
+ * or awaited (*Being written*, *Waiting for an agent*), a review posted and quiet, and the
  * ways off the desk (*Merged*, *Closed*, *Dismissed*, *Out of play*, *Superseded* — a round a
  * later one replaced, whose work is the later round's).
  *

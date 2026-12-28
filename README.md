@@ -823,10 +823,16 @@ It does these steps in order, and stops at the first one that fails:
    hash and the revision that DEV-1346 records at sign-off, and compares them with the
    draft now. A draft that moved is refused with `changed_since_shown`.
 2. It commits a `pending` row in `posted_tags` **before** it calls GitHub.
-3. It sends the body, the threads, the event and `commit_id`, pinned to the reviewed head,
+3. Directly before it sends, it asks GitHub once at which commit the pull request is, and looks
+   once more whether the approval still stands (DEV-2072). Another commit: nothing is sent, and
+   the round moves to that commit and loses its sign-off, as it does with `review open`. The
+   newest commit recorded with `--diff-unchanged` is no other commit. No answer: nothing is
+   sent, the approval stays, and the post fails with `head_unknown`. An approval taken back or
+   given to another draft: nothing is sent.
+4. It sends the body, the threads, the event and `commit_id`, pinned to the reviewed head,
    in one `POST repos/<repo>/pulls/<n>/reviews`. **The tag is already at the end of the
    body**, so no edit follows the post.
-4. It marks the row `posted` with the GitHub review id, which marks the draft `posted` in
+5. It marks the row `posted` with the GitHub review id, which marks the draft `posted` in
    the same transaction. **Only a call GitHub certainly refused is marked `failed`**: a 4xx,
    or `gh` missing or logged out. A failed row has no `github_review_id`.
 
@@ -842,6 +848,14 @@ salt.
 process of its own, so also when Review Desk itself was killed meanwhile, and at the latest 110
 seconds after the attempt began. When uploading the screenshots has taken more than 50 seconds,
 the review is not sent at all, and the post fails with `post_too_late` (DEV-2082).
+
+**An approval can still end while GitHub is being sent the review**, too late to stop it. Then
+the answer says so, with the link (`posted_after_approval_ended`). The record keeps the review's
+id and the draft is not marked posted, because its text can be a newer one. Nothing more of that
+round can be approved or posted, by `draft handover` neither (`older_on_github`): the way on is to
+edit the review on GitHub, or the next commit, which starts a new round. When GitHub has the
+review and the record cannot be written, the answer is `posted_not_recorded`, and the next post
+after two minutes finds the review and records it.
 
 **A thread whose line was measured on another commit is refused** with `thread_off_head`.
 Every comment is pinned to the head, so such a line could land on the wrong code.

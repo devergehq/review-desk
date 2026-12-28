@@ -232,4 +232,11 @@ describe('the sidebar and the header agree', () => {
     expect(stateOfReview({ ...source(), not_for_signing: { reason: 'superseded', by_round: 2 } }))
       .toBe('superseded')
   })
+
+  /* DEV-2072: the draft on the page is newer than the review on GitHub. */
+  it('says posted when an older version of the draft is on GitHub', () => {
+    expect(stateOfReview({
+      ...source(), draft_status: 'ready', not_for_signing: { reason: 'older_on_github' },
+    })).toBe('posted')
+  })
 })

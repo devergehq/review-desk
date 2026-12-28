@@ -93,6 +93,10 @@ const whyNot = computed(() => {
       + 'session is working on. Confirming this one would ask for work on a commit the '
       + 'author has pushed past.'
   }
+  if (why.reason === 'older_on_github') {
+    return 'This review is already on GitHub, so there is nothing for a confirmation to let '
+      + 'through. The next commit starts a new round.'
+  }
   const day = dayLabel(why.at ?? null)
   return `The pull request ${why.how}${day ? ` on ${day}` : ''}. Nothing more will be `
     + 'posted on it, so there is nothing for a confirmation to let through.'

@@ -456,6 +456,10 @@ function notForSigning(detail: ReviewDetail): NotForSigning | null {
   if (newest > detail.review.round && !isPostedReview(detail)) {
     return { reason: 'superseded', by_round: newest }
   }
+  const draft = draftById(detail.review.id)?.draft
+  if (draft && draft.posted_at == null && detail.review.github_review_id != null) {
+    return { reason: 'older_on_github' }
+  }
   return null
 }
 
@@ -1431,7 +1435,7 @@ function refuseIfDismissed(id: number, act: string): void {
   if (!detail) throw notFound(`review ${id}`)
 
   /*
-   * **The three reasons, from the one value the draft page also draws.** DEV-957 adds the
+   * **The reasons, from the one value the draft page also draws.** DEV-957 adds the
    * second and third, and the reason generalises exactly: each of these four acts is an
    * item in `work list`, and a finished or superseded review is in no work list — so
    * performing one would be the developer signing something off that nothing will ever act
@@ -1458,6 +1462,12 @@ function refuseIfDismissed(id: number, act: string): void {
       `Review ${id} is round ${detail.review.round}, and round ${why.by_round} of the same `
       + `pull request is newer, so nothing would come of ${act}: this round was never `
       + `posted and the newest round is the one that can be.`,
+    )
+  }
+  if (why?.reason === 'older_on_github') {
+    throw conflict(
+      `An older version of review ${id} is on GitHub, so nothing would come of ${act}. Edit `
+      + 'the review on GitHub, or wait for the next commit, which starts a new round.',
     )
   }
 }

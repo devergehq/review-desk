@@ -269,7 +269,7 @@ test.describe('the whole path, on a seeded database', () => {
     ).toBeVisible()
     const unstarted = page.locator('.queue-line').filter({ hasText: '#777' })
     await expect(unstarted).toHaveCount(1)
-    await expect(unstarted).toContainText('Waiting for a session')
+    await expect(unstarted).toContainText('Waiting for an agent')
     await expect(unstarted).toContainText('no session is working on it')
     await expect(unstarted.locator('.row')).toHaveAttribute(
       'href',
@@ -727,7 +727,7 @@ test.describe('the whole path, on a seeded database', () => {
      */
     const waived = page.locator('.queue-line').filter({ hasText: '#418' })
     await expect(waived).toHaveCount(1)
-    await expect(waived).toContainText('Waiting for a session')
+    await expect(waived).toContainText('Waiting for an agent')
     await expect(
       page.locator('#panel-waiting .queue-line').filter({ hasText: '#418' }),
     ).toHaveCount(0)

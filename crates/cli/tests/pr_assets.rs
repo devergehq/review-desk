@@ -130,7 +130,7 @@ fn fake_gh(dir: &Path) -> PathBuf {
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\n/bin/cat > '{}/payload.json'\necho '{{\"id\": 77, \"state\": \"CHANGES_REQUESTED\"}}'\n",
+            "#!/bin/sh\ncase \"$*\" in */reviews*) ;; 'api repos/'*/pulls/*)\necho '{{\"state\": \"open\", \"head\": {{\"sha\": \"{HEAD}\"}}}}'; exit 0;; esac\n/bin/cat > '{}/payload.json'\necho '{{\"id\": 77, \"state\": \"CHANGES_REQUESTED\"}}'\n",
             bin.display()
         ),
     )
@@ -514,16 +514,12 @@ fn a_review_is_not_sent_when_its_screenshots_took_too_long() {
     }
 }
 
+/// A `git` in `bin` that waits at its first call until it may go on: the file that says that it
+/// waits, and the one that lets it go on.
 #[cfg(unix)]
-fn the_upload_takes_a_minute(by_tool: bool) {
+fn git_that_waits(bin: &Path) -> (PathBuf, PathBuf) {
     use std::os::unix::fs::PermissionsExt;
-    use std::time::{Duration, Instant};
 
-    let desk = Desk::new();
-    let remote = bare(&desk);
-    let (review, _) = signed_off(&desk);
-    let bin = fake_gh(desk.dir());
-    // A `git` that waits at its first call until it may go on.
     let (waits, go) = (bin.join("waits"), bin.join("go"));
     let script = bin.join("git");
     std::fs::write(
@@ -537,6 +533,50 @@ fn the_upload_takes_a_minute(by_tool: bool) {
     )
     .unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (waits, go)
+}
+
+/// The user takes the approval back while the screenshots are uploaded: the review is not sent
+/// (DEV-2072).
+#[cfg(unix)]
+#[test]
+fn an_approval_taken_back_during_the_upload_stops_the_post() {
+    use std::time::{Duration, Instant};
+
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, _) = signed_off(&desk);
+    let bin = fake_gh(desk.dir());
+    let (waits, go) = git_that_waits(&bin);
+    std::thread::scope(|both| {
+        both.spawn(|| {
+            let began = Instant::now();
+            while !waits.exists() && began.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let store = desk.store();
+            let id = review.parse().unwrap();
+            let shown = store.draft_shown(id).unwrap();
+            let back = store.send_back_draft(id, "Wait.", &shown);
+            std::fs::write(&go, "").unwrap();
+            back.unwrap();
+        });
+        let said = post(&desk, &review, &bin, &remote).code(1);
+        let said: Value = serde_json::from_slice(&said.get_output().stdout).unwrap();
+        assert_eq!(said["error"]["code"], "draft_status", "{said}");
+    });
+    assert!(!bin.join("payload.json").exists(), "the review was sent");
+}
+
+#[cfg(unix)]
+fn the_upload_takes_a_minute(by_tool: bool) {
+    use std::time::{Duration, Instant};
+
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, _) = signed_off(&desk);
+    let bin = fake_gh(desk.dir());
+    let (waits, go) = git_that_waits(&bin);
 
     std::thread::scope(|both| {
         both.spawn(|| {

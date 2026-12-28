@@ -4,7 +4,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 
 import { resetDesk, useReviewDesk } from '../app/composables/useReviewDesk'
-import { loadSource } from '../app/data/sample'
+import { currentSource, loadSource } from '../app/data/sample'
 
 import Draft from '../app/pages/reviews/[id]/draft.vue'
 import Reviews from '../app/components/ReviewsList.vue'
@@ -447,6 +447,26 @@ describe('the draft page of a review that cannot be posted', () => {
     expect(page.text()).toContain('Not posted — superseded by round 2')
     expect(page.text()).toContain('The author pushed past the commit')
     expect(page.findAll('button').map(one => one.text()).some(label => label.startsWith('Sign off'))).toBe(false)
+  })
+
+  /* DEV-2072: its approval ended while it was being sent, so the draft here is a newer one. */
+  it('offers no sign-off while an older version is on GitHub, and links to it', async () => {
+    const source = currentSource()
+    source.reviews.find(one => one.review.id === 61)!.review.github_review_id = '4140231301'
+    const page = await draftOf(61)
+    expect(page.text()).toContain(
+      'An older version of this review is already on GitHub, so this one cannot be posted. '
+      + 'Edit the review on GitHub, or wait for the next commit, which starts a new round.',
+    )
+    const link = page.find('a[href="https://github.com/globex/portal/pull/2316#pullrequestreview-4140231301"]')
+    expect(link.text()).toBe('Open it on GitHub')
+    expect(page.findAll('button').map(one => one.text()).some(label => label.startsWith('Sign off'))).toBe(false)
+
+    const refused = await useReviewDesk().approveDraft(61, 'comment')
+    expect(refused.error?.message).toContain('older version')
+
+    source.drafts.find(one => one.draft.review_id === 61)!.draft.status = 'approved'
+    expect((await draftOf(61)).text()).toContain('Signed off, but it cannot be posted: an older version')
   })
 
   it('says the pull request merged on a round that is both merged and superseded', async () => {

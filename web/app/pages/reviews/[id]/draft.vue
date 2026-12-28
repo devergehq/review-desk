@@ -597,7 +597,13 @@ function offTheDesk(data: DraftDetail): boolean {
  * when it does not: GitHub does not always give a time, and a date nobody holds must not
  * be invented — `dayLabel` returns null and the clause is left out.
  */
-function notForSigningLine(why: NotForSigning): string {
+function notForSigningLine(why: NotForSigning, data: DraftDetail): string {
+  if (why.reason === 'older_on_github') {
+    const next = 'Edit the review on GitHub, or wait for the next commit, which starts a new round.'
+    return data.draft.status === 'approved'
+      ? `Signed off, but it cannot be posted: an older version of this review is already on GitHub. ${next}`
+      : `An older version of this review is already on GitHub, so this one cannot be posted. ${next}`
+  }
   if (why.reason === 'dismissed') {
     return 'Not posted — you dismissed this review. Bring it back from the Reviews list '
       + 'if it should be posted after all.'
@@ -611,6 +617,13 @@ function notForSigningLine(why: NotForSigning): string {
   const when = day ? ` on ${day}` : ''
   return `Not posted — the pull request ${why.how}${when}. No round of it can be posted `
     + 'now, so this draft stays as it is on the record.'
+}
+
+/** Where the older version of this draft is on GitHub, or null when there is none. */
+function olderOnGithub(data: DraftDetail): string | null {
+  return notForSigning(data)?.reason === 'older_on_github'
+    ? postedReview(data.review)?.href ?? null
+    : null
 }
 
 /**
@@ -975,7 +988,7 @@ function statusLine(data: DraftDetail): string {
    * the same breath — see the panel below.
    */
   const why = notForSigning(data)
-  if (why) return notForSigningLine(why)
+  if (why) return notForSigningLine(why, data)
   if (draft.status === 'approved' && data.body_is_stale) {
     /*
      * **The one state the session cannot post**, and the page has to say so: this body was
@@ -1418,7 +1431,13 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                       Nothing to sign off
                     </p>
                     <p class="rd-note">
-                      {{ notForSigningLine(notForSigning(data)!) }}
+                      {{ notForSigningLine(notForSigning(data)!, data) }}
+                      <a
+                        v-if="olderOnGithub(data)"
+                        :href="olderOnGithub(data)!"
+                        target="_blank"
+                        rel="noreferrer"
+                      >Open it on GitHub</a>
                     </p>
                     <p class="rd-meta foot">
                       The draft, the findings and your decisions are all still on the

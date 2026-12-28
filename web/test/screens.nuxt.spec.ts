@@ -3072,7 +3072,7 @@ describe('a pull request nobody has picked up', () => {
     expect(drawn, 'the untouched round, and the request nothing has opened')
       .toHaveLength(2)
     const round = drawn.find(row => row.text().includes('#421'))!
-    expect(round.text()).toContain('Waiting for a session')
+    expect(round.text()).toContain('Waiting for an agent')
     expect(round.text()).toContain('no session is working on it')
     /*
      * **The row links the round**, which is the newest and the only one this group holds

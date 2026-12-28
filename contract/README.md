@@ -145,7 +145,7 @@ repository" apart from its number), and these fixed sentences —
 - "Saved as feedback when you approve. Three edits of the same kind become a proposed rule."
 - "The review session posts it under your name, with no bot banner."
 - "written before the diff was read"
-- "Waiting for a session", and beside it either "no session is working on it" or "no round
+- "Waiting for an agent", and beside it either "no session is working on it" or "no round
   has been opened", on a row the queue draws under "Requested, not started" — the group is
   *no other group holds this*, so there is no field for the row to word itself from and
   none is wanted. **Which of the two sentences is a reading of `review_id`**: a round
