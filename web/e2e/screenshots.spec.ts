@@ -694,7 +694,7 @@ test.describe('waiting for the session that posts it', () => {
     await page.locator('label.verdict-segment', { hasText: 'Request changes' }).click()
     await page.getByRole('button', { name: 'Sign off and post' }).click()
     /* The status line, which is drawn; the live region is hidden and always was 1px. */
-    await expect(page.getByText('— waiting for the session to post it.')).toBeVisible()
+    await expect(page.getByText('— waiting for an agent to post it.')).toBeVisible()
   }
 
   /**

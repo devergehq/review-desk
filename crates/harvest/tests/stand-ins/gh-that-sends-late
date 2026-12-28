@@ -1,0 +1,11 @@
+#!/bin/sh
+# A `gh` that sends what it was given only after 8 s, for the test in src/gh.rs.
+/bin/cat > /dev/null
+[ -n "$SENT" ] || exit 1
+/bin/sleep 8 &
+# Open for as long as this program lives, so that a test can tell when it is gone. After the
+# start of `sleep`, which must not have it too.
+[ -p "$SENT.alive" ] && exec 3> "$SENT.alive"
+: > "$SENT.started"
+wait
+: > "$SENT"

@@ -125,13 +125,19 @@ const actionShape = computed<'act' | 'link' | 'none'>(() => {
   return 'link'
 })
 
-/** The act's label, from the one function that words the action. */
-const actLabel = computed(() => primaryAction(
+/** The act's words, from the one function that words the action. */
+const signingOff = computed(() => primaryAction(
   review.value.id,
   'draft_ready',
   [],
   { round: review.value.round, head: review.value.head_sha },
-)?.label ?? '')
+))
+
+/**
+ * What describes the button to a reader: why it is disabled, while the page draws a sentence
+ * for that, and otherwise the line under it.
+ */
+const describedBy = computed(() => (props.act?.disabled && props.act.describedBy) || 'action-under')
 
 /**
  * The facts line, each fact only when the record holds it.
@@ -234,19 +240,31 @@ const tabs = computed(() =>
         **On its own tab the action is the act** — DEV-1329's sign-off, with the gates the
         Draft page decides. `type="button"`, and the same class, so it is the same control
         to look at and the one control to press.
+
+        **Under it, what the press allows** (DEV-2072): from then on an agent may post.
       -->
-      <button
+      <div
         v-if="actionShape === 'act' && act"
-        type="button"
-        class="action"
-        data-testid="primary-action"
-        :disabled="act.disabled"
-        :aria-describedby="act.disabled && act.describedBy ? act.describedBy : undefined"
-        @click="act.press"
+        class="pressed-here"
       >
-        {{ act.working ? 'Working…' : actLabel }}
-        <span aria-hidden="true">→</span>
-      </button>
+        <button
+          type="button"
+          class="action"
+          data-testid="primary-action"
+          :disabled="act.disabled"
+          :aria-describedby="describedBy"
+          @click="act.press"
+        >
+          {{ act.working ? 'Working…' : signingOff?.label }}
+          <span aria-hidden="true">→</span>
+        </button>
+        <p
+          id="action-under"
+          class="action-under rd-meta"
+        >
+          {{ signingOff?.under }}
+        </p>
+      </div>
       <NuxtLink
         v-else-if="actionShape === 'link' && action"
         class="action"
@@ -422,6 +440,25 @@ const tabs = computed(() =>
   }
 }
 
+/* The button and the words under it: 44 and two lines of 16 with a 4px gap, inside the
+   header's 120. */
+.pressed-here {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-end;
+}
+
+.action-under {
+  /* As wide as the button and never wider: the title beside them needs the room. */
+  width: 0;
+  min-width: 100%;
+  margin: 0;
+  line-height: 16px;
+  text-align: right;
+}
+
 /* The act drawn as a button on its own tab (DEV-1329): the same look as the link. */
 button.action {
   border: 0;
@@ -480,6 +517,16 @@ button.action:disabled {
   .head {
     flex-direction: column;
     gap: 10px;
+  }
+
+  .pressed-here {
+    align-items: flex-start;
+  }
+
+  /* On a line of its own here, so nothing is beside it. */
+  .action-under {
+    width: auto;
+    text-align: left;
   }
 
   .name {

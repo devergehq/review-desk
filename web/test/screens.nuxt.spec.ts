@@ -2219,6 +2219,10 @@ describe('the draft preview', () => {
 
     expect(signOff(page).exists()).toBe(true)
     expect(signOff(page).text()).toContain('Sign off and post')
+    /* DEV-2072: what the press allows is said where it is pressed, and described to a reader. */
+    const under = page.find('.action-under')
+    expect(under.text()).toBe('An agent may post it as soon as you sign off.')
+    expect(signOff(page).attributes('aria-describedby')).toBe(under.attributes('id'))
     expect(page.find('[data-testid="review-header"]').classes()).toContain('review-header--pinned')
     expect(page.findAll('button').filter(one => one.text().startsWith('Sign off'))).toHaveLength(1)
     expect(aside.findAll('button').some(one => one.text().startsWith('Sign off'))).toBe(false)
@@ -2327,9 +2331,9 @@ describe('the draft preview', () => {
     await settle(page)
 
     expect(page.text()).toContain(
-      'Signed off. Will be posted as "Comment" — waiting for the session to post it.',
+      'Signed off. Will be posted as "Comment" — waiting for an agent to post it.',
     )
-    expect(page.text()).toContain('The review session posts it under your name')
+    expect(page.text()).toContain('An agent posts it under your name')
     expect(signOff(page).exists()).toBe(false)
     expect(page.findAll('button').some(one => one.text().startsWith('Sign off'))).toBe(false)
   })
@@ -2426,7 +2430,7 @@ describe('the draft preview', () => {
     expect(signOff(page).text()).toContain('Sign off round 2 and post')
     expect(page.find('[data-testid="since-round"]').text()).toContain('Since round 1')
     expect(page.find('[data-testid="since-round"]').text()).toContain('F1 asked again.')
-    expect(page.find('.sign-off-note').text()).toContain('The review session posts round 2 under your name')
+    expect(page.find('.sign-off-note').text()).toContain('An agent posts round 2 under your name')
 
     expect(page.findAll('[role="tab"]').map(one => one.text())).toContain('Changes since round 1')
     await viewTab(page, 'Changes since round 1').trigger('click')
@@ -3068,7 +3072,7 @@ describe('a pull request nobody has picked up', () => {
     expect(drawn, 'the untouched round, and the request nothing has opened')
       .toHaveLength(2)
     const round = drawn.find(row => row.text().includes('#421'))!
-    expect(round.text()).toContain('Waiting for a session')
+    expect(round.text()).toContain('Waiting for an agent')
     expect(round.text()).toContain('no session is working on it')
     /*
      * **The row links the round**, which is the newest and the only one this group holds

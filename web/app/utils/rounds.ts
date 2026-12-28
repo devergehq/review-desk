@@ -272,7 +272,8 @@ function standingOf(round: RoundSummary, rounds: RoundSummary[], live: boolean):
  * `not_for_signing` is the answer because its three reasons are asked in a fixed order
  * (`Store::not_for_signing`): **dismissed first, then finished, then superseded.** So null
  * means none of the three, and `superseded` means the first two were asked and refused — a
- * newer round exists on a pull request that has not merged, closed or been dismissed. Both
+ * newer round exists on a pull request that has not merged, closed or been dismissed.
+ * `older_on_github` is asked last of all (DEV-2072), so it means the same. All of them
  * say the pull request is live.
  *
  * `dismissed` says nothing either way, and that is the correction a review of this branch
@@ -292,7 +293,7 @@ function standingOf(round: RoundSummary, rounds: RoundSummary[], live: boolean):
  */
 function inPlay(detail: ReviewDetail): boolean {
   const reason = detail.not_for_signing?.reason
-  return reason == null || reason === 'superseded'
+  return reason == null || reason === 'superseded' || reason === 'older_on_github'
 }
 
 /** Which round this is of how many, or `null` where there is only the one. */

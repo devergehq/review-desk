@@ -48,13 +48,13 @@ export type ReviewState
  * The words, written once.
  *
  * `Brief ready`, `Draft ready`, `Posted` and `Replies in` are the S screens' own words — the
- * S2 header's pill and the stages of *Where it stands*. `Waiting for a session` is the
+ * S2 header's pill and the stages of *Where it stands*. `Waiting for an agent` is the
  * queue's own word for the same rows. The rest are the plainest words for states the S
  * screens do not draw, and the PR that added them lists them under *Departs from the design*.
  */
 export const STATE_WORDS: Record<ReviewState, string> = {
   not_started: 'Not started',
-  waiting_for_session: 'Waiting for a session',
+  waiting_for_session: 'Waiting for an agent',
   being_written: 'Being written',
   brief_ready: 'Brief ready',
   draft_ready: 'Draft ready',
@@ -142,6 +142,9 @@ export function stateOfReview(detail: StateSource, listed?: ListedAs | null): Re
   if (ended === 'merged') return 'merged'
   if (ended === 'closed') return 'closed'
   if (stop?.reason === 'superseded') return 'superseded'
+
+  /* On GitHub, though with an older text than the draft on the page: DEV-2072. */
+  if (stop?.reason === 'older_on_github') return 'posted'
 
   if (brief && brief.confirmation_required && !brief.confirmed) return 'brief_ready'
   if (draftStatus === 'ready') return 'draft_ready'

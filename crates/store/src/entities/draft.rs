@@ -330,9 +330,10 @@ impl Store {
         shown: &DraftShown,
     ) -> Result<Draft> {
         only_the_developer(by, "approve a draft")?;
-        self.refuse_if_dismissed(review_id, "approving its draft")?;
 
+        // The refusal inside the transaction: a post that ends just now can be what refuses.
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        self.refuse_if_dismissed(review_id, "approving its draft")?;
         let draft = self.get_draft(review_id)?;
 
         // The same approval twice is one approval, so the second one writes no draft
@@ -498,6 +499,7 @@ impl Store {
         }
 
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        self.refuse_if_older_on_github(review_id, "reporting this draft as posted")?;
         self.record_posted(review_id, github_review_id)?;
         tx.commit()?;
         self.get_draft(review_id)

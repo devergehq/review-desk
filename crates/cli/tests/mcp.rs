@@ -1,8 +1,8 @@
-//! `review-desk mcp`: eight tools that do what a session's commands do, and nothing that is
+//! `review-desk mcp`: nine tools that do what a session's commands do, and nothing that is
 //! the developer's alone.
 //!
-//! Two walls keep that true. The first reads the source for the functions that sign off,
-//! decide or post. The second calls every tool on a review with the developer's sign-offs and
+//! Two walls keep that true. The first reads the source for the functions that sign off
+//! or decide, and for the store's own steps of a post, which only `review-desk post` takes. The second calls every tool on a review with the developer's sign-offs and
 //! decisions on it, and compares all of them before and after.
 
 mod common;
@@ -269,6 +269,11 @@ fn every_call(id: i64) -> Vec<(&'static str, Value)> {
             json!({ "review": id, "add": [a_finding("fifth")], "change": [{ "finding": 4, "disposition": "held_back", "reason": "small" }] }),
         ),
         ("review_draft", json!({ "review": id, "blocks": blocks() })),
+        // Refused: no draft here is approved. `tests/post.rs` has the ones that are.
+        (
+            "review_post",
+            json!({ "review": id, "session": "session-1" }),
+        ),
         (
             "review_message",
             json!({ "review": id, "step": "draft", "body": "The draft is ready." }),
@@ -311,7 +316,12 @@ fn no_tool_adds_a_sign_off_or_changes_a_choice() {
         } else {
             given
         };
-        done(&desk, tool, given);
+        if tool == "review_post" {
+            let said = refused(&desk, tool, given);
+            assert!(said.contains("has not approved"), "{said}");
+        } else {
+            done(&desk, tool, given);
+        }
         assert_eq!(theirs(&desk, id), before, "{tool} changed what is theirs");
         called.insert(tool.to_string());
     }
@@ -1073,7 +1083,7 @@ fn the_definitions_keep_to_the_agreement() {
 
     let desk = Desk::new();
     let tools = tools(&desk);
-    assert_eq!(tools.len(), 8);
+    assert_eq!(tools.len(), 9);
     for tool in &tools {
         let name = tool["name"].as_str().unwrap();
         assert!(name.starts_with("review_"), "{name}");
@@ -1151,7 +1161,7 @@ fn it_speaks_the_protocol() {
     assert_eq!(hello["protocolVersion"], "2025-03-26");
     assert_eq!(hello["serverInfo"]["name"], "review-desk");
     let introduction = hello["instructions"].as_str().unwrap().chars().count();
-    assert!(introduction < 1350, "{introduction}");
+    assert!(introduction < 1280, "{introduction}");
     assert_eq!(answers[1]["error"]["code"], -32700);
     assert_eq!(answers[2]["result"], json!({}));
     assert_eq!(answers[3]["error"]["code"], -32601);

@@ -39,6 +39,8 @@
 pub mod change;
 pub mod gh;
 pub mod github;
+#[cfg(unix)]
+mod keeper;
 pub mod patch;
 pub mod recorded;
 pub mod rounds;

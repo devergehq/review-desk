@@ -145,6 +145,19 @@ pub enum StoreError {
         act: &'static str,
     },
 
+    /// This round's review went to GitHub before its approval ended, so nothing more of it can
+    /// be posted (DEV-2072).
+    #[error(
+        "review {review_id} is on GitHub as review {github_review_id}, sent before its approval \
+         ended, so nothing would come of {act}. Edit the review on GitHub, or wait for the next commit, \
+         which starts a new round"
+    )]
+    OlderOnGithub {
+        review_id: i64,
+        github_review_id: String,
+        act: &'static str,
+    },
+
     /// A review that is not dismissed cannot be brought back.
     #[error("review {review_id} is not dismissed, so there is nothing to bring back")]
     NotDismissed { review_id: i64 },
@@ -426,6 +439,7 @@ impl StoreError {
             StoreError::DismissedReview { .. } => "dismissed_review",
             StoreError::FinishedReview { .. } => "finished_review",
             StoreError::SupersededRound { .. } => "superseded_round",
+            StoreError::OlderOnGithub { .. } => "older_on_github",
             StoreError::NotDismissed { .. } => "not_dismissed",
             StoreError::ReviewStarted { .. } => "review_started",
             StoreError::ShownMoved { .. } => "changed_since_shown",
@@ -467,6 +481,7 @@ impl StoreError {
                 | StoreError::DismissedReview { .. }
                 | StoreError::FinishedReview { .. }
                 | StoreError::SupersededRound { .. }
+                | StoreError::OlderOnGithub { .. }
                 | StoreError::NotDismissed { .. }
                 | StoreError::ReviewStarted { .. }
                 | StoreError::ShownMoved { .. }

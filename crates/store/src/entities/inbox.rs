@@ -159,6 +159,14 @@ pub(super) const IN_PLAY: &str = concat!(
 pub(super) const NEWEST_ROUND: &str = "v.round = (SELECT MAX(round) FROM reviews
                    WHERE repo = v.repo AND pr = v.pr)";
 
+/// Whether an older version of this round's draft is on GitHub, as a SQL expression: the same
+/// question as [`Store::older_on_github`]. Its draft waits for nobody, because nothing more of
+/// the round can be posted.
+pub(super) const OLDER_ON_GITHUB: &str = "EXISTS (SELECT 1 FROM posted_tags older
+                   JOIN drafts held ON held.review_id = older.review_id
+                   WHERE older.review_id = v.id AND older.status = 'posted'
+                     AND held.posted_at IS NULL)";
+
 /// The commit a `code_changed_after` outcome says the change is at, as a SQL expression
 /// over an outcome aliased `o`.
 ///
@@ -474,6 +482,7 @@ impl Store {
             "SELECT {REVIEW_COLUMNS} FROM reviews v
              JOIN drafts d ON d.review_id = v.id
              WHERE d.status = ?1
+               AND NOT {OLDER_ON_GITHUB}
                AND {IN_PLAY}
                AND {NEWEST_ROUND}
                AND (?2 IS NULL OR v.repo = ?2)

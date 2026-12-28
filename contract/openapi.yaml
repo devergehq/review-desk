@@ -2969,15 +2969,19 @@ components:
         `POST …/brief/confirm` and `POST …/nit-ticket` all answer `409` for exactly the
         reviews this is non-null for.
 
-        The three reasons carry what the sentence needs and nothing more.
+        The reasons carry what the sentence needs and nothing more.
       properties:
         reason:
           type: string
-          enum: [dismissed, finished, superseded]
+          enum: [dismissed, finished, superseded, older_on_github]
           description: |
             `dismissed` — the developer took it out of play. `finished` — its pull request
             merged or closed. `superseded` — a newer round of the same pull request exists
             and this round was never posted, so it can never be the review that posts.
+            `older_on_github` — this round's review went to GitHub before its approval
+            ended, so nothing more of the round can be posted. The draft can still be the
+            text that was sent, or a newer one. `review.github_review_id` says which review
+            that is, and the next commit starts a new round.
 
             **The order they are asked in is the order they are listed in**, and each
             ordering is a decision. Dismissed before finished: a dismissed review that

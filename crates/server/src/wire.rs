@@ -239,7 +239,7 @@ pub fn review_list_item(at: &ReviewAtStep) -> Value {
 /// The contract's `NotForSigning`: why a draft may not be signed off, or null.
 ///
 /// **The page's sentence and the API's refusal come off one value**, which is what stops
-/// a screen offering a sign-off the API refuses. The three reasons carry what the sentence
+/// a screen offering a sign-off the API refuses. The reasons carry what the sentence
 /// needs and nothing more: the merge needs the word GitHub used and the day, and a
 /// supersession needs the round that can still post.
 pub fn not_for_signing(why: Option<NotForSigning>) -> Value {
@@ -255,6 +255,7 @@ pub fn not_for_signing(why: Option<NotForSigning>) -> Value {
             "reason": "superseded",
             "by_round": by_round,
         }),
+        Some(NotForSigning::OlderOnGithub) => json!({ "reason": "older_on_github" }),
     }
 }
 

@@ -130,7 +130,7 @@ fn fake_gh(dir: &Path) -> PathBuf {
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\n/bin/cat > '{}/payload.json'\necho '{{\"id\": 77, \"state\": \"CHANGES_REQUESTED\"}}'\n",
+            "#!/bin/sh\ncase \"$*\" in */reviews*) ;; 'api repos/'*/pulls/*)\necho '{{\"state\": \"open\", \"head\": {{\"sha\": \"{HEAD}\"}}}}'; exit 0;; esac\n/bin/cat > '{}/payload.json'\necho '{{\"id\": 77, \"state\": \"CHANGES_REQUESTED\"}}'\n",
             bin.display()
         ),
     )
@@ -153,8 +153,10 @@ fn bare(desk: &Desk) -> PathBuf {
     remote
 }
 
-fn post(desk: &Desk, review: &str, bin: &Path, remote: &Path) -> assert_cmd::assert::Assert {
-    desk.command()
+/// `review-desk` with the fake `gh` first on `PATH`, the bare remote, and a name for git.
+fn as_reviewer(desk: &Desk, bin: &Path, remote: &Path) -> assert_cmd::Command {
+    let mut command = desk.command();
+    command
         .env(
             "PATH",
             format!("{}:{}", bin.display(), git_path().display()),
@@ -164,7 +166,12 @@ fn post(desk: &Desk, review: &str, bin: &Path, remote: &Path) -> assert_cmd::ass
         .env("GIT_AUTHOR_NAME", "Reviewer")
         .env("GIT_AUTHOR_EMAIL", "reviewer@example.test")
         .env("GIT_COMMITTER_NAME", "Reviewer")
-        .env("GIT_COMMITTER_EMAIL", "reviewer@example.test")
+        .env("GIT_COMMITTER_EMAIL", "reviewer@example.test");
+    command
+}
+
+fn post(desk: &Desk, review: &str, bin: &Path, remote: &Path) -> assert_cmd::assert::Assert {
+    as_reviewer(desk, bin, remote)
         .args([
             "post",
             review,
@@ -495,4 +502,128 @@ fn a_style_set_in_another_case_reaches_the_reviews_of_that_repository() {
     );
     let shown = desk.json(&["repo", "pr-assets", "--repo", "EXAMPLE/larder"]);
     assert_eq!(shown["pr_assets_folder"], "link");
+}
+
+/// **An upload that takes too long is not followed by the review** (DEV-2082). By then another
+/// post may have looked for this one, not found it, and sent the review itself.
+#[cfg(unix)]
+#[test]
+fn a_review_is_not_sent_when_its_screenshots_took_too_long() {
+    for by_tool in [false, true] {
+        the_upload_takes_a_minute(by_tool);
+    }
+}
+
+/// A `git` in `bin` that waits at its first call until it may go on: the file that says that it
+/// waits, and the one that lets it go on.
+#[cfg(unix)]
+fn git_that_waits(bin: &Path) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (waits, go) = (bin.join("waits"), bin.join("go"));
+    let script = bin.join("git");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\n: > '{}'\nn=0\nwhile [ ! -f '{}' ] && [ $n -lt 300 ]; do /bin/sleep 0.1; n=$((n+1)); done\nexec '{}/git' \"$@\"\n",
+            waits.display(),
+            go.display(),
+            git_path().display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (waits, go)
+}
+
+/// The user takes the approval back while the screenshots are uploaded: the review is not sent
+/// (DEV-2072).
+#[cfg(unix)]
+#[test]
+fn an_approval_taken_back_during_the_upload_stops_the_post() {
+    use std::time::{Duration, Instant};
+
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, _) = signed_off(&desk);
+    let bin = fake_gh(desk.dir());
+    let (waits, go) = git_that_waits(&bin);
+    std::thread::scope(|both| {
+        both.spawn(|| {
+            let began = Instant::now();
+            while !waits.exists() && began.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let store = desk.store();
+            let id = review.parse().unwrap();
+            let shown = store.draft_shown(id).unwrap();
+            let back = store.send_back_draft(id, "Wait.", &shown);
+            std::fs::write(&go, "").unwrap();
+            back.unwrap();
+        });
+        let said = post(&desk, &review, &bin, &remote).code(1);
+        let said: Value = serde_json::from_slice(&said.get_output().stdout).unwrap();
+        assert_eq!(said["error"]["code"], "draft_status", "{said}");
+    });
+    assert!(!bin.join("payload.json").exists(), "the review was sent");
+}
+
+#[cfg(unix)]
+fn the_upload_takes_a_minute(by_tool: bool) {
+    use std::time::{Duration, Instant};
+
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, _) = signed_off(&desk);
+    let bin = fake_gh(desk.dir());
+    let (waits, go) = git_that_waits(&bin);
+
+    std::thread::scope(|both| {
+        both.spawn(|| {
+            let began = Instant::now();
+            while !waits.exists() && began.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            // A minute goes by.
+            let aged = rusqlite::Connection::open(desk.db()).unwrap().execute(
+                "UPDATE posted_tags SET created_at = created_at - 60 WHERE status = 'pending'",
+                [],
+            );
+            std::fs::write(&go, "").unwrap();
+            assert_eq!(aged.unwrap(), 1);
+        });
+        if by_tool {
+            let given = serde_json::json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {
+                    "name": "review_post",
+                    "arguments": { "review": 1, "session": "session-1" },
+                },
+            });
+            let said = as_reviewer(&desk, &bin, &remote)
+                .arg("mcp")
+                .write_stdin(format!("{given}\n"))
+                .assert()
+                .success();
+            let said: Value = serde_json::from_slice(&said.get_output().stdout).unwrap();
+            assert_eq!(said["result"]["isError"], true, "{said}");
+            assert_eq!(
+                said["result"]["content"][0]["text"],
+                "Review 1 was not posted: uploading the screenshots took too long, so the \
+                 review was not sent. They are up now, so the next try is quicker. The approval \
+                 stands, so you can call again."
+            );
+        } else {
+            let said = post(&desk, &review, &bin, &remote).code(2);
+            let said: Value = serde_json::from_slice(&said.get_output().stdout).unwrap();
+            assert_eq!(said["error"]["code"], "post_too_late", "{said}");
+        }
+    });
+    assert!(!bin.join("payload.json").exists(), "the review was sent");
+
+    // The screenshot is up, and the same approval posts.
+    post(&desk, &review, &bin, &remote).success();
+    assert!(sent(&bin)["body"].as_str().unwrap().contains(RAW));
+    let rows = desk.store().posted_tags(review.parse().unwrap()).unwrap();
+    assert_eq!(rows.len(), 2, "{rows:?}");
 }

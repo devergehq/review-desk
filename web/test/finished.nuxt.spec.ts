@@ -4,7 +4,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 
 import { resetDesk, useReviewDesk } from '../app/composables/useReviewDesk'
-import { loadSource } from '../app/data/sample'
+import { currentSource, loadSource } from '../app/data/sample'
 
 import Draft from '../app/pages/reviews/[id]/draft.vue'
 import Reviews from '../app/components/ReviewsList.vue'
@@ -446,7 +446,38 @@ describe('the draft page of a review that cannot be posted', () => {
     const page = await draftOf(60)
     expect(page.text()).toContain('Not posted — superseded by round 2')
     expect(page.text()).toContain('The author pushed past the commit')
+    expect(page.text()).toContain('Nothing left to do.')
+    expect(page.text()).toContain('What GitHub will show')
     expect(page.findAll('button').map(one => one.text()).some(label => label.startsWith('Sign off'))).toBe(false)
+  })
+
+  /* DEV-2072: its approval ended while it was being sent, so the draft here is a newer one. */
+  it('offers no sign-off when the review went up before its approval ended, and links to it', async () => {
+    const source = currentSource()
+    source.reviews.find(one => one.review.id === 61)!.review.github_review_id = '4140231301'
+    /* The sample draft holds a copy of its review; the server reads both from one row. */
+    source.drafts.find(one => one.draft.review_id === 61)!.review.github_review_id = '4140231301'
+    const page = await draftOf(61)
+    expect(page.text()).toContain(
+      'This review was sent to GitHub before its approval ended, so nothing more of this round '
+      + 'can be posted. Edit the review on GitHub, or wait for the next commit, which starts a '
+      + 'new round.',
+    )
+    const link = page.find('a[href="https://github.com/globex/portal/pull/2316#pullrequestreview-4140231301"]')
+    expect(link.text()).toBe('Open it on GitHub')
+    /* The draft here can be the text that was sent, or a newer one: the words hold for both. */
+    expect(page.text()).toContain('Already on GitHub.')
+    expect(page.text()).toContain('The draft in Review Desk')
+    expect(page.text()).not.toContain('older version')
+    expect(page.text()).not.toContain('Nothing left to do.')
+    expect(page.text()).not.toContain('What GitHub will show')
+    expect(page.findAll('button').map(one => one.text()).some(label => label.startsWith('Sign off'))).toBe(false)
+
+    const refused = await useReviewDesk().approveDraft(61, 'comment')
+    expect(refused.error?.message).toContain('sent before its approval ended')
+
+    source.drafts.find(one => one.draft.review_id === 61)!.draft.status = 'approved'
+    expect((await draftOf(61)).text()).toContain('This review was sent to GitHub before its approval ended')
   })
 
   it('says the pull request merged on a round that is both merged and superseded', async () => {

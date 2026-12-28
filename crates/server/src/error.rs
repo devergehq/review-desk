@@ -200,6 +200,7 @@ impl From<StoreError> for ApiError {
             | StoreError::DismissedReview { .. }
             | StoreError::FinishedReview { .. }
             | StoreError::SupersededRound { .. }
+            | StoreError::OlderOnGithub { .. }
             | StoreError::NotDismissed { .. }
             | StoreError::ReviewStarted { .. } => ApiError::conflict(message),
             StoreError::ShownMoved { .. } => ApiError::new(Code::ChangedSinceShown, message),

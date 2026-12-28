@@ -146,6 +146,7 @@ impl Store {
                          posted under their name",
             });
         }
+        self.refuse_if_older_on_github(review_id, "posting this draft")?;
 
         // **An approved body the blocks no longer compose to is refused, loudly.** A draft
         // approved before DEV-929 was composed in the old shape — every finding a section,

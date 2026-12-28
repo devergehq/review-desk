@@ -806,7 +806,8 @@ review-desk draft posted --review "$REVIEW" --github-review gh-review-3312
 
 #### Posting through Review Desk
 
-**`review-desk post` is the one command that writes to GitHub** (DEV-1347). It posts the
+**`review-desk post` is the one command that writes to GitHub** (DEV-1347), and the agent tool
+`review_post` is the same thing for a session with [the tools](#the-same-as-mcp-tools). It posts the
 approved draft itself, through the developer's existing `gh` login (Review Desk stores no
 GitHub token), and records the result:
 
@@ -822,10 +823,16 @@ It does these steps in order, and stops at the first one that fails:
    hash and the revision that DEV-1346 records at sign-off, and compares them with the
    draft now. A draft that moved is refused with `changed_since_shown`.
 2. It commits a `pending` row in `posted_tags` **before** it calls GitHub.
-3. It sends the body, the threads, the event and `commit_id`, pinned to the reviewed head,
+3. Directly before it sends, it asks GitHub once at which commit the pull request is, and looks
+   once more whether the approval still stands (DEV-2072). Another commit: nothing is sent, and
+   the round moves to that commit and loses its sign-off, as it does with `review open`. The
+   newest commit recorded with `--diff-unchanged` is no other commit. No answer: nothing is
+   sent, the approval stays, and the post fails with `head_unknown`. An approval taken back or
+   given to another draft: nothing is sent.
+4. It sends the body, the threads, the event and `commit_id`, pinned to the reviewed head,
    in one `POST repos/<repo>/pulls/<n>/reviews`. **The tag is already at the end of the
    body**, so no edit follows the post.
-4. It marks the row `posted` with the GitHub review id, which marks the draft `posted` in
+5. It marks the row `posted` with the GitHub review id, which marks the draft `posted` in
    the same transaction. **Only a call GitHub certainly refused is marked `failed`**: a 4xx,
    or `gh` missing or logged out. A failed row has no `github_review_id`.
 
@@ -836,6 +843,19 @@ may still be in flight. After that, the next `post` looks on the pull request fo
 carrying that attempt's tag. If it finds one, it records that review as posted and sends
 nothing. If not, it marks the attempt `failed` and posts afresh. Every attempt gets a new
 salt.
+
+**No earlier attempt can still send by then.** `gh` is killed after 60 seconds, by a small
+process of its own, so also when Review Desk itself was killed meanwhile, and at the latest 110
+seconds after the attempt began. When uploading the screenshots has taken more than 50 seconds,
+the review is not sent at all, and the post fails with `post_too_late` (DEV-2082).
+
+**An approval can still end while GitHub is being sent the review**, too late to stop it. Then
+the answer says so, with the link (`posted_after_approval_ended`). The record keeps the review's
+id and the draft is not marked posted, because its text can be a newer one. Nothing more of that
+round can be approved or posted, by `draft handover` neither (`older_on_github`): the way on is to
+edit the review on GitHub, or the next commit, which starts a new round. When GitHub has the
+review and the record cannot be written, the answer is `posted_not_recorded`, and the next post
+after two minutes finds the review and records it.
 
 **A thread whose line was measured on another commit is refused** with `thread_off_head`.
 Every comment is pinned to the head, so such a line could land on the wrong code.
@@ -1284,7 +1304,7 @@ running it twice records nothing twice, is [below](#harvesting).
 
 ### The same, as MCP tools
 
-`review-desk mcp` answers an agent's MCP client on standard input and output. Eight tools do what
+`review-desk mcp` answers an agent's MCP client on standard input and output. Nine tools do what
 a review's session does with the commands above, through the same functions, and take lists where
 the commands take one thing at a time:
 
@@ -1297,13 +1317,18 @@ the commands take one thing at a time:
 | `review_progress` | `layer set`, for several steps |
 | `review_findings` | `finding add`, `carry`, `became`, `set` and `edit`, for several findings |
 | `review_draft` | `draft put` with its blocks; `after_edit` is `--after-edit` |
+| `review_post` | `post`, without a go-ahead line |
 | `review_message` | `message read` and `reply` |
 
 A list is recorded whole or not at all, and the same call again records nothing twice. An
 argument a tool does not have is refused, however deep it is nested, and nothing is done.
 
-**No tool confirms, approves, decides, answers for the developer or posts.** An approved draft is
-posted with [`review-desk post`](#posting-through-review-desk). `crates/cli/tests/mcp.rs` holds
+**`review_post` posts only the draft that the developer approved** (DEV-2072), through the same
+function as [`review-desk post`](#posting-through-review-desk), so everything the command refuses
+it refuses. The approval on the page is the go-ahead: the tool takes only the review and the
+session that posts, and its posts are `basis=desk`.
+
+**No tool confirms, approves, decides or answers for the developer.** `crates/cli/tests/mcp.rs` holds
 that in two ways: it reads the tools' source for the functions that would, and it calls every
 tool on a review with sign-offs and decisions on it and compares them before and after.
 

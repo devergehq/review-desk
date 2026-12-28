@@ -153,7 +153,7 @@ export function sidebarGroups(
     ...inbox.in_progress.map(item =>
       fromInbox(item.pull_request, item.newest_round.review_id, item.newest_round.title, 'being_written')),
     /*
-     * **Waiting for a session, not "not started"**: the contract's own rule for this array.
+     * **Waiting for an agent, not "not started"**: the contract's own rule for this array.
      * A round in it may hold an approved draft, a sent-back one or a brief that needed no
      * confirmation — work has been done, and what is true is that no session is working on
      * it now. Only a request with no round at all has not been started.

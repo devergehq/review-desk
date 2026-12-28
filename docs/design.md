@@ -559,10 +559,13 @@ tab's own width, a container query as Findings' bench is.
   binding and every gate it had moved there: the page hands the header `ActOnTab`, offered
   only for a draft that is ready and can post, disabled while the draft is unread, edited
   and unsaved, or a write is in flight. Its label and the note under it come from
-  `primaryAction` in `web/app/utils/reviewTabs.ts`. A later round reads *Sign off round 2
+  `primaryAction` in `web/app/utils/reviewTabs.ts`. Right under the button stands what the
+  press allows, *An agent may post it as soon as you sign off* (DEV-2072), because the sign-off is
+  the only go-ahead an agent needs. A later round reads *Sign off round 2
   and post*, and the note names the commit the round read, because a sign-off is withdrawn
   when the head moves past it (DEV-962). A draft that is signed off, sent back or being
-  rewritten has no sign-off, not a disabled one. **On Draft the header is pinned** from 1,024px
+  rewritten has no sign-off, not a disabled one. Nor has one whose round went to GitHub before its approval ended: the
+  page says so, with the link, and what the two ways on are. **On Draft the header is pinned** from 1,024px
   up, so the act stays in reach for the whole scroll, as the old aside's pinned panel kept it;
   the outline and the foot ride under it in the side column.
 - **Post as is three segments**, radios under one legend, carrying the same `event`.

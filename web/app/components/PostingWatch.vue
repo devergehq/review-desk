@@ -16,7 +16,7 @@ import type { Draft, Instant, Review } from '~/types/desk'
  *
  * | While | It says |
  * |---|---|
- * | signed off | how long ago, when anything last wrote to the review, that the review's own session posts it |
+ * | signed off | how long ago, when anything last wrote to the review, that an agent posts it |
  * | signed off, and {@link POSTED_WITHIN_SECONDS} gone | that the session may not be running, and what the developer can do |
  * | posted | when, as which event, how long it took, and where the review is on GitHub |
  * | sent back after a sign-off | that the sign-off is taken back and the draft is with the session |
@@ -460,7 +460,7 @@ const announcement = computed(() => {
    * same two words announced twice in a row to anybody listening. What is new here is the
    * waiting, so that is what this says.
    */
-  if (!late.value) return 'Waiting for this review’s session to post it.'
+  if (!late.value) return 'Waiting for an agent to post it.'
   /* With an answer from Allele the guess goes, here as in the sentence on the panel. */
   return alleleAnswered.value
     ? 'Nothing has reported it posted. The strip above says what the session is doing.'
@@ -526,9 +526,9 @@ const postedAs = computed(() =>
 const whoPosts = computed(
   () =>
     (props.review.session_id == null
-      ? 'A review session posts this, not Review Desk — and this review names none, so '
-      + 'Review Desk cannot tell you which. One reads the desk about every '
-      : 'This review’s own session posts it, not Review Desk — it reads the desk about '
+      ? 'An agent posts it, not Review Desk. This review names no session, so Review Desk '
+      + 'cannot tell you which. A review session reads the desk about every '
+      : 'An agent posts it, not Review Desk. This review’s own session reads the desk about '
         + 'every ')
       + `${WATCHER_READS_EVERY_SECONDS} seconds while a draft is waiting, so one that is `
       + `running posts within about ${POSTED_WITHIN_SECONDS} seconds. `

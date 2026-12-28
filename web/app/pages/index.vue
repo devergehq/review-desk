@@ -2006,7 +2006,7 @@ function agentFacts(item: InboxInProgressItem): string {
 /**
  * The state word of a row nobody is working on — **the sidebar's rule, read the same way**:
  * a request GitHub made that no round exists of is *Not started*; a round opened and not
- * picked up is *Waiting for a session*. `utils/sidebar.ts` chooses between the two on
+ * picked up is *Waiting for an agent*. `utils/sidebar.ts` chooses between the two on
  * `review_id` too, so a pull request reads the same in both columns.
  */
 function requestedState(item: InboxAwaitingSessionItem): ReviewState {

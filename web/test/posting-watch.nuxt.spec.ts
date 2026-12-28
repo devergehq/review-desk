@@ -205,9 +205,9 @@ describe('while a signed-off draft is waiting', () => {
     expect(page.text()).not.toContain('0 sec ago')
   })
 
-  it('says the review’s own session posts it, and that Review Desk does not', async () => {
+  it('says that an agent posts it, and that Review Desk does not', async () => {
     const page = await watching({ review: { ...REVIEW, session_id: 'ses-9' } })
-    expect(page.text()).toContain('This review’s own session posts it, not Review Desk')
+    expect(page.text()).toContain('An agent posts it, not Review Desk')
   })
 
   it('names no session for a review whose record names none', async () => {
@@ -217,8 +217,8 @@ describe('while a signed-off draft is waiting', () => {
      * does not hold, on the one screen whose whole argument is that it does not do that.
      */
     const page = await watching({ review: { ...REVIEW, session_id: null } })
-    expect(page.text()).toContain('this review names none')
-    expect(page.text()).not.toContain('This review’s own session posts it')
+    expect(page.text()).toContain('This review names no session')
+    expect(page.text()).not.toContain('This review’s own session')
   })
 
   it('sends nobody to look at a session the record never recorded', async () => {
@@ -444,7 +444,7 @@ describe('when nothing has posted it', () => {
     const page = await signedOff({ recordIsCurrent: false })
     await tick(page, POSTED_WITHIN_SECONDS * 3)
     expect(page.text()).not.toContain('may not be running')
-    expect(announced(page)).toBe('Waiting for this review’s session to post it.')
+    expect(announced(page)).toBe('Waiting for an agent to post it.')
 
     /* And it says it the moment the record is current again and still unposted. */
     await page.setProps({ recordIsCurrent: true })
@@ -867,7 +867,7 @@ describe('what a screen reader is told', () => {
   it('carries the state and never a figure, so a moving clock is not an interruption', async () => {
     const page = await signedOff()
     const first = announced(page)
-    expect(first).toBe('Waiting for this review’s session to post it.')
+    expect(first).toBe('Waiting for an agent to post it.')
 
     await tick(page, 25)
     /*

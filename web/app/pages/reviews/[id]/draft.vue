@@ -72,7 +72,9 @@ const heading = computed(() => {
    * DEV-957's screenshots showed the first of those over "Not posted — the pull request
    * merged". A posted draft is exempt and is answered above: it did post.
    */
-  if (detail.data.value && notForSigning(detail.data.value)) return 'Nothing left to do.'
+  const why = detail.data.value && notForSigning(detail.data.value)
+  if (why?.reason === 'older_on_github') return 'Already on GitHub.'
+  if (why) return 'Nothing left to do.'
   if (status === 'approved') return 'Signed off.'
   if (status === 'sent_back') return 'Sent back.'
   if (status === 'drafting') return 'Still being written.'
@@ -598,6 +600,12 @@ function offTheDesk(data: DraftDetail): boolean {
  * be invented — `dayLabel` returns null and the clause is left out.
  */
 function notForSigningLine(why: NotForSigning): string {
+  if (why.reason === 'older_on_github') {
+    // True whether or not the draft was written again since it was sent.
+    return 'This review was sent to GitHub before its approval ended, so nothing more of this '
+      + 'round can be posted. Edit the review on GitHub, or wait for the next commit, which '
+      + 'starts a new round.'
+  }
   if (why.reason === 'dismissed') {
     return 'Not posted — you dismissed this review. Bring it back from the Reviews list '
       + 'if it should be posted after all.'
@@ -611,6 +619,21 @@ function notForSigningLine(why: NotForSigning): string {
   const when = day ? ` on ${day}` : ''
   return `Not posted — the pull request ${why.how}${when}. No round of it can be posted `
     + 'now, so this draft stays as it is on the record.'
+}
+
+/** What the preview is, over the preview. */
+function previewLabel(data: DraftDetail): string {
+  if (data.draft.status === 'posted') return 'What GitHub shows'
+  return notForSigning(data)?.reason === 'older_on_github'
+    ? 'The draft in Review Desk'
+    : 'What GitHub will show'
+}
+
+/** The link to the review of this round that went to GitHub before its approval ended, or null. */
+function olderOnGithub(data: DraftDetail): { href: string, text: string } | null {
+  if (notForSigning(data)?.reason !== 'older_on_github') return null
+  const posted = postedReview(data.review)
+  return posted && { href: posted.href, text: 'Open it on GitHub' }
 }
 
 /**
@@ -758,7 +781,7 @@ const recordIsCurrent = computed(
  * A notice says what a write did, and stops being true when the record moves on.
  *
  * **Nothing on this page could go stale under a notice until now.** The page read once, so
- * "Signed off. The review session posts it; Review Desk does not." stood until the next
+ * "Signed off. An agent may post it now." stood until the next
  * write. It re-reads on a timer now, so the panel flips to "Posted" underneath that
  * sentence and the page says two things about one draft — the second of them in the
  * present tense about something that has already happened.
@@ -999,8 +1022,8 @@ function statusLine(data: DraftDetail): string {
      * `toBeVisible()` of the region, and Playwright calls a one-pixel clipped element
      * visible. They assert on this line now.
      */
-    return `Signed off. Will be posted as "${eventLabel(draft.event)}" — waiting for the `
-      + 'session to post it.'
+    return `Signed off. Will be posted as "${eventLabel(draft.event)}" — waiting for an agent to `
+      + 'post it.'
   }
   if (draft.status === 'sent_back') return 'Sent back to the session with a note.'
   if (draft.status === 'posted') return 'Posted. Layer 7 reads the author’s replies.'
@@ -1049,6 +1072,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
         tab="draft"
         :headline="heading"
         :sub="detail.data.value ? statusLine(detail.data.value) : null"
+        :sub-link="detail.data.value ? olderOnGithub(detail.data.value) : null"
         :act="signOffAct"
       >
         <!--
@@ -1186,7 +1210,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                 <div class="main">
                   <div class="view-bar">
                     <p class="rd-label view-label">
-                      {{ data.draft.status === 'posted' ? 'What GitHub shows' : 'What GitHub will show' }}
+                      {{ previewLabel(data) }}
                     </p>
                     <div
                       role="tablist"
@@ -1806,7 +1830,8 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                         />
                         <p class="rd-meta">
                           Every open finding is held back and recorded as ticketed this round,
-                          and the draft is signed off. The event is not yours to choose here —
+                          and the draft is signed off. An agent may post it as soon as you do.
+                          The event is not yours to choose here —
                           the control above is set to Approve, because a request for changes
                           that ticketed everything it asked for would contradict itself.
                           Review Desk files no ticket; an agent does, and the sign-off cannot

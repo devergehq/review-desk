@@ -41,6 +41,8 @@ const props = defineProps<{
   headline: string | null
   /** The line under the heading, when the page has one. */
   sub?: string | null
+  /** Where the line under the heading sends the reader, right after it. */
+  subLink?: { href: string, text: string } | null
   /** The tab's own act, which the header draws as its action on this tab. DEV-1329. */
   act?: ActOnTab | null
 }>()
@@ -167,6 +169,13 @@ const stepName = computed(() => layerLabel(props.step))
           class="sub"
         >
           <TickedText :text="sub" />
+          <template v-if="subLink">
+            {{ ' ' }}<a
+              :href="subLink.href"
+              target="_blank"
+              rel="noreferrer"
+            >{{ subLink.text }}</a>
+          </template>
         </p>
       </header>
 
