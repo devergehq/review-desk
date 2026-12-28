@@ -18,6 +18,9 @@ use tempfile::TempDir;
 /// A fake `gh`. It records its arguments. A listing of reviews answers from `reviews`; a
 /// post records its standard input and answers from `answer`, unless a file called `fail`
 /// exists beside it, whose text it prints as `gh`'s error.
+///
+/// Asked for the pull request itself, it answers from `head` and writes a line to `looks`, not
+/// to `calls`. A post or a look waits for as long as `hold-post` or `hold-look` exists.
 struct FakeGh {
     dir: TempDir,
 }
@@ -31,10 +34,15 @@ impl FakeGh {
             &script,
             format!(
                 "#!/bin/sh\n\
+                 hold() {{ n=0; while [ -f \"$1\" ] && [ $n -lt 300 ]; do /bin/sleep 0.1; n=$((n+1)); done; }}\n\
+                 case \"$*\" in */reviews*) ;; 'api repos/'*/pulls/*)\n\
+                 echo \"$@\" >> '{here}/looks'; hold '{here}/hold-look'\n\
+                 /bin/cat '{here}/head' || exit 1; exit 0;; esac\n\
                  echo \"$@\" >> '{here}/calls'\n\
                  case \"$*\" in *--paginate*) /bin/cat '{here}/reviews' 2>/dev/null; exit 0;; esac\n\
                  /bin/cat > '{here}/payload.json'\n\
                  if [ -f '{here}/hang' ]; then n=0; while [ -f '{here}/hang' ] && [ $n -lt 600 ]; do /bin/sleep 0.1; n=$((n+1)); done; exit 1; fi\n\
+                 hold '{here}/hold-post'\n\
                  if [ -f '{here}/fail' ]; then /bin/cat '{here}/fail' >&2; exit 1; fi\n\
                  /bin/cat '{here}/answer'\n"
             ),
@@ -47,7 +55,54 @@ impl FakeGh {
         }
         let gh = FakeGh { dir };
         gh.answer(r#"{"id": 4140231301, "state": "CHANGES_REQUESTED"}"#);
+        gh.head(Some("9535132"));
         gh
+    }
+
+    /// The commit that the pull request is at, or `None` for a `gh` that fails when asked.
+    fn head(&self, sha: Option<&str>) {
+        let file = self.dir.path().join("head");
+        match sha {
+            Some(sha) => {
+                let answer = serde_json::json!({ "state": "open", "head": { "sha": sha } });
+                std::fs::write(file, answer.to_string()).unwrap();
+            }
+            None => std::fs::remove_file(file).unwrap(),
+        }
+    }
+
+    /// How often it was asked for the pull request.
+    fn looks(&self) -> usize {
+        std::fs::read_to_string(self.dir.path().join("looks"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    }
+
+    /// Run `call`, and `then` in the middle of it: once `gh` waits in its `at`, `post` or
+    /// `look`.
+    fn meanwhile<T>(&self, at: &str, then: impl FnOnce() + Send, call: impl FnOnce() -> T) -> T {
+        use std::time::{Duration, Instant};
+        let hold = self.dir.path().join(format!("hold-{at}"));
+        let begun = self.dir.path().join(match at {
+            "post" => "payload.json",
+            _ => "looks",
+        });
+        let _ = std::fs::remove_file(&begun);
+        std::fs::write(&hold, "").unwrap();
+        std::thread::scope(|both| {
+            both.spawn(|| {
+                let began = Instant::now();
+                while std::fs::read(&begun).unwrap_or_default().is_empty()
+                    && began.elapsed() < Duration::from_secs(20)
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                then();
+                std::fs::remove_file(&hold).unwrap();
+            });
+            call()
+        })
     }
 
     fn answer(&self, text: &str) {
@@ -788,6 +843,232 @@ fn a_server_ended_before_github_heard_of_it_leads_to_one_post() {
     let rows = desk.store().posted_tags(review).unwrap();
     let posted = |row: &&review_desk_store::PostedTag| row.status == PostedTagStatus::Posted;
     assert_eq!(rows.iter().filter(posted).count(), 1);
+}
+
+// -- an approval that ends while its review is on the way ----------------------------
+
+const ON_GITHUB: &str = "https://github.com/devergehq/locus/pull/64#pullrequestreview-4140231301";
+
+fn send_back(desk: &Desk, review: i64) {
+    let store = desk.store();
+    let shown = store.draft_shown(review).unwrap();
+    store.send_back_draft(review, "Wait.", &shown).unwrap();
+}
+
+fn approve_again(desk: &Desk, review: i64, text: &str) -> review_desk_store::Result<()> {
+    let store = desk.store();
+    store.put_draft(review, NewDraft::ready(text))?;
+    let shown = store.draft_shown(review)?;
+    let event = ReviewEvent::RequestChanges;
+    store.approve_draft(review, event, Actor::Developer, &shown)?;
+    Ok(())
+}
+
+/// The user takes the approval back when everything is checked and `gh` has not been given the
+/// review yet.
+#[test]
+fn an_approval_taken_back_before_the_send_stops_it() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    let review = approved(&desk);
+    let back = || send_back(&desk, review);
+    let said = gh.meanwhile("look", back, || tool_refuses(&desk, &gh, review));
+    assert!(said.contains("sent the draft"), "{said}");
+    assert!(said.contains("Nothing was posted"), "{said}");
+    assert!(gh.calls().is_empty(), "it was sent: {:?}", gh.calls());
+    let rows = desk.store().posted_tags(review).unwrap();
+    assert_eq!(rows[0].status, PostedTagStatus::Failed, "{rows:?}");
+
+    // Not in the way of the next approval.
+    approve_again(&desk, review, "Shorter.").unwrap();
+    by_tool(&desk, &gh, review);
+    assert_eq!(gh.calls().len(), 1);
+}
+
+/// Too late to stop it: the answer says that the review is on GitHub, and so does the record.
+/// Nothing else is posted in this round, whatever is approved, and the next one goes on.
+#[test]
+fn an_approval_taken_back_during_the_send_is_told_as_it_is() {
+    for text in ["Another text.", "The approach fits the ticket."] {
+        let desk = Desk::new();
+        let gh = FakeGh::new();
+        let review = approved(&desk);
+        let back = || send_back(&desk, review);
+        let said = gh.meanwhile("post", back, || tool_refuses(&desk, &gh, review));
+        assert!(said.contains(ON_GITHUB), "{said}");
+        assert!(said.contains("too late to stop it"), "{said}");
+        assert!(!said.contains("Nothing was posted"), "{said}");
+
+        let store = desk.store();
+        let rows = store.posted_tags(review).unwrap();
+        assert_eq!(rows[0].status, PostedTagStatus::Posted, "{rows:?}");
+        assert_eq!(rows[0].github_review_id.as_deref(), Some("4140231301"));
+        assert_eq!(
+            store.get_draft(review).unwrap().status,
+            DraftStatus::SentBack
+        );
+
+        // Known, so nothing can be signed off that nobody can post.
+        approve_again(&desk, review, text).expect_err("it was signed off");
+        assert_eq!(store.get_draft(review).unwrap().posted_at, None);
+        assert_eq!(gh.calls().len(), 1);
+
+        // The next commit opens the next round, and that one posts.
+        let next: i64 = common::open_review(&desk, "devergehq/locus", "64", "e4f5a6b")
+            .parse()
+            .unwrap();
+        assert_ne!(next, review, "the same round again");
+        gh.head(Some("e4f5a6b"));
+        gh.answer(r#"{"id": 5}"#);
+        approve_again(&desk, next, "Round two.").unwrap();
+        by_tool(&desk, &gh, next);
+        assert_eq!(gh.calls().len(), 2);
+    }
+}
+
+/// The same, when nobody heard GitHub's answer: the new draft is already approved when the next
+/// call finds the old review. It is not sent, not marked as posted, and not handed out for a
+/// post by hand either.
+#[test]
+fn a_new_draft_is_not_taken_for_the_older_one_on_github() {
+    for text in ["Another text.", "The approach fits the ticket."] {
+        let desk = Desk::new();
+        let gh = FakeGh::new();
+        let review = approved(&desk);
+        gh.fail(Some("gh: Gateway Timeout (HTTP 504)"));
+        tool_refuses(&desk, &gh, review);
+        gh.fail(None);
+        gh.reviews(&[(4140231301, gh.payload()["body"].as_str().unwrap())]);
+        send_back(&desk, review);
+        approve_again(&desk, review, text).unwrap();
+        age_the_pending_attempt(&desk, review);
+
+        // Twice: the second call knows it from the record.
+        for _ in 0..2 {
+            let said = tool_refuses(&desk, &gh, review);
+            assert!(said.contains("An older version"), "{said}");
+            assert!(said.contains(ON_GITHUB), "{said}");
+            assert!(said.contains("Nothing was posted now"), "{said}");
+        }
+        let store = desk.store();
+        let draft = store.get_draft(review).unwrap();
+        assert_eq!(draft.status, DraftStatus::Approved, "marked as posted");
+        assert!(store.draft_handover(review).is_err(), "handed out");
+        assert!(store.post_draft(review, "99").is_err(), "reported by hand");
+        let sends = |call: &&String| call.contains("--method POST");
+        assert_eq!(gh.calls().iter().filter(sends).count(), 1);
+    }
+}
+
+/// With GitHub's number in hand it never says that nothing was posted, also when the record
+/// cannot be written.
+#[test]
+fn a_record_that_cannot_be_written_does_not_hide_the_review() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    let review = approved(&desk);
+    let breaks = || {
+        rusqlite::Connection::open(desk.db())
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER full BEFORE UPDATE ON posted_tags \
+                 BEGIN SELECT RAISE(ABORT, 'the disk is full'); END",
+            )
+            .unwrap();
+    };
+    let said = gh.meanwhile("post", breaks, || tool_refuses(&desk, &gh, review));
+    assert!(said.contains(ON_GITHUB), "{said}");
+    assert!(said.contains("could not record"), "{said}");
+    assert!(said.contains("not sent twice"), "{said}");
+}
+
+// -- a commit that Review Desk has not heard of ---------------------------------------
+
+/// GitHub is at another commit than the one approved: nothing is sent, and the sign-off is
+/// taken off, as the page promises.
+#[test]
+fn a_newer_commit_on_github_stops_the_post() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    let review = approved(&desk);
+    gh.head(Some("e4f5a6b"));
+    let said = tool_refuses(&desk, &gh, review);
+    assert!(said.contains("was taken off"), "{said}");
+    assert!(said.contains("Nothing was posted"), "{said}");
+    assert!(gh.calls().is_empty(), "it was sent: {:?}", gh.calls());
+    let store = desk.store();
+    assert!(store
+        .get_draft(review)
+        .unwrap()
+        .signoff_withdrawn_at
+        .is_some());
+    assert_eq!(store.get_review(review).unwrap().head_sha, "e4f5a6b");
+}
+
+/// No answer, or an empty one, is not a yes. The approval stays, and the next call posts.
+#[test]
+fn a_commit_that_cannot_be_read_stops_the_post_and_keeps_the_approval() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    let review = approved(&desk);
+    for head in [None, Some("")] {
+        gh.head(head);
+        let said = tool_refuses(&desk, &gh, review);
+        assert!(said.contains("did not say whether"), "{said}");
+        assert!(said.contains("The approval stands"), "{said}");
+        assert!(gh.calls().is_empty(), "it was sent: {:?}", gh.calls());
+        gh.head(Some("9535132"));
+    }
+    assert_eq!(gh.looks(), 2, "once for each call");
+    // GitHub writes the commit out in full.
+    gh.head(Some("9535132aaaabbbbccccddddeeeeffff000011112"));
+    by_tool(&desk, &gh, review);
+}
+
+/// Time that goes by while GitHub is asked counts for the attempt.
+#[test]
+fn a_slow_answer_about_the_commit_uses_up_the_time_to_send() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    let review = approved(&desk);
+    let a_minute = || {
+        rusqlite::Connection::open(desk.db())
+            .unwrap()
+            .execute("UPDATE posted_tags SET created_at = created_at - 60", [])
+            .unwrap();
+    };
+    let said = gh.meanwhile("look", a_minute, || tool_refuses(&desk, &gh, review));
+    assert!(said.contains("was not posted"), "{said}");
+    assert!(gh.calls().is_empty(), "it was sent: {:?}", gh.calls());
+}
+
+/// A commit that only brought the base branch in keeps the sign-off, so it does not stop the
+/// post. Only the newest such commit counts, and only while GitHub is at exactly that one.
+#[test]
+fn only_the_newest_recorded_base_commit_is_let_through() {
+    let only_the_base = |desk: &Desk, sha: &str| {
+        desk.command()
+            .args(["review", "open", "--repo", "devergehq/locus", "--pr", "64"])
+            .args(["--head", sha, "--diff-unchanged"])
+            .assert()
+            .success();
+    };
+    for (at, posts) in [("bbbb222", true), ("aaaa111", false), ("cccc333", false)] {
+        let desk = Desk::new();
+        let gh = FakeGh::new();
+        let review = approved(&desk);
+        only_the_base(&desk, "aaaa111");
+        only_the_base(&desk, "bbbb222");
+        gh.head(Some(at));
+        if posts {
+            by_tool(&desk, &gh, review);
+            assert_eq!(gh.payload()["commit_id"], "9535132", "the one approved");
+        } else {
+            let said = tool_refuses(&desk, &gh, review);
+            assert!(said.contains("was taken off"), "{at}: {said}");
+            assert!(gh.calls().is_empty(), "{at}: it was sent");
+        }
+    }
 }
 
 /// **Run with `--features fake-allele`**, which CI's `--all-features` does: these stand up an
