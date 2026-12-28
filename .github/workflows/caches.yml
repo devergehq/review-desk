@@ -10,7 +10,7 @@ name: Caches
 
 on:
   push:
-    branches: [master]
+    branches: [master, ci-speed] # TEMPORARY: to try it before the merge
   workflow_dispatch:
 
 # Not cancelled by the next merge: a run stopped halfway saves nothing.
@@ -75,43 +75,59 @@ jobs:
   browsers:
     name: The browsers
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: web
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
       - name: Are they there already
         id: there
-        uses: actions/cache/restore@v6
+        uses: ./.github/actions/playwright
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
-          lookup-only: true
+          lookup-only: 'true'
 
       - uses: pnpm/action-setup@v6
-        if: steps.there.outputs.cache-hit != 'true'
+        if: steps.there.outputs.browsers-hit != 'true' || steps.there.outputs.packages-hit != 'true'
         with:
           package_json_file: web/package.json
 
       - uses: actions/setup-node@v7
-        if: steps.there.outputs.cache-hit != 'true'
+        if: steps.there.outputs.browsers-hit != 'true' || steps.there.outputs.packages-hit != 'true'
         with:
           node-version: 24
 
-      - name: Download them
-        if: steps.there.outputs.cache-hit != 'true'
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm exec playwright install chromium webkit
+      - name: Install
+        if: steps.there.outputs.browsers-hit != 'true' || steps.there.outputs.packages-hit != 'true'
+        working-directory: web
+        run: pnpm install --frozen-lockfile
 
-      - name: Save
-        if: steps.there.outputs.cache-hit != 'true'
+      # The same install that the browser tests make, so what it fetched is what they need.
+      - uses: ./.github/actions/playwright
+        if: steps.there.outputs.browsers-hit != 'true' || steps.there.outputs.packages-hit != 'true'
+        with:
+          engines: chromium webkit
+
+      - name: Save the browsers
+        if: steps.there.outputs.browsers-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ steps.there.outputs.cache-primary-key }}
+          key: ${{ steps.there.outputs.browsers-key }}
+
+      # `autoclean` takes out what Ubuntu has replaced. `partial` belongs to apt's own user,
+      # and the cache could not read it.
+      - name: Keep only the current packages
+        if: steps.there.outputs.packages-hit != 'true'
+        run: |
+          sudo apt-get autoclean
+          sudo rm -rf ~/.cache/playwright-packages/{partial,lock}
+          du -sh ~/.cache/playwright-packages
+
+      - name: Save the system packages
+        if: steps.there.outputs.packages-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/playwright-packages
+          key: ${{ steps.there.outputs.packages-key }}
 
   # Compiling it takes two and a half minutes, which is most of the Dependencies workflow.
   audit:

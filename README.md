@@ -80,7 +80,7 @@ about 4.5 GB of its own, and GitHub keeps 10 GB for the repository.
 | Cache | Saved by | Read by |
 | -- | -- | -- |
 | Compiled dependencies, without our own crates | `caches.yml` | every job that compiles, through `.github/actions/cargo` |
-| Playwright's browsers | `caches.yml` | the browser tests |
+| Playwright's browsers, and the Ubuntu packages they need | `caches.yml` | the browser tests, through `.github/actions/playwright` |
 | `cargo-audit` | `caches.yml` | Dependencies |
 
 `caches.yml` runs on every merge, tests nothing, and stops after a few seconds when its keys
