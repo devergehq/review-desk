@@ -300,6 +300,21 @@ pub enum StoreError {
         newest: i64,
     },
 
+    /// The same run was recorded before, and its copy has files that are not in the given folder
+    /// any more. Replacing it could delete the only ones left.
+    #[error(
+        "run {run_n} of review {review_id} stays as it was, with its files. Some of them are not in \
+         {dir} any more, and its copy may be the only one: {files}. To record it again, put them \
+         back there first. The address of a page can only be added while they are there, so \
+         publish the page before you clean up"
+    )]
+    EvidenceOnlyInCopy {
+        review_id: i64,
+        run_n: i64,
+        dir: String,
+        files: String,
+    },
+
     /// An evidence file could not be copied beside the store, for a reason other than that it is
     /// not there. The run is as it was before.
     #[error("cannot keep a copy of the evidence file {path}: {source}")]
@@ -478,6 +493,7 @@ impl StoreError {
             StoreError::SecretInEvidence { .. } => "secret_in_evidence",
             StoreError::EvidenceOffHead { .. } => "evidence_off_head",
             StoreError::OlderEvidenceRun { .. } => "older_evidence_run",
+            StoreError::EvidenceOnlyInCopy { .. } => "evidence_only_in_copy",
             StoreError::EvidenceNotKept { .. } => "evidence_not_kept",
             StoreError::EvidenceListUnreadable { .. } => "evidence_list_unreadable",
             StoreError::Open { .. } => "cannot_open_database",
@@ -522,6 +538,7 @@ impl StoreError {
                 | StoreError::SecretInEvidence { .. }
                 | StoreError::EvidenceOffHead { .. }
                 | StoreError::OlderEvidenceRun { .. }
+                | StoreError::EvidenceOnlyInCopy { .. }
                 | StoreError::SafeMode { .. }
         )
     }

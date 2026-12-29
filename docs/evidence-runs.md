@@ -183,7 +183,9 @@ review-desk evidence put --review "$REVIEW" --file "$EV/site/evidence.json" \
 5. **Copies the files the document names** beside the store, into a folder for this run, so that
    neither a later run from the same directory nor the end of a session takes them away. A list
    in that folder, `review-desk-files.json`, holds each file's SHA-256. One that is not there is
-   named, and the run is recorded without it.
+   named, and the run is recorded without it. **When the same run already has a copy of that file,
+   it is refused**, and the run stays as it was: the copy may be the only one left. An old copy goes
+   last, after the new one and its row are on the disk.
 6. Upserts the row.
 7. Prints the row and that list as JSON with `--json`.
 
@@ -191,7 +193,9 @@ review-desk evidence put --review "$REVIEW" --file "$EV/site/evidence.json" \
 changes whole or not at all, and only its `dir`; nothing changes in the old directory. Every call
 lists every run, so a second one gives the same answer. The `outcome` of a run is `copied`,
 `already_copied`, `names_no_file` or `none_there`. The last one leaves its row alone, because the
-disk may only be away. A file that cannot be looked at ends the command with an error.
+disk may only be away. **A run with a file that cannot be looked at is `failed`**, with the reason
+in `why`, and stays as it was. The others are still copied, the command ends with 2, and the next
+call tries that run again. Once a run is `copied`, a file that was missing is not looked for again.
 
 | `state` | The file |
 |---|---|

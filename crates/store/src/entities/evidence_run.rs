@@ -3,12 +3,12 @@
 //! The document is Locus's `evidence-run/v1`, stored whole and as written;
 //! [`crate::evidence`] is what reads it. `docs/evidence-runs.md` is the plan.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, ErrorCode, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -61,6 +61,9 @@ string_enum! {
         /// only be away: a later call can still find them.
         NoneThere => "none_there",
         NamesNoFile => "names_no_file",
+        /// Something could not be looked at or copied, and `why` says what. The run is as it was,
+        /// and a later call tries it again.
+        Failed => "failed",
     }
 }
 
@@ -108,6 +111,8 @@ pub struct GatheredRun {
     pub from: String,
     pub outcome: GatherOutcome,
     pub files: Vec<EvidenceFile>,
+    /// Why it failed.
+    pub why: Option<String>,
 }
 
 /// One recorded run, without its document: what a list or Overview needs.
@@ -165,7 +170,8 @@ impl Store {
     ///
     /// **Its files are copied beside the store, into a folder of its own**, so that neither a
     /// later run nor the end of the session that made them takes them away. One that is not
-    /// there does not refuse the run: [`Store::evidence_files`] names it.
+    /// there does not refuse the run: [`Store::evidence_files`] names it. **Unless the same run
+    /// has a copy of it from before**: that may be the only one left, so nothing is replaced.
     pub fn put_evidence_run(&self, review_id: i64, new: &NewEvidenceRun) -> Result<EvidenceRun> {
         let document: Value = serde_json::from_str(&new.document).map_err(|error| {
             StoreError::NotTheEvidenceContract {
@@ -217,22 +223,35 @@ impl Store {
 
         // After every check, so that a run that is refused copies nothing.
         self.remove_unfinished_locked()?;
-        let (kept, _) = self.keep_files(
-            (review_id, counted.run_n),
-            &dir,
-            &named_files(&document),
-            None,
-        )?;
-        if let Some(kept) = &kept {
-            dir.clone_from(&kept.name);
-        }
         let replaced: Option<String> = tx
             .query_row(
                 "SELECT dir FROM evidence_runs WHERE review_id = ?1 AND run_n = ?2",
                 params![review_id, counted.run_n],
                 |row| row.get(0),
             )
-            .optional()?;
+            .optional()?
+            // Only ever a copy of ours: a folder that a run was made in is an absolute path.
+            .filter(|old: &String| is_a_copy(old));
+        let (kept, files) = self.keep_files(
+            (review_id, counted.run_n),
+            &dir,
+            &named_files(&document),
+            None,
+        )?;
+        if let Some(old) = &replaced {
+            let lost = only_in(&self.evidence_dir(old), &files)?;
+            if !lost.is_empty() {
+                return Err(StoreError::EvidenceOnlyInCopy {
+                    review_id,
+                    run_n: counted.run_n,
+                    dir,
+                    files: lost.join(", "),
+                });
+            }
+        }
+        if let Some(kept) = &kept {
+            dir.clone_from(&kept.name);
+        }
         tx.execute(
             "INSERT OR REPLACE INTO evidence_runs
                  (review_id, run_n, head_sha, scope, decision, headline, criteria_total,
@@ -265,16 +284,17 @@ impl Store {
             ],
         )?;
         self.mark_review_active(review_id)?;
-        // The copy of the run that this one replaced. Only ever a copy of ours: a folder that a
-        // run was made in is an absolute path.
-        let old = replaced
-            .filter(|old| is_a_copy(old))
-            .map(|old| self.mark_for_removal(&old));
+        let old = replaced.map(|old| self.mark_for_removal(&old));
         tx.commit()?;
         if let Some(kept) = kept {
             kept.stays();
         }
-        remove_copies(old.as_slice());
+        // **The old copy goes last, once the new row is on the disk.** After a power cut the row
+        // could otherwise name the copy that is gone. If that cannot be made sure, the old copy
+        // keeps its mark, and the next clean-up asks the row.
+        if old.is_some() && write_through(&self.evidence_dir(COPIES).join("..")).is_ok() {
+            remove_copies(old.as_slice());
+        }
         self.get_evidence_run(review_id, Some(counted.run_n))
     }
 
@@ -333,11 +353,7 @@ impl Store {
         let mut copied: HashMap<PathBuf, PathBuf> = HashMap::new();
         let mut files = Vec::new();
         for file in names {
-            use std::path::Component::{CurDir, Normal};
-            if !Path::new(file)
-                .components()
-                .all(|part| matches!(part, Normal(_) | CurDir))
-            {
+            if !is_inside(file) {
                 files.push(EvidenceFile::not_kept(file, OUTSIDE));
                 continue;
             }
@@ -409,6 +425,22 @@ impl Store {
         std::fs::write(&path, text)
             .and_then(|()| std::fs::File::open(&path)?.sync_all())
             .map_err(|error| not_kept(&path, error))?;
+        // The files are on the disk, and now their names too, up to the store's own folder.
+        let store_folder = self.evidence_dir(COPIES).join("..");
+        let mut folders = BTreeSet::from([kept.folder.clone(), self.evidence_dir(COPIES)]);
+        folders.insert(store_folder);
+        for file in list.files.iter().filter(|file| file.sha256.is_some()) {
+            let here = kept.folder.join(&file.path);
+            let inside = here.ancestors().skip(1);
+            folders.extend(
+                inside
+                    .take_while(|folder| *folder != kept.folder)
+                    .map(Path::to_path_buf),
+            );
+        }
+        for folder in &folders {
+            write_through(folder).map_err(|error| not_kept(folder, error))?;
+        }
         Ok((Some(kept), list.files))
     }
 
@@ -416,8 +448,9 @@ impl Store {
     /// what became of each file it names.
     ///
     /// **Each run changes whole or not at all**, and only its `dir`. Nothing is deleted or
-    /// changed where the files come from. It ends at the first failure: the runs before it
-    /// stay copied, and calling it again goes on, with the same answer for those.
+    /// changed where the files come from. One that fails is told as [`GatherOutcome::Failed`],
+    /// and does not keep the others from being copied. Calling it again tries that one again,
+    /// with the same answer for the rest.
     pub fn gather_evidence(&self) -> Result<Vec<GatheredRun>> {
         let mut statement = self
             .conn
@@ -427,7 +460,33 @@ impl Store {
             .collect::<rusqlite::Result<Vec<(i64, i64)>>>()?;
         let mut gathered = Vec::new();
         for run in runs {
-            gathered.extend(self.gather_run(run)?);
+            match self.gather_run(run) {
+                Ok(told) => gathered.extend(told),
+                Err(
+                    error @ (StoreError::EvidenceNotKept { .. }
+                    | StoreError::EvidenceListUnreadable { .. }
+                    | StoreError::NotTheEvidenceContract { .. }),
+                ) => {
+                    let dir: Option<String> = self
+                        .conn
+                        .query_row(
+                            "SELECT dir FROM evidence_runs WHERE review_id = ?1 AND run_n = ?2",
+                            params![run.0, run.1],
+                            |row| row.get(0),
+                        )
+                        .optional()?;
+                    gathered.extend(dir.map(|dir| GatheredRun {
+                        review_id: run.0,
+                        run_n: run.1,
+                        from: self.evidence_dir(&dir).display().to_string(),
+                        outcome: GatherOutcome::Failed,
+                        files: Vec::new(),
+                        why: Some(error.to_string()),
+                    }));
+                }
+                // The store itself: no other run would do better.
+                Err(error) => return Err(error),
+            }
         }
         Ok(gathered)
     }
@@ -454,6 +513,7 @@ impl Store {
                 from,
                 outcome,
                 files,
+                why: None,
             }))
         };
         if is_a_copy(&dir) {
@@ -501,11 +561,27 @@ impl Store {
 
     /// Remove the copies that a command left when it was killed halfway. Pictures of a client's
     /// work can be in them, and no run names them.
+    ///
+    /// **It never waits.** While another process is writing, a copy may be its own, still being
+    /// made. That process cleans up itself, or the next start does.
     pub fn remove_unfinished_copies(&self) -> Result<()> {
         if self.unfinished_copies().is_empty() {
             return Ok(());
         }
-        let write = Write::begin(&self.conn)?;
+        let waits: u32 = self
+            .conn
+            .query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
+        self.conn.busy_timeout(Duration::ZERO)?;
+        let begun = Write::begin(&self.conn);
+        self.conn
+            .busy_timeout(Duration::from_millis(waits.into()))?;
+        let write = match begun {
+            Ok(write) => write,
+            Err(error) if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
+                return Ok(());
+            }
+            Err(error) => return Err(error.into()),
+        };
         self.remove_unfinished_locked()?;
         write.commit()?;
         Ok(())
@@ -708,6 +784,50 @@ const LIST_SCHEMA: &str = "review-desk-evidence-files/v1";
 const NOT_THERE: &str = "it is not there";
 const OUTSIDE: &str = "it is not a plain file inside the run's folder";
 const SAME_NAME: &str = "another file has the same name";
+
+/// Those of the files that were not copied this time and that an earlier copy still has.
+fn only_in(old: &Path, files: &[EvidenceFile]) -> Result<Vec<String>> {
+    let mut found = Vec::new();
+    for file in files {
+        let here = old.join(&file.path);
+        if file.state != EvidenceFileState::NotKept
+            || file.why.as_deref() == Some(SAME_NAME)
+            || !is_inside(&file.path)
+            || here == old.join(LIST)
+        {
+            continue;
+        }
+        match std::fs::symlink_metadata(&here) {
+            Ok(about) if about.is_file() => found.push(file.path.clone()),
+            Ok(_) => {}
+            Err(error) if is_gone(&error) => {}
+            Err(source) => {
+                return Err(StoreError::EvidenceNotKept {
+                    path: here.display().to_string(),
+                    source,
+                })
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Whether a name stays inside the folder it is taken from.
+fn is_inside(name: &str) -> bool {
+    use std::path::Component::{CurDir, Normal};
+    Path::new(name)
+        .components()
+        .all(|part| matches!(part, Normal(_) | CurDir))
+}
+
+/// Make sure that what was made, renamed or removed in a folder is on the disk. Never the
+/// store's own file: closing it a second time would drop this process's locks on it.
+fn write_through(folder: &Path) -> std::io::Result<()> {
+    if cfg!(unix) {
+        std::fs::File::open(folder)?.sync_all()?;
+    }
+    Ok(())
+}
 
 /// Whether an error says that there is no such file, and not that it could not be looked at.
 fn is_gone(error: &std::io::Error) -> bool {

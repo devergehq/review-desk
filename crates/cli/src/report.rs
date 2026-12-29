@@ -13,6 +13,7 @@ pub struct Report {
     /// The document already as text, where its exact characters are the answer.
     raw: Option<String>,
     plain: String,
+    incomplete: bool,
 }
 
 impl Report {
@@ -22,6 +23,7 @@ impl Report {
             document,
             raw: None,
             plain: plain.into(),
+            incomplete: false,
         }
     }
 
@@ -32,6 +34,7 @@ impl Report {
             document: Value::Null,
             raw: Some(document),
             plain: plain.into(),
+            incomplete: false,
         }
     }
 
@@ -46,7 +49,19 @@ impl Report {
             document: Value::Null,
             raw: None,
             plain: String::new(),
+            incomplete: false,
         }
+    }
+
+    /// The same answer, for a command that did only a part of its work. It is printed whole,
+    /// and the command still ends as one that could not run.
+    pub fn incomplete(mut self, incomplete: bool) -> Self {
+        self.incomplete = incomplete;
+        self
+    }
+
+    pub fn is_incomplete(&self) -> bool {
+        self.incomplete
     }
 
     /// The JSON document, for an answer that goes into a larger one.

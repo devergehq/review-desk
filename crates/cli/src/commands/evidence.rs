@@ -27,7 +27,8 @@ pub enum EvidenceCommand {
     ///
     /// **Refused, with nothing recorded**, when it does not follow the contract, when it still
     /// holds a credential (the JSON path is named, never the value), when it was run on a
-    /// commit that is not the round's head, and when the round already holds a later run.
+    /// commit that is not the round's head, when the round already holds a later run, and when
+    /// the same run was recorded with files that are gone now: its copy may be the only one.
     Put {
         /// The review's id.
         #[arg(long, value_name = "ID")]
@@ -63,7 +64,11 @@ pub enum EvidenceCommand {
     /// For runs from before `evidence put` did so itself. It lists each file that is not there,
     /// and each whose time is later than the record of its run: a later run may have written
     /// over it. Nothing is changed or deleted where the files are now. Run it as often as you
-    /// like: a run that has its copy is only listed.
+    /// like: a run that has its copy is only listed, and a file that was missing then is not
+    /// looked for again.
+    ///
+    /// A run that fails does not stop the others. It is named at the end, the command ends with
+    /// 2, and the next call tries that run again.
     Gather,
 }
 
@@ -123,7 +128,8 @@ pub fn run(command: &EvidenceCommand) -> Result<Report> {
 
         EvidenceCommand::Gather => {
             let runs = Store::open_default()?.gather_evidence()?;
-            Ok(Report::new(json!({ "runs": runs }), gathered(&runs)))
+            let failed = runs.iter().any(|run| run.outcome == GatherOutcome::Failed);
+            Ok(Report::new(json!({ "runs": runs }), gathered(&runs)).incomplete(failed))
         }
 
         EvidenceCommand::Show { review, run } => {
@@ -174,6 +180,7 @@ fn gathered(runs: &[GatheredRun]) -> String {
                 GatherOutcome::AlreadyCopied => "copied before",
                 GatherOutcome::NoneThere => "none of its files is there",
                 GatherOutcome::NamesNoFile => "names no file",
+                GatherOutcome::Failed => "NOT COPIED, see the end",
             };
             let files = if run.files.is_empty() {
                 String::new()
@@ -197,6 +204,14 @@ fn gathered(runs: &[GatheredRun]) -> String {
         of(EvidenceFileState::MayHaveChanged),
         of(EvidenceFileState::NotKept)
     ));
+    for run in runs {
+        if let Some(why) = &run.why {
+            lines.push(format!(
+                "failed, run it again: evidence run {} of review {}: {why}",
+                run.run_n, run.review_id
+            ));
+        }
+    }
     lines.join("\n")
 }
 

@@ -608,6 +608,7 @@ Putting the same run again replaces it. **Refused, with nothing recorded:**
 | `not_the_evidence_contract` | It does not validate against `contract/evidence-run.v1.schema.json` |
 | `evidence_off_head` | It was run on a commit that is not the round's head |
 | `older_evidence_run` | The round already holds a later run |
+| `evidence_only_in_copy` | The same run is recorded with files that are not in `--dir` any more. Its copy may be the only one, so the run and its files stay as they were |
 
 **A finding cites the run's items** with `--evidence`, repeatable, on `finding add`, and
 `finding edit` replaces what one cites (DEV-1550). Each id must be in the review's run, so

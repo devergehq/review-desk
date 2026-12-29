@@ -335,44 +335,149 @@ fn gather_changes_no_row_but_the_dir_and_leaves_a_run_with_nothing_there() {
     assert_eq!(copies(&store), 1);
 }
 
-/// Stopped at any file, a run is as it was, and the next call finishes it.
+/// A run that fails is as it was, the runs after it are copied, and the next call finishes it.
 #[test]
-fn a_gather_that_fails_leaves_the_run_as_it_was() {
+fn a_run_that_fails_is_named_and_does_not_stop_the_others() {
     use std::os::unix::fs::PermissionsExt;
     let (_dir, store) = temp_store();
     let ids = [review(&store, 1), review(&store, 2)];
-    let folder = TempDir::new().unwrap();
-    make(folder.path(), RUN_1, "first");
-    for id in ids {
+    let folders = [(); 2].map(|()| TempDir::new().unwrap());
+    for (id, folder) in ids.into_iter().zip(&folders) {
+        make(folder.path(), RUN_1, "first");
         store
             .put_evidence_run(id, &run(RUN_1, folder.path()))
             .unwrap();
+        as_before(&store, id, 1, folder.path());
     }
-    let second = TempDir::new().unwrap();
-    make(second.path(), RUN_1, "first");
-    as_before(&store, ids[0], 1, folder.path());
-    as_before(&store, ids[1], 1, second.path());
     let old = dirs(&store);
-    let last = names(RUN_1).pop().unwrap();
     // One that cannot be read, and then its folder, where nobody can even see whether it is there.
-    let picture = second.path().join(&last);
+    let picture = folders[0].path().join(names(RUN_1).pop().unwrap());
     for closed in [picture.as_path(), picture.parent().unwrap()] {
         let open = fs::metadata(closed).unwrap().permissions();
         fs::set_permissions(closed, fs::Permissions::from_mode(0o000)).unwrap();
-        let answer = store.gather_evidence();
+        let told = store.gather_evidence();
         fs::set_permissions(closed, open).unwrap();
 
-        let failed = answer.unwrap_err();
-        assert_eq!(failed.code(), "evidence_not_kept");
-        assert!(!failed.is_refusal());
-        assert_ne!(dirs(&store)[0], old[0], "the run before it stays copied");
-        assert_eq!(dirs(&store)[1], old[1]);
+        let told = told.unwrap();
+        assert_eq!(told[0].outcome, GatherOutcome::Failed);
+        assert_eq!((told[0].review_id, told[0].run_n), (ids[0], 1));
+        assert!(told[0].why.as_ref().unwrap().contains("cannot keep a copy"));
+        assert_ne!(told[1].outcome, GatherOutcome::Failed);
+        assert_eq!(dirs(&store)[0], old[0]);
+        assert_ne!(dirs(&store)[1], old[1], "the run after it is copied");
         assert_eq!(copies(&store), 1, "nothing half made is left");
     }
 
+    let list = beside(&store)
+        .join("..")
+        .join(&dirs(&store)[1])
+        .join("review-desk-files.json");
+    let text = fs::read_to_string(&list).unwrap();
+    fs::write(&list, "{").unwrap();
     let told = store.gather_evidence().unwrap();
-    assert_eq!(told[0].outcome, GatherOutcome::AlreadyCopied);
-    assert_eq!(told[1].outcome, GatherOutcome::Copied);
+    assert_eq!(told[0].outcome, GatherOutcome::Copied);
+    assert_eq!(told[1].outcome, GatherOutcome::Failed);
+    fs::write(&list, text).unwrap();
+    for run in store.gather_evidence().unwrap() {
+        assert_eq!(run.outcome, GatherOutcome::AlreadyCopied);
+        assert_eq!(run.why, None);
+    }
+}
+
+/// The copy may be the only one left, so a run whose files are gone meanwhile replaces nothing.
+#[test]
+fn the_same_run_again_never_loses_a_file_that_only_its_copy_has() {
+    for all_gone in [false, true] {
+        let (_dir, store) = temp_store();
+        let id = review(&store, 42);
+        let folder = TempDir::new().unwrap();
+        make(folder.path(), RUN_1, "first");
+        store
+            .put_evidence_run(id, &run(RUN_1, folder.path()))
+            .unwrap();
+        let state = || {
+            let row = store.get_evidence_run(id, Some(1)).unwrap();
+            (row, picture_of(&beside(&store)))
+        };
+        let before = state();
+        let gone = if all_gone {
+            names(RUN_1)
+        } else {
+            vec![names(RUN_1).pop().unwrap()]
+        };
+        for file in &gone {
+            // The document may name one file twice.
+            let _ = fs::remove_file(folder.path().join(file));
+        }
+
+        let mut again = run(RUN_1, folder.path());
+        again.artifact_url = Some("https://example.com/page".to_string());
+        let refused = store.put_evidence_run(id, &again).unwrap_err();
+        assert_eq!(refused.code(), "evidence_only_in_copy");
+        assert!(refused.is_refusal());
+        for file in &gone {
+            assert!(refused.to_string().contains(file), "{refused}");
+        }
+        assert_eq!(state(), before, "all gone: {all_gone}");
+
+        // With the files back, it is replaced, page and all.
+        make(folder.path(), RUN_1, "back");
+        store.put_evidence_run(id, &again).unwrap();
+        let (row, _) = state();
+        assert_eq!(row.artifact_url, again.artifact_url);
+        assert_eq!(copies(&store), 1);
+    }
+}
+
+/// The old copy goes after the new row is there for good: a commit that fails leaves both.
+#[test]
+fn a_run_that_cannot_be_replaced_keeps_its_copy() {
+    let (_dir, store) = temp_store();
+    let id = review(&store, 42);
+    let folder = TempDir::new().unwrap();
+    make(folder.path(), RUN_1, "first");
+    store
+        .put_evidence_run(id, &run(RUN_1, folder.path()))
+        .unwrap();
+    let old = dirs(&store);
+    // Broken in the row, and found out only when the write is committed.
+    let conn = rusqlite::Connection::open(store.path()).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE probe (of INTEGER REFERENCES reviews(id) DEFERRABLE INITIALLY DEFERRED);
+         CREATE TRIGGER probe_fails AFTER INSERT ON evidence_runs
+         BEGIN INSERT INTO probe VALUES (-1); END;",
+    )
+    .unwrap();
+
+    make(folder.path(), RUN_1, "again");
+    let failed = store.put_evidence_run(id, &run(RUN_1, folder.path()));
+    assert_eq!(failed.unwrap_err().code(), "database_error");
+    store.remove_unfinished_copies().unwrap();
+    assert_eq!(dirs(&store), old);
+    assert_eq!(copies(&store), 1);
+    let file = names(RUN_1)[0].clone();
+    assert_eq!(shown(&store, id, 1, &file), format!("first {file}"));
+}
+
+/// Another process that is copying holds the write lock. Its copies are left alone, at once.
+#[test]
+fn copies_that_another_process_is_making_are_left_alone() {
+    let (_dir, store) = temp_store();
+    let half = beside(&store).join("review-1-run-1-aa");
+    fs::create_dir_all(&half).unwrap();
+    let name = store.path().file_name().unwrap().to_str().unwrap();
+    fs::write(half.with_extension("unfinished"), name).unwrap();
+    let other = rusqlite::Connection::open(store.path()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    let began = std::time::Instant::now();
+    store.remove_unfinished_copies().unwrap();
+    assert!(half.is_dir());
+    assert!(began.elapsed() < Duration::from_secs(2), "it did not wait");
+
+    other.execute_batch("ROLLBACK").unwrap();
+    store.remove_unfinished_copies().unwrap();
+    assert_eq!(copies(&store), 0);
 }
 
 /// Whatever moment a command was killed at, its copies go, and nothing that a run or another
@@ -398,6 +503,8 @@ fn copies_that_a_killed_command_left_are_removed() {
         };
         let ours = left("review-1-run-2-aa", name);
         let theirs = left("review-1-run-2-bb", "another.db");
+        let unmarked = left("review-1-run-2-cc", name);
+        fs::remove_file(unmarked.with_extension("unfinished")).unwrap();
         // Killed after its run was recorded, before the mark was gone.
         fs::write(recorded.with_extension("unfinished"), name).unwrap();
 
@@ -406,12 +513,12 @@ fn copies_that_a_killed_command_left_are_removed() {
         } else {
             store.remove_unfinished_copies().unwrap();
         }
-        assert!(recorded.is_dir() && theirs.is_dir());
+        assert!(recorded.is_dir() && theirs.is_dir() && unmarked.is_dir());
         assert!(!ours.exists(), "{by_a_gather}");
         assert_eq!(
             copies(&store),
-            3,
-            "the run's, the other store's and its mark"
+            4,
+            "the run's, the other store's and its mark, and one without a mark"
         );
         store.evidence_file(id, 1, &names(RUN_1)[0]).unwrap();
     }

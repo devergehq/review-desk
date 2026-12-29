@@ -108,7 +108,11 @@ pub fn run_from_app(args: &ServeArgs) -> Option<ExitCode> {
         Ok(None) => return Some(ExitCode::SUCCESS),
         Err(why) => return fail(&why, EXIT_WRONG_START),
     };
-    let store = match Store::open_default() {
+    let opened = Store::open_default().and_then(|store| {
+        store.remove_unfinished_copies()?;
+        Ok(store)
+    });
+    let store = match opened {
         Ok(store) => store,
         Err(error @ (StoreError::SafeMode { .. } | StoreError::FromTheFuture { .. })) => {
             return fail(&error, EXIT_STORE_REFUSED)

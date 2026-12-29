@@ -760,6 +760,24 @@ fn health_says_what_the_agreement_asks_and_reads_the_store_each_time() {
     assert_eq!(app.health().1["store"]["version"], version, "read again");
 }
 
+/// Copies of evidence files that a killed command left half made go when the app starts it.
+#[test]
+fn a_start_removes_copies_that_were_left_half_made() {
+    let desk = Desk::new();
+    drop(desk.store());
+    let copies = desk.dir().join("evidence-files");
+    let (half, kept) = (copies.join("half"), copies.join("kept"));
+    for folder in [&half, &kept] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    std::fs::write(half.with_extension("unfinished"), "review-desk.db").unwrap();
+
+    let _app = start(&desk);
+    assert!(!half.exists());
+    assert!(!half.with_extension("unfinished").exists());
+    assert!(kept.is_dir(), "it has no mark");
+}
+
 #[test]
 fn health_fails_when_the_store_cannot_be_read() {
     let break_it: [fn(&Desk); 3] = [

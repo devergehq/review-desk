@@ -182,4 +182,26 @@ fn put_says_what_it_copied_and_gather_says_it_again() {
         plain.contains("0 copied that may have changed, 0 not copied"),
         "{plain}"
     );
+
+    let lost = told["runs"][0]["files"][0]["path"].as_str().unwrap();
+    std::fs::remove_file(file.parent().unwrap().join(lost)).unwrap();
+    let refused = desk.refused_json(&refs(&put(&review, &file)));
+    assert_eq!(refused["error"]["code"], "evidence_only_in_copy");
+
+    let copies = std::fs::read_dir(desk.dir().join("evidence-files")).unwrap();
+    let copy = copies.flatten().next().unwrap().path();
+    std::fs::write(copy.join("review-desk-files.json"), "{").unwrap();
+    let ended = |arguments: &[&str]| {
+        let output = desk.command().args(arguments).assert().code(2);
+        String::from_utf8(output.get_output().stdout.clone()).unwrap()
+    };
+    let told: serde_json::Value =
+        serde_json::from_str(&ended(&["evidence", "gather", "--json"])).unwrap();
+    assert_eq!(told["runs"][0]["outcome"], "failed");
+    let plain = ended(&["evidence", "gather"]);
+    let last = plain.trim_end().lines().last().unwrap();
+    assert!(
+        last.starts_with("failed, run it again: evidence run 1"),
+        "{last}"
+    );
 }
