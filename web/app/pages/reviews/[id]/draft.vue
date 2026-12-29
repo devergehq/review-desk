@@ -616,7 +616,8 @@ function offTheDesk(data: DraftDetail): boolean {
 function notForSigningLine(why: NotForSigning): string {
   if (why.reason === 'older_on_github') {
     // True whether or not the draft was written again since it was sent.
-    return 'This review was sent to GitHub before its approval ended, so nothing more of this '
+    const since = isSelfReview.value ? 'its draft changed' : 'its approval ended'
+    return `This review was sent to GitHub before ${since}, so nothing more of this `
       + 'round can be posted. Edit the review on GitHub, or wait for the next commit, which '
       + 'starts a new round.'
   }

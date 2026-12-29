@@ -804,8 +804,19 @@ fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
                 |_| github_review_id.clone(),
                 |review| post::review_link(&review, github_review_id),
             );
+            // A self-review never had an approval that could end.
+            let unsigned = store.posted_tags(id).is_ok_and(|tags| {
+                tags.iter().any(|tag| {
+                    tag.basis == PostBasis::SelfReview
+                        && tag.github_review_id.as_ref() == Some(github_review_id)
+                })
+            });
+            let since = match unsigned {
+                true => "its draft changed",
+                false => "its approval ended",
+            };
             format!(
-                "Review {id} is already on GitHub: {at}. It was sent before its draft changed. \
+                "Review {id} is already on GitHub: {at}. It was sent before {since}. \
                  Nothing was posted now. Tell the user. {NOT_AGAIN}"
             )
         }

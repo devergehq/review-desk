@@ -1689,6 +1689,7 @@ fn a_self_review_sent_back_during_the_send_is_told_as_it_is() {
             .unwrap();
         let said = tool_refuses(&desk, &gh, review);
         assert!(said.contains("is already on GitHub"), "{passes:?}: {said}");
+        assert!(!said.contains("approval"), "{passes:?}: {said}");
     }
     assert_eq!(gh.calls().len(), 1, "{:?}", gh.calls());
 }

@@ -149,7 +149,7 @@ pub enum StoreError {
     /// be posted (DEV-2072).
     #[error(
         "review {review_id} is on GitHub as review {github_review_id}, sent before its approval \
-         ended, so nothing would come of {act}. Edit the review on GitHub, or wait for the next commit, \
+         ended or its draft changed, so nothing would come of {act}. Edit the review on GitHub, or wait for the next commit, \
          which starts a new round"
     )]
     OlderOnGithub {
