@@ -80,7 +80,7 @@ describe('who has a review', () => {
     const MAY_NOT = 'Laptop may not sign off. You can allow that in Millryte on the Mac with the records.'
     const detail = { ...await now(), release_refused: MAY_NOT }
     const page = await mountSuspended(TakenBy, { props: { detail } })
-    expect(page.text()).toContain(MAY_NOT)
+    expect(page.find('.refused').text()).toBe(MAY_NOT)
     expect(page.findAll('button')).toHaveLength(0)
   })
 

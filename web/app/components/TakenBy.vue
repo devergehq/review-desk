@@ -72,7 +72,7 @@ async function release() {
       v-if="taken && detail.release_refused"
       class="refused rd-note rd-measure"
     >
-      {{ detail.release_refused }}.
+      {{ detail.release_refused }}
     </p>
 
     <div
