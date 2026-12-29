@@ -45,6 +45,7 @@ fn request(basis: PostBasis) -> PostRequest {
         go_ahead_line: Some(LINE.to_string()),
         go_ahead_at: Some(1_763_700_000),
         basis,
+        own_pull_request: false,
     }
 }
 
@@ -439,4 +440,80 @@ fn the_install_id_is_random_per_database_and_does_not_change() {
             .unwrap(),
         id
     );
+}
+
+// -- a review of the developer's own pull request (DEV-2124) ------------------------
+
+fn own_request() -> PostRequest {
+    PostRequest {
+        own_pull_request: true,
+        ..request(PostBasis::Typed)
+    }
+}
+
+/// A review with a draft that is ready and passed the linter.
+fn ready_review(store: &Store, pr: i64) -> i64 {
+    let review = store
+        .create_review(new_review("devergehq/locus", pr, "9535132", 1))
+        .unwrap()
+        .id;
+    let draft = NewDraft {
+        lint: Some(review_desk_store::DraftLint {
+            passes: Some(true),
+            ..Default::default()
+        }),
+        ..NewDraft::ready("The approach fits the ticket.")
+    };
+    store.put_draft(review, draft).unwrap();
+    review
+}
+
+/// The session's word for a go-ahead is not kept, because nobody gave one.
+#[test]
+fn a_self_review_is_recorded_without_an_approver_or_a_go_ahead() {
+    let (_dir, store) = temp_store();
+    let review = ready_review(&store, 64);
+    let pending = store.begin_post(review, &own_request()).unwrap();
+    assert_eq!(pending.event, ReviewEvent::Comment);
+    let row = store.finish_post(pending.tag_id, "4140231301").unwrap();
+    assert_eq!(row.basis, PostBasis::SelfReview);
+    assert_eq!((row.go_ahead_line, row.go_ahead_at), (None, None));
+    let draft = store.get_draft(review).unwrap();
+    assert!(draft.self_review);
+    assert_eq!((draft.approved_at, draft.approved_by), (None, None));
+}
+
+/// A caller cannot name the basis: a ready draft without `own_pull_request` stays refused, and
+/// a signed-off one is never kept as unsigned.
+#[test]
+fn asking_for_the_self_review_basis_gives_nothing() {
+    let (_dir, store) = temp_store();
+    let refused = store.begin_post(ready_review(&store, 64), &request(PostBasis::SelfReview));
+    assert!(matches!(refused, Err(StoreError::DraftStatus { .. })));
+
+    let review = approved_review(&store, 65);
+    let pending = store
+        .begin_post(review, &request(PostBasis::SelfReview))
+        .unwrap();
+    assert_eq!(pending.event, ReviewEvent::RequestChanges);
+    let row = store.get_posted_tag(pending.tag_id).unwrap();
+    assert_eq!(row.basis, PostBasis::Desk);
+}
+
+/// The developer edited the draft after the linter read it.
+#[test]
+fn a_self_review_goes_out_only_as_it_was_written() {
+    let (dir, store) = temp_store();
+    let review = ready_review(&store, 64);
+    Connection::open(common::db_path(&dir))
+        .unwrap()
+        .execute("UPDATE drafts SET written_sha256 = 'other'", [])
+        .unwrap();
+    let refused = store.begin_post(review, &own_request()).unwrap_err();
+    assert_eq!(refused.code(), "self_review_stopped", "{refused}");
+    assert!(
+        refused.to_string().contains("has changed since"),
+        "{refused}"
+    );
+    assert!(store.posted_tags(review).unwrap().is_empty());
 }

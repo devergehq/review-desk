@@ -200,6 +200,8 @@ export interface ActOnTab {
 export interface ReadAt {
   round: number
   head: string | null
+  /** A review of the developer's own pull request, which needs no sign-off (DEV-2124). */
+  selfReview?: boolean
 }
 
 /**
@@ -226,6 +228,13 @@ function signOff(read: ReadAt | undefined): { label: string, note: string, under
   const note = commit
     ? `${posts} If the head moves past ${commit} before it is posted, the sign-off is withdrawn and nothing posts.`
     : posts
+  if (read?.selfReview) {
+    return {
+      label,
+      note: `This is your own pull request. An agent may post ${what} as a comment without your sign-off, once the linter passes on this text and commit. Somebody else still has to approve the pull request.`,
+      under: 'A self-review: an agent may post it without your sign-off.',
+    }
+  }
   return { label, note, under: `An agent may post ${what} as soon as you sign off.` }
 }
 

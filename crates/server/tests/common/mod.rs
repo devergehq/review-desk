@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use review_desk_harvest::recorded::Recorded;
-use review_desk_harvest::{CommitFiles, Comparison, GitHub, PullRequest, ReviewThread};
+use review_desk_harvest::{CommitFiles, Comparison, GitHub, PullRequest, ReviewThread, Whose};
 use review_desk_server::{Allele, Github, Hostname, Records, Running, Server};
 use review_desk_store::{
     BriefBlindPass, BriefDisagreement, BriefFlowBox, BriefOpenChoice, BriefOption,
@@ -115,6 +115,11 @@ impl<G: GitHub> GitHub for Counted<G> {
     ) -> review_desk_harvest::Result<review_desk_harvest::BlobAt> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.inner.blob(repo, commit, path)
+    }
+
+    fn whose(&self, repo: &str, pr: i64) -> review_desk_harvest::Result<Whose> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.whose(repo, pr)
     }
 }
 

@@ -676,6 +676,32 @@ paths:
         '500':
           $ref: '#/components/responses/StoreUnavailable'
 
+  /reviews/{reviewId}/whose:
+    parameters:
+      - $ref: '#/components/parameters/ReviewId'
+    get:
+      operationId: getWhosePullRequest
+      tags: [review]
+      summary: Whether the review is of the developer's own pull request
+      description: |
+        **GitHub's answer, not the record's** (DEV-2124): whether the account that `gh` is
+        signed in as, and would post as, opened the pull request. The page calls such a review
+        a self-review and offers only a comment for it. An answer serves for a minute.
+
+        **Unknown is not a failure.** When GitHub does not answer, this is still a 200, and the
+        review counts as one of somebody else's pull request, which needs a sign-off. What may
+        be posted without one is decided by `review-desk post`, which asks GitHub itself.
+      responses:
+        '200':
+          description: Whose pull request it is, or that GitHub did not say.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WhosePullRequest' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/StoreUnavailable'
+
   /reviews/{reviewId}/messages:
     parameters:
       - $ref: '#/components/parameters/ReviewId'
@@ -3713,6 +3739,25 @@ components:
           description: |
             What the ask is about: the tab it was asked on, and a finding there. Left out,
             the tab `step` now lives on.
+    WhosePullRequest:
+      type: object
+      additionalProperties: false
+      required: [review_id, whose, author, why_unknown]
+      description: What `getWhosePullRequest` serves.
+      properties:
+        review_id: { type: integer, format: int64, minimum: 1 }
+        whose:
+          type: string
+          enum: [yours, somebody_elses, unknown]
+          description: |
+            `yours` only when GitHub says so and the author and the account have the same id.
+        author:
+          type: [string, 'null']
+          description: The login of who opened it. Null for a bot or an account that is gone.
+        why_unknown:
+          type: [string, 'null']
+          description: Why GitHub did not say. Null unless `whose` is `unknown`.
+
     ReviewSession:
       type: object
       additionalProperties: false
@@ -4832,6 +4877,11 @@ components:
           description: |
             When the session reported the posted review. Set together with the review's
             `github_review_id`, never by this API acting on GitHub.
+        self_review:
+          type: boolean
+          description: |
+            Posted without a sign-off, as a comment on the developer's own pull request
+            (DEV-2124). Then `approved_at` is null and `event` is `comment`.
 
         # -- a withdrawn sign-off (DEV-962) ------------------------------------------
         signoff_withdrawn_at:

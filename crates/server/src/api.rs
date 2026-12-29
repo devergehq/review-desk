@@ -376,6 +376,7 @@ impl Api {
             Operation::ConfirmBrief { review_id } => self.confirm_brief(review_id, body),
             Operation::GetProblemStatement { review_id } => self.problem_statement(review_id),
             Operation::GetReviewSession { review_id } => self.review_session(review_id),
+            Operation::GetWhosePullRequest { review_id } => self.whose_pull_request(review_id),
             Operation::ListMessages { review_id } => self.messages(review_id),
             Operation::AskSession { review_id } => self.ask_session(review_id, body),
             Operation::RequestFreshSession { review_id } => self.request_fresh_session(review_id),
@@ -1499,6 +1500,29 @@ impl Api {
         ))
     }
 
+    /// `GET /reviews/{reviewId}/whose`: whether this is a review of the developer's own pull
+    /// request (DEV-2124). A GitHub that does not answer is `unknown`, not a failure: the
+    /// review itself was read fine.
+    fn whose_pull_request(&self, review_id: i64) -> Result<(u16, Value), ApiError> {
+        let review = self.records.review(review_id)?;
+        let whose = self.github.whose(&review.repo, review.pr);
+        Ok((200, wire::whose_pull_request(review_id, whose.as_ref())))
+    }
+
+    /// Refuse to sign a review of the developer's own pull request off as anything but a
+    /// comment. GitHub takes nothing else from the author. When it does not say whose it is,
+    /// nothing is refused here, and the post looks again.
+    fn only_a_comment_on_their_own(&self, review_id: i64) -> Result<(), ApiError> {
+        let review = self.records.review(review_id)?;
+        match self.github.whose(&review.repo, review.pr) {
+            Ok(whose) if whose.is_own() => Err(ApiError::conflict(
+                "this is a review of your own pull request, and GitHub takes only a comment \
+                 there. Sign it off as a comment",
+            )),
+            _ => Ok(()),
+        }
+    }
+
     /// `POST /reviews/{reviewId}/fresh-session`: the developer asks for a fresh session.
     ///
     /// **Only when Allele says the session is gone, and the server asks it itself** rather
@@ -1878,6 +1902,9 @@ impl Api {
         let event: ReviewEvent = request.event.parse().map_err(ApiError::from)?;
 
         self.draft_must_be(review_id, DraftStatus::Ready, "approved")?;
+        if event != ReviewEvent::Comment {
+            self.only_a_comment_on_their_own(review_id)?;
+        }
 
         let approved = self
             .records
@@ -2024,6 +2051,8 @@ impl Api {
         let request: TicketRestAndApproveRequest = read_body(body)?;
 
         self.draft_must_be(review_id, DraftStatus::Ready, "approved")?;
+        // This one always signs off as `approve`.
+        self.only_a_comment_on_their_own(review_id)?;
 
         let note = trimmed(request.note);
         let settled = self.records.ticket_rest_and_approve(

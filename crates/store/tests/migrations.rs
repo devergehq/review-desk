@@ -1125,3 +1125,96 @@ fn a_repository_keeps_its_folder_style_when_links_become_a_style() {
         "a style nobody knows is still refused by the record itself"
     );
 }
+
+/// Step 36 rebuilds `drafts` and `posted_tags` (DEV-2124). Every row stays as it was, the
+/// revision still counts, and a draft from before it does not go out without a sign-off.
+#[test]
+fn drafts_and_posts_survive_the_step_for_self_reviews() {
+    let dir = TempDir::new().unwrap();
+    let path = db_path(&dir);
+    drop(Store::open_at_version(&path, 35).expect("open before the step"));
+    let rows = |what: &str| -> Vec<String> {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let mut statement = conn.prepare(what).unwrap();
+        let found = statement
+            .query_map([], |row| {
+                (0..row.as_ref().column_count())
+                    .map(|at| {
+                        row.get::<_, rusqlite::types::Value>(at)
+                            .map(|v| format!("{v:?}"))
+                    })
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .map(|cells| cells.join("|"))
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        found
+    };
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "PRAGMA foreign_keys = ON;
+             INSERT INTO reviews (id, repo, pr, head_sha, round, created_at) VALUES
+                 (1, 'acme/portal', 1, 'abc1234', 1, 1), (2, 'acme/portal', 2, 'abc1234', 1, 1),
+                 (3, 'acme/portal', 3, 'abc1234', 1, 1);
+             INSERT INTO drafts (review_id, body, status, event, approved_at, approved_by,
+                                 posted_at, lint_passes, updated_at) VALUES
+                 (1, 'open', 'ready', NULL, NULL, NULL, NULL, 1, 5),
+                 (2, 'signed', 'approved', 'approve', 6, 'developer', NULL, 1, 6),
+                 (3, 'up', 'posted', 'request_changes', 6, 'developer', 7, 1, 7);
+             INSERT INTO draft_sections (review_id, position, kind, text)
+                 VALUES (1, 1, 'prose', 'open'), (3, 1, 'prose', 'up');
+             INSERT INTO posted_tags (review_id, github_review_id, status, salt, statement,
+                 statement_hmac, session_id, basis, install_id, created_at, settled_at)
+                 VALUES (3, '9', 'posted', x'00', '{}', 'ab', 's', 'desk', 'i', 7, 7);",
+        )
+        .expect("write rows under the old schema");
+    let drafts = "SELECT review_id, body, status, event, approved_at, approved_by, posted_at,
+                         lint_passes, updated_at, rev FROM drafts ORDER BY review_id";
+    let sections = "SELECT * FROM draft_sections ORDER BY review_id, position";
+    let tags = "SELECT * FROM posted_tags ORDER BY id";
+    let schema = "SELECT type, name FROM sqlite_master ORDER BY type, name";
+    let before = [rows(drafts), rows(sections), rows(tags), rows(schema)];
+
+    let store = Store::open(&path).expect("the step runs");
+    assert_eq!(
+        [rows(drafts), rows(sections), rows(tags), rows(schema)],
+        before
+    );
+    assert!(rows("PRAGMA foreign_key_check").is_empty());
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let rev = store.get_draft(1).unwrap().rev;
+    conn.execute("UPDATE drafts SET body = 'other' WHERE review_id = 1", [])
+        .unwrap();
+    assert!(
+        store.get_draft(1).unwrap().rev > rev,
+        "the triggers are back"
+    );
+
+    // The record itself refuses a self-review that is anything but a comment, and a posted
+    // draft that says neither who approved it nor that nobody did.
+    for set in [
+        "status = 'posted', event = 'approve', self_review = 1",
+        "status = 'posted', event = 'comment'",
+        "self_review = 1",
+    ] {
+        conn.execute(&format!("UPDATE drafts SET {set} WHERE review_id = 1"), [])
+            .expect_err(set);
+    }
+
+    let refused = store
+        .begin_post(
+            1,
+            &review_desk_store::PostRequest {
+                session_id: "s".to_string(),
+                go_ahead_line: None,
+                go_ahead_at: None,
+                basis: review_desk_store::PostBasis::Desk,
+                own_pull_request: true,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(refused.code(), "self_review_stopped", "{refused}");
+}

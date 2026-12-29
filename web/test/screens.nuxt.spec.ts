@@ -2338,6 +2338,37 @@ describe('the draft preview', () => {
     expect(page.findAll('button').some(one => one.text().startsWith('Sign off'))).toBe(false)
   })
 
+  /* DEV-2124: GitHub takes only a comment from the author, so nothing else is on offer. */
+  it('offers only a comment on a self-review, and says that it is one', async () => {
+    const mine = { review_id: 41, whose: 'yours' as const, author: 'me', why_unknown: null }
+    await resetDesk({ whose: { 41: mine } })
+    const page = await open(41)
+    const events = page.findAll('input[name="event"]')
+    expect(events.map(one => one.attributes('value'))).toEqual(['comment'])
+    expect(page.find('[data-testid="self-review"]').text()).toBe('Self-review')
+    expect(page.find('.verdict').text()).toContain('GitHub takes only a comment')
+    expect(page.find('.action-under').text()).toContain('without your sign-off')
+    expect(page.text()).not.toContain('Ticket what is left, and sign off')
+
+    await signOff(page).trigger('click')
+    await settle(page)
+    expect(page.text()).toContain('Will be posted as "Comment"')
+  })
+
+  it('offers all three on somebody else’s, and says when GitHub did not answer', async () => {
+    const page = await open(41)
+    expect(page.findAll('input[name="event"]')).toHaveLength(3)
+    expect(page.find('[data-testid="self-review"]').exists()).toBe(false)
+    expect(page.text()).toContain('Ticket what is left, and sign off')
+
+    const silent = { review_id: 41, whose: 'unknown' as const, author: null, why_unknown: 'x' }
+    await resetDesk({ whose: { 41: silent } })
+    const unsure = await open(41)
+    expect(unsure.findAll('input[name="event"]')).toHaveLength(3)
+    expect(unsure.find('.verdict').text()).toContain('needs your sign-off')
+    expect(unsure.find('[data-testid="self-review"]').exists()).toBe(false)
+  })
+
   it('will not sign off a draft with unsaved changes', async () => {
     const page = await open(17)
     await viewTab(page, 'Edit').trigger('click')

@@ -83,6 +83,7 @@ import type {
   ShownDraft,
   ReviewList,
   ReviewSession,
+  WhosePullRequest,
   MessageList,
   ReviewLayerName,
   Rule,
@@ -547,6 +548,15 @@ export function useReviewDesk() {
   }
 
   /**
+   * `GET /reviews/{id}/whose` — whether this is a self-review (DEV-2124).
+   *
+   * **Shared**, because the header says it on every tab and the draft page offers less for one.
+   */
+  function whose(id: number): DeskResource<WhosePullRequest> {
+    return sharing(`whose:${id}`, () => resource(from => from.getWhosePullRequest(id)))
+  }
+
+  /**
    * `GET /reviews/{id}/messages` — the review's conversation with its session.
    *
    * Shared for the reason `session` is: the conversation fold asks it again on a timer,
@@ -988,6 +998,7 @@ export function useReviewDesk() {
     evidenceRun,
     evidenceFile,
     session,
+    whose,
     messages,
     duplicateRounds,
     repos,

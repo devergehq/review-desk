@@ -15,7 +15,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::error::{HarvestError, Result};
-use crate::github::{BlobAt, CommitFiles, Comparison, GitHub, PullRequest, ReviewThread};
+use crate::github::{BlobAt, CommitFiles, Comparison, GitHub, PullRequest, ReviewThread, Whose};
 use crate::wire;
 
 /// A thread's resolved flag exists only in GraphQL; the REST comments endpoint has no
@@ -36,6 +36,22 @@ query($owner: String!, $name: String!, $number: Int!) {
     }
   }
 }";
+
+/// The author, the account that asks and the commit, in one answer (DEV-2124).
+const WHOSE_QUERY: &str = "\
+query($owner: String!, $name: String!, $number: Int!) {
+  viewer { login databaseId }
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      headRefOid
+      viewerDidAuthor
+      author { login ... on User { databaseId } }
+    }
+  }
+}";
+
+/// How long `gh` may take to say whose a pull request is. A page waits for the answer.
+const WHOSE_DEADLINE: Duration = Duration::from_secs(15);
 
 /// One file at one commit, and whether the commit is there at all. DEV-1344.
 ///
@@ -324,6 +340,26 @@ impl GitHub for Gh {
             "-f",
             &format!("file={commit}:{path}"),
         ])?)
+    }
+
+    fn whose(&self, repo: &str, pr: i64) -> Result<Whose> {
+        let (owner, name) = split_repo(repo);
+        wire::whose(&self.run_with_input(
+            [
+                "api",
+                "graphql",
+                "-f",
+                &format!("query={WHOSE_QUERY}"),
+                "-f",
+                &format!("owner={owner}"),
+                "-f",
+                &format!("name={name}"),
+                "-F",
+                &format!("number={pr}"),
+            ],
+            None,
+            Some((WHOSE_DEADLINE, i64::MAX)),
+        )?)
     }
 }
 

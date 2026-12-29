@@ -2224,6 +2224,9 @@ pub struct Draft {
     /// [`crate::Store::draft_shown`] no longer equals this has changed since it was signed
     /// off, whatever its status says.
     pub approved_shown: Option<DraftShown>,
+    /// Posted as a self-review that nobody signed off (DEV-2124). Then `approved_at` and
+    /// `approved_by` are `None`, and the record itself refuses any event but a comment.
+    pub self_review: bool,
 }
 
 /// What the developer was shown of a draft, as the sign-off endpoints receive it back.
@@ -3188,6 +3191,9 @@ string_enum! {
         /// Posted through Review Desk after the dashboard sign-off; nobody checked who said
         /// go ahead.
         Desk => "desk",
+        /// A review of the user's own pull request, posted as a comment without a sign-off
+        /// (DEV-2124). Only the store writes it, on a draft that nobody approved.
+        SelfReview => "self",
     }
 }
 
@@ -3261,6 +3267,10 @@ impl TagReading {
                 basis: PostBasis::Desk,
                 ..
             } => "Posted through Review Desk; nobody checked who said go ahead",
+            TagReading::Held {
+                basis: PostBasis::SelfReview,
+                ..
+            } => "Posted through Review Desk as a self-review, without a sign-off",
             TagReading::NotHeld => {
                 "Says it went through Review Desk, but this Mac has no record of it"
             }

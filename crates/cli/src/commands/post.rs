@@ -24,6 +24,12 @@
 //! command refuses the tool refuses. The tool brings no go-ahead line and no time: the
 //! approval on the page is the go-ahead, and what an agent says about one proves nothing.
 //!
+//! **A review of the user's own pull request needs no sign-off** (DEV-2124), because it is
+//! feedback to themselves and GitHub takes nothing but a comment there. GitHub alone says that
+//! it is one: the account that `gh` posts as opened the pull request. That is asked before the
+//! attempt and once more directly before the send, and any doubt means somebody else's. No
+//! argument, and nothing that is stored, can say it.
+//!
 //! **It signs nothing off.** The draft was approved in the dashboard before this ran, and
 //! `crates/cli/tests/signoff.rs` still holds that line over this file.
 //!
@@ -59,9 +65,10 @@ pub struct PostArgs {
     #[arg(long, value_name = "ID")]
     session: String,
 
-    /// When the developer said go ahead, in Unix seconds.
+    /// When the developer said go ahead, in Unix seconds. Leave it out for a review of their
+    /// own pull request, which needs no go-ahead.
     #[arg(long = "go-ahead-at", value_name = "TS")]
-    go_ahead_at: i64,
+    go_ahead_at: Option<i64>,
 
     /// A file holding the line the developer typed to say go ahead, or `-` for standard
     /// input. Kept in the record and never posted: the tag carries only a salted HMAC of it.
@@ -129,7 +136,7 @@ pub fn run(args: &PostArgs) -> Result<Report> {
         Brought {
             session: args.session.clone(),
             line,
-            at: Some(args.go_ahead_at),
+            at: args.go_ahead_at,
         },
     )?;
     let review = store.get_review(args.review)?;
@@ -165,8 +172,8 @@ pub fn run(args: &PostArgs) -> Result<Report> {
     })
 }
 
-/// Post the approved draft of review `id`: the one way to GitHub, for the command and for the
-/// agent tool.
+/// Post the draft of review `id`, approved or a self-review: the one way to GitHub, for the
+/// command and for the agent tool.
 pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
     // Here as well as in the callers, so that one added later cannot get past it.
     if review_desk_store::safe_mode() {
@@ -227,6 +234,28 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
         }
     }
 
+    // **Asked only of a draft that could go out.** Whatever else it is, the store refuses it.
+    let status = store.find_draft(id)?.map(|draft| draft.status);
+    let own = match status {
+        Some(DraftStatus::Ready | DraftStatus::Approved) => {
+            match gh.whose(&review.repo, review.pr) {
+                Ok(whose) => whose.is_own(),
+                // An approved draft goes out as anybody's does.
+                Err(_) if status == Some(DraftStatus::Approved) => false,
+                // Only the developer can repair these, so they have to hear it.
+                Err(error @ (HarvestError::GhMissing | HarvestError::GhNotAuthenticated)) => {
+                    return Err(error.into())
+                }
+                Err(error) => {
+                    return Err(CliError::WhoseUnknown {
+                        why: error.to_string(),
+                    })
+                }
+            }
+        }
+        _ => false,
+    };
+
     let pending = store.begin_post(
         id,
         &PostRequest {
@@ -234,6 +263,7 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
             go_ahead_line: line,
             go_ahead_at: at,
             basis,
+            own_pull_request: own,
         },
     )?;
 
@@ -273,8 +303,18 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
 
     // **As late as possible, and in this order:** the commit at GitHub, whether the approval
     // still stands, the time. Nothing that can wait comes after them.
-    let head = match gh.pull_request(&pending.review.repo, pending.review.pr) {
-        Ok(at_github) if !at_github.head_sha.trim().is_empty() => at_github.head_sha,
+    let self_review = attempt.basis == PostBasis::SelfReview;
+    let at_github = if own {
+        // One answer for both: at which commit it is, and that it is still the user's own.
+        gh.whose(&pending.review.repo, pending.review.pr)
+            .map(|whose| (whose.is_own(), whose.head_sha))
+    } else {
+        gh.pull_request(&pending.review.repo, pending.review.pr)
+            .map(|at_github| (true, at_github.head_sha))
+    };
+    let head = match at_github {
+        Ok((false, _)) => return stopped(CliError::NotOwnAnyMore),
+        Ok((_, head_sha)) if !head_sha.trim().is_empty() => head_sha,
         Ok(_) => return stopped(CliError::HeadUnknown),
         // Only the developer can repair these, so they have to hear it.
         Err(error @ (HarvestError::GhMissing | HarvestError::GhNotAuthenticated)) => {
@@ -293,6 +333,15 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
             // What a harvest does with a new commit, and the page has promised it: the round
             // moves on and its sign-off is taken off.
             store.open_review(&pending.review.repo, pending.review.pr, &head)?;
+            if self_review {
+                return Err(StoreError::SelfReviewStopped {
+                    review_id: id,
+                    why:
+                        "the pull request has a new commit. Look at it, then write the draft again"
+                            .to_string(),
+                }
+                .into());
+            }
             return Err(match store.get_draft(id)?.status {
                 DraftStatus::Approved => CliError::ApprovedAnew,
                 found => StoreError::DraftStatus {
@@ -352,6 +401,9 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
                 link: link.clone(),
                 detail: error.to_string(),
             })?;
+            if draft.status != DraftStatus::Posted && self_review {
+                return Err(CliError::ChangedMeanwhile { link });
+            }
             if draft.status != DraftStatus::Posted {
                 return Err(CliError::ApprovalEnded {
                     link,
@@ -372,6 +424,10 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
         Err(error) => return Err(error.into()),
     };
 
+    let basis_because = match self_review {
+        true => "the user's own pull request, posted without a sign-off".to_string(),
+        false => basis_because,
+    };
     Ok(Done {
         posted,
         sent: Some(Sent {

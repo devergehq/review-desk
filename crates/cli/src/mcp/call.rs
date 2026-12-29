@@ -2,8 +2,9 @@
 
 use review_desk_store::{
     DecidedBy, DiffAtHead, Disposition, DraftLint, DraftStatus, Finding, FindingCarry, NewBrief,
-    NewDraft, NewDraftSection, NewFinding, NewLayerFact, Review, ReviewFacts, ReviewLayerName,
-    ReviewLayerState, ReviewLinks, RoundStatus, SessionReply, Store, StoreError, WorkFilter,
+    NewDraft, NewDraftSection, NewFinding, NewLayerFact, PostBasis, Review, ReviewFacts,
+    ReviewLayerName, ReviewLayerState, ReviewLinks, RoundStatus, SessionReply, Store, StoreError,
+    WorkFilter,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -680,7 +681,7 @@ or wait for the next commit, which starts a new round.";
 
 const NOT_IN_SAFE_MODE: &str = "Safe mode: nothing is posted to GitHub.";
 
-/// Post the draft that the user approved. Everything that protects it is in [`post::post`],
+/// Post the draft that the user approved, or a self-review. Everything that protects it is in [`post::post`],
 /// which the command goes through as well. Nothing here says that anybody gave a go-ahead.
 fn posted(given: &Value) -> std::result::Result<String, String> {
     // Before the store is opened.
@@ -706,6 +707,9 @@ fn posted(given: &Value) -> std::result::Result<String, String> {
     if done.sent.is_none() {
         answer["was_there_already"] = json!(true);
     }
+    if done.posted.basis == PostBasis::SelfReview {
+        answer["self_review"] = json!("the user's own pull request, posted without their approval");
+    }
     if let (Ok(review), Ok(draft), Ok(threads)) = (
         store.get_review(id),
         store.get_draft(id),
@@ -724,7 +728,31 @@ fn posted(given: &Value) -> std::result::Result<String, String> {
 
 /// Why review `id` was not posted, and what the session can do about it.
 fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
+    // A self-review has no approval that could stand.
+    let again = match store.find_draft(id) {
+        Ok(Some(draft)) if draft.status == DraftStatus::Ready => "You can call again",
+        _ => "The approval stands, so you can call again",
+    };
     match error {
+        CliError::Store(StoreError::SelfReviewStopped { why, .. }) => format!(
+            "Review {id} is of the user's own pull request and needs no approval, but {why}. \
+             Nothing was posted."
+        ),
+        CliError::WhoseUnknown { why } => format!(
+            "GitHub did not say whether this is the user's own pull request: {}. So review {id} \
+             needs their approval. Nothing was posted. Call again when GitHub answers, or tell \
+             them that the draft waits.",
+            why.trim_end().trim_end_matches('.')
+        ),
+        CliError::NotOwnAnyMore => format!(
+            "GitHub no longer says that the account that posts opened this pull request. So \
+             review {id} is one of somebody else's and needs the user's approval. Nothing was \
+             posted. Tell them."
+        ),
+        CliError::ChangedMeanwhile { link } => format!(
+            "Review {id} is on GitHub: {link}. Its draft was changed or sent back while it was \
+             being sent, too late to stop it. Tell the user. {NOT_AGAIN}"
+        ),
         CliError::Store(StoreError::DraftStatus { found, .. }) => match found {
             DraftStatus::Posted => {
                 format!("Review {id} is already posted. Nothing was posted again.")
@@ -750,8 +778,9 @@ fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
                     )
                 } else {
                     format!(
-                        "The user has not approved the draft of review {id}. Nothing was posted. \
-                         Only they can, on the page: tell them that it waits."
+                        "The user has not approved the draft of review {id}, and it is not of \
+                         their own pull request. Nothing was posted. Only they can approve it, \
+                         on the page: tell them that it waits."
                     )
                 }
             }
@@ -800,9 +829,7 @@ fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
         error if error.is_refusal() => format!("{}. Nothing was posted.", for_a_tool(error)),
         // Nothing has to be repaired first.
         CliError::TooLate | CliError::HeadUnknown | CliError::ApprovedAnew => {
-            format!(
-                "Review {id} was not posted: {error}. The approval stands, so you can call again."
-            )
+            format!("Review {id} was not posted: {error}. {again}.")
         }
         // The record knows whether GitHub may have it: an attempt that certainly failed is
         // not in flight any more.
@@ -810,10 +837,9 @@ fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
             let why = for_a_tool(error);
             let why = why.trim_end().trim_end_matches('.');
             match store.pending_post(id) {
-                Ok(None) => format!(
-                    "Review {id} was not posted: {why}. The approval stands, so you can call \
-                     again when that is repaired."
-                ),
+                Ok(None) => {
+                    format!("Review {id} was not posted: {why}. {again} when that is repaired.")
+                }
                 _ => format!("It is not known whether review {id} was posted: {why}. {LOOK_AGAIN}"),
             }
         }

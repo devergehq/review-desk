@@ -1,4 +1,4 @@
-//! The contract's thirty-nine operations, as a type.
+//! The contract's forty operations, as a type.
 //!
 //! [`Operation::ALL`] is the point of this module: a test walks every operation the
 //! contract declares and asserts that each one is routed and answers, rather than the set
@@ -48,6 +48,9 @@ pub enum Operation {
         review_id: i64,
     },
     GetReviewSession {
+        review_id: i64,
+    },
+    GetWhosePullRequest {
         review_id: i64,
     },
     ListMessages {
@@ -148,6 +151,7 @@ impl Operation {
         Operation::ConfirmBrief { review_id: 1 },
         Operation::GetProblemStatement { review_id: 1 },
         Operation::GetReviewSession { review_id: 1 },
+        Operation::GetWhosePullRequest { review_id: 1 },
         Operation::ListMessages { review_id: 1 },
         Operation::AskSession { review_id: 1 },
         Operation::RequestFreshSession { review_id: 1 },
@@ -211,6 +215,7 @@ impl Operation {
             Operation::ConfirmBrief { .. } => "confirmBrief",
             Operation::GetProblemStatement { .. } => "getProblemStatement",
             Operation::GetReviewSession { .. } => "getReviewSession",
+            Operation::GetWhosePullRequest { .. } => "getWhosePullRequest",
             Operation::ListMessages { .. } => "listMessages",
             Operation::AskSession { .. } => "askSession",
             Operation::RequestFreshSession { .. } => "requestFreshSession",
@@ -297,6 +302,9 @@ impl Operation {
             }
             Operation::GetReviewSession { review_id } => {
                 format!("GET /reviews/{review_id}/session")
+            }
+            Operation::GetWhosePullRequest { review_id } => {
+                format!("GET /reviews/{review_id}/whose")
             }
             Operation::ListMessages { review_id } => format!("GET /reviews/{review_id}/messages"),
             Operation::AskSession { review_id } => format!("POST /reviews/{review_id}/messages"),
@@ -479,6 +487,14 @@ pub fn match_route(method: &str, path: &str) -> Target {
         ["reviews", id, "session"] => match number(id) {
             Some(review_id) => (
                 Target::Operation(Operation::GetReviewSession { review_id }),
+                method == "GET",
+            ),
+            None => (Target::Unknown, true),
+        },
+        // Beside the review for the same reason: the answer is GitHub's, not the record's.
+        ["reviews", id, "whose"] => match number(id) {
+            Some(review_id) => (
+                Target::Operation(Operation::GetWhosePullRequest { review_id }),
                 method == "GET",
             ),
             None => (Target::Unknown, true),

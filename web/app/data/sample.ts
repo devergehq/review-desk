@@ -123,6 +123,8 @@ export function loadSource(): DeskSource {
     session_liveness: desk.session_liveness as Record<string, boolean | null>,
     // No Allele in sample data: no reading of any session, unless a test puts one here.
     session_readings: {},
+    // Nor a GitHub: every pull request is somebody else's, unless a test says otherwise.
+    whose: {},
     github_available: desk.github_available,
     // No rulebook in sample data, unless a test puts one here.
     rulebook: null,
@@ -2801,6 +2803,16 @@ export function sampleBackend(): DeskBackend {
         // No watcher has ever checked a sample review, for the reason there is no reading.
         messages_checked_at: null,
         reading: source.session_readings?.[String(id)] ?? null,
+      })
+    },
+    /* Sample data has no GitHub, so a review is somebody else's unless the source says so. */
+    getWhosePullRequest: async (id) => {
+      if (!reviewById(id)) throw notFound(`review ${id}`)
+      return answered(source.whose?.[String(id)] ?? {
+        review_id: id,
+        whose: 'somebody_elses',
+        author: null,
+        why_unknown: null,
       })
     },
     /*
