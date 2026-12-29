@@ -14,7 +14,7 @@ use std::process::Command;
 
 use common::{open_review, Desk};
 use review_desk_store::{Actor, NewDraft, NewDraftSection, ReviewEvent};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const HEAD: &str = "9cf7e93";
 /// E-5 in the synthetic run: "After Apply", run 1 at 9803f33.
@@ -127,10 +127,19 @@ fn fake_gh(dir: &Path) -> PathBuf {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let script = bin.join("gh");
+    // The question whose the pull request is (DEV-2124) sends no review.
+    let somebody_elses = json!({ "data": {
+        "viewer": { "login": "patrick", "databaseId": 11 },
+        "repository": { "pullRequest": {
+            "headRefOid": HEAD,
+            "viewerDidAuthor": false,
+            "author": { "login": "somebody", "databaseId": 22 },
+        } },
+    } });
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\ncase \"$*\" in */reviews*) ;; 'api repos/'*/pulls/*)\necho '{{\"state\": \"open\", \"head\": {{\"sha\": \"{HEAD}\"}}}}'; exit 0;; esac\n/bin/cat > '{}/payload.json'\necho '{{\"id\": 77, \"state\": \"CHANGES_REQUESTED\"}}'\n",
+            "#!/bin/sh\ncase \"$*\" in 'api graphql'*) echo '{somebody_elses}'; exit 0;; esac\ncase \"$*\" in */reviews*) ;; 'api repos/'*/pulls/*)\necho '{{\"state\": \"open\", \"head\": {{\"sha\": \"{HEAD}\"}}}}'; exit 0;; esac\n/bin/cat > '{}/payload.json'\necho '{{\"id\": 77, \"state\": \"CHANGES_REQUESTED\"}}'\n",
             bin.display()
         ),
     )
