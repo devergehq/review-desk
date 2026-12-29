@@ -805,7 +805,7 @@ fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
                 |review| post::review_link(&review, github_review_id),
             );
             format!(
-                "Review {id} is already on GitHub: {at}. It was sent before its approval ended. \
+                "Review {id} is already on GitHub: {at}. It was sent before its draft changed. \
                  Nothing was posted now. Tell the user. {NOT_AGAIN}"
             )
         }

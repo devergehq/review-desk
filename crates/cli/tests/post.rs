@@ -91,7 +91,7 @@ impl FakeGh {
         std::fs::remove_file(self.dir.path().join("whose")).unwrap();
     }
 
-    /// The same, but only from the second question on: the one directly before the send.
+    /// What it says from the second question on: the one directly before the send.
     fn whose_then(&self, answer: &Value) {
         std::fs::write(self.dir.path().join("whose-then"), answer.to_string()).unwrap();
     }
