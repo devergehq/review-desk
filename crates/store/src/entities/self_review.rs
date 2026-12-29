@@ -60,7 +60,7 @@ impl Store {
         let (Some(head), Some(written)) = (head, written) else {
             return stopped(
                 "the record does not say for which commit its draft was written. Write the draft \
-                 again, with the result of the review linter"
+                 again, with the commit that you read and the result of the review linter"
                     .to_string(),
             );
         };
@@ -75,6 +75,13 @@ impl Store {
             return stopped(
                 "its draft has changed since the review linter read it. Read it again, run the \
                  linter, and write the draft with the result"
+                    .to_string(),
+            );
+        }
+        if self.draft_body_is_stale(review_id)? {
+            return stopped(
+                "its text no longer matches its findings. Read them again, then write the draft \
+                 again"
                     .to_string(),
             );
         }
@@ -155,7 +162,13 @@ static PRIVATE: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
     [
         (
             "a path on this computer",
-            r"(?:^|file://|[^\w./-])/(?:Users|home|Volumes)/[A-Za-z0-9]",
+            // Before the first slash: nothing, a sign, a compiler's `-I`, or the start of an
+            // address that opens a file. A folder's name there makes it a path in the code.
+            r"(?:^|[^\w./]|(?:^|[^\w./])-[A-Za-z]|file:/{0,2}|://(?:file|localhost)|/System/Volumes/Data)/+(?:Users|home|Volumes)/+[A-Za-z0-9_.]",
+        ),
+        (
+            "a path on this computer",
+            r"(?i)(?:^|[^a-z0-9])[a-z]:[\\/]+Users[\\/]+[a-z0-9_.]",
         ),
         (
             "a link to a Claude session",
@@ -166,8 +179,12 @@ static PRIVATE: LazyLock<Vec<(&str, Regex)>> = LazyLock::new(|| {
             r"\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b",
         ),
         (
+            "an address in a private network",
+            r"(?i)(?:^|[^\w:])(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f])(?::[0-9a-f]{0,4}){2,7}(?:$|[^\w:])",
+        ),
+        (
             "the name of a computer in a private network",
-            r#"(?i)(?:^|[\s/@"'(`<])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.local(?:$|[^\w.-]|\.(?:\s|$))"#,
+            r"(?i)(?:^|[^\w.-])[a-z0-9][\w-]*(?:\.[a-z0-9-]+)*\.local(?:$|[^\w.-]|\.(?:\W|$))",
         ),
     ]
     .into_iter()
@@ -232,6 +249,43 @@ mod tests {
                 "on my-mac.local.",
                 "the name of a computer in a private network",
             ),
+            ("cc -I/Users/someone/include", "a path on this computer"),
+            ("-L/Users/someone/lib", "a path on this computer"),
+            ("-/Users/someone/old.rs", "a path on this computer"),
+            ("path=/Users/someone/x", "a path on this computer"),
+            ("/Users//someone", "a path on this computer"),
+            (
+                "vscode://file/Users/someone/x.rs",
+                "a path on this computer",
+            ),
+            (
+                "file://localhost/Users/someone/x",
+                "a path on this computer",
+            ),
+            ("file:/Users/someone/x", "a path on this computer"),
+            (
+                "/System/Volumes/Data/Users/someone/x",
+                "a path on this computer",
+            ),
+            (r"C:\Users\someone\x", "a path on this computer"),
+            ("at fd12:3456:789a::1", "an address in a private network"),
+            ("http://[fe80::1]:80", "an address in a private network"),
+            (
+                "**my-mac.local**",
+                "the name of a computer in a private network",
+            ),
+            (
+                "|my-mac.local|",
+                "the name of a computer in a private network",
+            ),
+            (
+                "host=my-mac.local",
+                "the name of a computer in a private network",
+            ),
+            (
+                "[my-mac.local]",
+                "the name of a computer in a private network",
+            ),
         ] {
             assert_eq!(
                 private_text(&format!("Fine.\n{text}"), &[]),
@@ -250,6 +304,9 @@ mod tests {
             "`self.local_name` is read twice, says https://example.test/x",
             "version 1.10.2 and 172.40.1.1 and 8.8.8.8",
             "the store at /Users/<name>/.review-desk",
+            "https://example.test/Users/12",
+            "the colour fade::red, at fd12:40",
+            "a.local-first store and x.localhost",
         ] {
             assert_eq!(private_text(text, &[]), None, "{text}");
         }

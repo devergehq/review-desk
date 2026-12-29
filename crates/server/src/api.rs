@@ -1510,12 +1510,15 @@ impl Api {
     }
 
     /// Refuse to sign a review of the developer's own pull request off as anything but a
-    /// comment. GitHub takes nothing else from the author. When it does not say whose it is,
-    /// nothing is refused here, and the post looks again.
+    /// comment. GitHub takes nothing else from the author.
+    ///
+    /// **From an answer that is already here, and never by asking.** `gh` may take longer than
+    /// the page waits, and then a sign-off that counts would look as if it had failed. With no
+    /// answer nothing is refused here: the post asks GitHub itself and sends a comment.
     fn only_a_comment_on_their_own(&self, review_id: i64) -> Result<(), ApiError> {
         let review = self.records.review(review_id)?;
-        match self.github.whose(&review.repo, review.pr) {
-            Ok(whose) if whose.is_own() => Err(ApiError::conflict(
+        match self.github.still_serves(&review.repo, review.pr) {
+            Some(whose) if whose.is_own() => Err(ApiError::conflict(
                 "this is a review of your own pull request, and GitHub takes only a comment \
                  there. Sign it off as a comment",
             )),

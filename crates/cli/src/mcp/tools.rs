@@ -200,6 +200,10 @@ pub(super) fn all() -> Vec<Value> {
                     json!({ "type": "boolean", "description": "Save it, not ready to read" }),
                 ),
                 (
+                    "commit",
+                    said("The commit you read. Needed for the user's own pull request"),
+                ),
+                (
                     "after_edit",
                     counted("The `version` of the user's edit that this draft takes in"),
                 ),

@@ -1247,3 +1247,22 @@ fn a_long_answer_comes_in_parts_that_join_up() {
     let whole: Value = serde_json::from_str(&whole).expect("the parts make one document");
     assert_eq!(whole["findings"].as_array().unwrap().len(), 5);
 }
+
+/// The session names the commit that it read. For another one than the round is at, nothing is
+/// written (DEV-2124).
+#[test]
+fn a_draft_for_another_commit_is_refused() {
+    let desk = Desk::new();
+    let id = a_review(&desk);
+    let draft = |text: &str, commit: &str| {
+        let blocks = json!([{ "kind": "prose", "text": text }]);
+        json!({ "review": id, "blocks": blocks, "commit": commit })
+    };
+    done(&desk, "review_draft", draft("Read at aaaa111.", "aaaa111"));
+    open_review(&desk, "acme/portal", "7", "bbbb222");
+    let held = desk.store().get_draft(id).unwrap();
+    let said = refused(&desk, "review_draft", draft("Another text.", "aaaa111"));
+    assert!(said.contains("bbbb222"), "{said}");
+    assert_eq!(desk.store().get_draft(id).unwrap(), held);
+    done(&desk, "review_draft", draft("Another text.", "bbbb222"));
+}

@@ -1158,23 +1158,89 @@ fn drafts_and_posts_survive_the_step_for_self_reviews() {
              INSERT INTO reviews (id, repo, pr, head_sha, round, created_at) VALUES
                  (1, 'acme/portal', 1, 'abc1234', 1, 1), (2, 'acme/portal', 2, 'abc1234', 1, 1),
                  (3, 'acme/portal', 3, 'abc1234', 1, 1);
+             INSERT INTO findings (review_id, seq, claim, lens, severity, disposition, created_at)
+                 VALUES (3, 4, 'claim', 'lens', 'should', 'in_draft', 1);
+             INSERT INTO drafts (review_id, body, status, updated_at) VALUES (1, 'open', 'ready', 5);
+             -- Every old column is filled in the third, each with a value of its own.
              INSERT INTO drafts (review_id, body, status, event, approved_at, approved_by,
-                                 posted_at, lint_passes, updated_at) VALUES
-                 (1, 'open', 'ready', NULL, NULL, NULL, NULL, 1, 5),
-                 (2, 'signed', 'approved', 'approve', 6, 'developer', NULL, 1, 6),
-                 (3, 'up', 'posted', 'request_changes', 6, 'developer', 7, 1, 7);
-             INSERT INTO draft_sections (review_id, position, kind, text, agent_text)
-                 VALUES (1, 1, 'prose', 'open', 'open'), (3, 1, 'prose', 'up', 'up');
-             INSERT INTO posted_tags (review_id, github_review_id, status, salt, statement,
-                 statement_hmac, session_id, basis, install_id, created_at, posted_at)
-                 VALUES (3, '9', 'posted', zeroblob(32), '{}', printf('%064d', 1), 's', 'desk',
-                         'i', 7, 7);",
+                 sent_back_note, sent_back_at, posted_at, lint_passes, lint_visible_words,
+                 lint_word_budget, lint_findings_in_body, lint_findings_expected,
+                 lint_raised_before_on_pr, lint_errors, lint_checked_at, updated_at,
+                 signoff_withdrawn_at, signoff_withdrawn_head, rev, approved_body_sha256,
+                 approved_threads_sha256, approved_rev, user_edit) VALUES
+                 (2, 'signed', 'approved', 'approve', 6, 'developer', NULL, NULL, NULL, 0, 21,
+                  22, 23, 24, 25, NULL, 26, 27, NULL, NULL, 28, 'body2', 'threads2', 29, NULL),
+                 (3, 'up', 'posted', 'request_changes', 31, 'developer', 'note', 32, 33, 1, 34,
+                  35, 36, 37, 38, 'errors', 39, 40, 41, 'head', 42, 'body3', 'threads3', 143,
+                  'edit');
+             INSERT INTO draft_sections (review_id, position, kind, finding_seq, title, text,
+                                         agent_title, agent_text) VALUES
+                 (1, 1, 'prose', NULL, NULL, 'open', NULL, 'open too'),
+                 (3, 5, 'finding', 4, 'title', 'up', 'title before', 'up before');
+             INSERT INTO posted_tags (id, review_id, github_review_id, status, salt, statement,
+                 statement_hmac, line_hmac, go_ahead_line, go_ahead_at, session_id, basis,
+                 install_id, created_at, posted_at, failure) VALUES
+                 (51, 3, '9', 'posted', zeroblob(32), '{}', printf('%064d', 1),
+                  printf('%064d', 2), 'go', 52, 's', 'typed', 'i', 53, 54, NULL),
+                 (55, 2, NULL, 'failed', randomblob(32), '{\"a\":1}', printf('%064d', 3), NULL,
+                  NULL, NULL, 's2', 'desk', 'i2', 56, NULL, 'refused');",
         )
         .expect("write rows under the old schema");
-    let drafts = "SELECT review_id, body, status, event, approved_at, approved_by, posted_at,
-                         lint_passes, updated_at, rev FROM drafts ORDER BY review_id";
-    let sections = "SELECT * FROM draft_sections ORDER BY review_id, position";
-    let tags = "SELECT * FROM posted_tags ORDER BY id";
+
+    // **Every old column of every table**, from the schema before the step, by its name.
+    let columns: Vec<(String, String)> = {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let mut statement = conn
+            .prepare(
+                "SELECT m.name, c.name FROM sqlite_master m JOIN pragma_table_info(m.name) c
+                  WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' ORDER BY m.name, c.cid",
+            )
+            .unwrap();
+        let found = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        found
+    };
+    let every_value = || -> Vec<(String, Vec<String>)> {
+        let mut tables: Vec<&String> = columns.iter().map(|(table, _)| table).collect();
+        tables.dedup();
+        tables
+            .into_iter()
+            .map(|table| {
+                let of_it: Vec<String> = columns
+                    .iter()
+                    .filter(|(of, _)| of == table)
+                    .map(|(_, column)| format!("\"{column}\""))
+                    .collect();
+                let list = of_it.join(", ");
+                let read = format!("SELECT {list} FROM \"{table}\" ORDER BY {list}");
+                (table.clone(), rows(&read))
+            })
+            .collect()
+    };
+    // A column that is empty everywhere, or like its neighbour, would prove nothing.
+    for (table, but) in [
+        ("drafts", ""),
+        ("draft_sections", ""),
+        ("posted_tags", "failure"),
+    ] {
+        let names: Vec<&String> = columns
+            .iter()
+            .filter(|(of, column)| of == table && column != but)
+            .map(|(_, column)| column)
+            .collect();
+        assert!(names.len() > 7, "{table}: {names:?}");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for name in &names {
+            let read = format!("SELECT quote({name}) FROM {table} WHERE review_id = 3");
+            let value: String = conn.query_row(&read, [], |row| row.get(0)).unwrap();
+            assert_ne!(value, "NULL", "{table}.{name} is empty");
+            assert!(seen.insert(value), "{table}.{name} is like another column");
+        }
+    }
     let schema = "SELECT type, name FROM sqlite_master ORDER BY type, name";
 
     // The step counts and checks its rows before it is kept. Every table that refers to one it
@@ -1201,13 +1267,10 @@ fn drafts_and_posts_survive_the_step_for_self_reviews() {
         assert!(step.sql.contains(&counted), "step 36 forgets {table}");
     }
 
-    let before = [rows(drafts), rows(sections), rows(tags), rows(schema)];
+    let before = (every_value(), rows(schema));
 
     let store = Store::open(&path).expect("the step runs");
-    assert_eq!(
-        [rows(drafts), rows(sections), rows(tags), rows(schema)],
-        before
-    );
+    assert_eq!((every_value(), rows(schema)), before);
     assert!(rows("PRAGMA foreign_key_check").is_empty());
 
     let conn = rusqlite::Connection::open(&path).unwrap();

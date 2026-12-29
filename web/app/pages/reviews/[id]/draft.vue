@@ -82,8 +82,8 @@ const heading = computed(() => {
   if (status === 'sent_back') return 'Sent back.'
   if (status === 'drafting') return 'Still being written.'
   if (isSelfReview.value) {
-    /* Without a sign-off it goes out only once the linter has passed. */
-    return detail.data.value?.lint?.passes === true ? 'Ready to post.' : 'Waits for the linter.'
+    /* Not that it can go out: an edit or a new commit stops it, and only the post looks. */
+    return detail.data.value?.lint?.passes === true ? 'Needs no sign-off.' : 'Waits for the linter.'
   }
   return 'Read it, then sign it off.'
 })
@@ -616,9 +616,9 @@ function offTheDesk(data: DraftDetail): boolean {
 function notForSigningLine(why: NotForSigning): string {
   if (why.reason === 'older_on_github') {
     // True whether or not the draft was written again since it was sent.
-    const since = isSelfReview.value ? 'its draft changed' : 'its approval ended'
+    const since = isSelfReview.value ? 'its draft or the commit changed' : 'its approval ended'
     return `This review was sent to GitHub before ${since}, so nothing more of this `
-      + 'round can be posted. Edit the review on GitHub, or wait for the next commit, which '
+      + 'round can be posted. Edit the review on GitHub, or wait for another commit, which '
       + 'starts a new round.'
   }
   if (why.reason === 'dismissed') {
@@ -1513,8 +1513,8 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                       v-else-if="whose.data.value?.whose === 'unknown'"
                       class="rd-meta"
                     >
-                      GitHub did not say whose pull request this is, so it counts as somebody
-                      else’s and needs your sign-off.
+                      GitHub did not say whose pull request this is. Until it does, it counts as
+                      somebody else’s.
                     </p>
                   </fieldset>
 

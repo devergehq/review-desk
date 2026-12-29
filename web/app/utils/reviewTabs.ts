@@ -231,8 +231,8 @@ function signOff(read: ReadAt | undefined): { label: string, note: string, under
   if (read?.selfReview) {
     return {
       label,
-      note: `This is your own pull request. An agent may post ${what} as a comment without your sign-off, once the linter passes on this text and commit. Somebody else still has to approve the pull request.`,
-      under: 'A self-review needs no sign-off once the linter passes.',
+      note: `This is your own pull request. An agent may post ${what} as a comment without your sign-off, once a session reports that the linter passed on this text and commit. Somebody else still has to approve the pull request.`,
+      under: 'A self-review needs no sign-off once a session reports that the linter passed.',
     }
   }
   return { label, note, under: `An agent may post ${what} as soon as you sign off.` }

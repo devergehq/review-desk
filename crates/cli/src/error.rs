@@ -41,12 +41,17 @@ pub enum CliError {
     #[error("the screenshots were not committed to pr-assets, so nothing was posted: {detail}")]
     Assets { detail: String },
 
+    /// A self-review did not go out, and its screenshots could not be taken off the branch again
+    /// (DEV-2124).
+    #[error(
+        "{why}. Its screenshots are still on the pr-assets branch, because taking them back \
+         failed: {detail}"
+    )]
+    PicturesLeft { why: String, detail: String },
+
     /// Uploading the screenshots left too little of the attempt's time to send the review.
     /// Nothing was posted (DEV-2082).
-    #[error(
-        "uploading the screenshots took too long, so the review was not sent. They are up now, \
-         so the next try is quicker"
-    )]
+    #[error("uploading the screenshots took too long, so the review was not sent")]
     TooLate,
 
     /// GitHub did not say in time at which commit the pull request is. Nothing was posted
@@ -76,16 +81,17 @@ pub enum CliError {
 
     /// A self-review is on GitHub, and its draft changed while it was being sent (DEV-2124).
     #[error(
-        "the review is on GitHub: {link}. Its draft was changed or sent back while it was being \
-         sent, too late to stop it. This round cannot be posted again. Edit the review on GitHub, \
-         or wait for the next commit, which starts a new round"
+        "the review is on GitHub: {link}. {} while it was being sent, too late to stop it. This \
+         round cannot be posted again. Edit the review on GitHub, or wait for another commit, \
+         which starts a new round",
+        how_it_changed(.by_a_commit)
     )]
-    ChangedMeanwhile { link: String },
+    ChangedMeanwhile { link: String, by_a_commit: bool },
 
     /// The review is on GitHub, and its approval ended while it was being sent.
     #[error(
         "the review is on GitHub: {link}. {} while it was being sent, too late to stop it. This \
-         round cannot be posted again. Edit the review on GitHub, or wait for the next commit, \
+         round cannot be posted again. Edit the review on GitHub, or wait for another commit, \
          which starts a new round",
         how_it_ended(.by_a_commit)
     )]
@@ -132,6 +138,7 @@ impl CliError {
             CliError::BadInput { .. } => "bad_input",
             CliError::Json(_) => "cannot_serialise",
             CliError::Assets { .. } => "pr_assets_failed",
+            CliError::PicturesLeft { .. } => "pictures_left",
             CliError::TooLate => "post_too_late",
             CliError::HeadUnknown => "head_unknown",
             CliError::ApprovedAnew => "approved_anew",
@@ -155,6 +162,7 @@ impl CliError {
             CliError::Json(_)
             | CliError::ChangedMeanwhile { .. }
             | CliError::Assets { .. }
+            | CliError::PicturesLeft { .. }
             | CliError::TooLate
             | CliError::HeadUnknown
             | CliError::ApprovedAnew
@@ -166,6 +174,15 @@ impl CliError {
     /// This failure as the one JSON document `--json` promises, on any exit code.
     pub fn document(&self) -> Value {
         error_document(self.code(), &self.to_string(), self.is_refusal())
+    }
+}
+
+/// What happened to a self-review while it was being sent.
+fn how_it_changed(by_a_commit: &bool) -> &'static str {
+    if *by_a_commit {
+        "The pull request got a new commit"
+    } else {
+        "Its draft was changed or sent back"
     }
 }
 

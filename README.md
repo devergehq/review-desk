@@ -857,14 +857,22 @@ still has to approve the pull request. For every other pull request nothing chan
   stored field can say it.
 - **It is always sent as `COMMENT`**, also when the developer signed the draft off as something
   else.
-- **It goes out only as it was written**, with a review linter that passed, for the commit that
-  the pull request is at. The record keeps the commit and a hash of the text that a session last
+- **It goes out only as it was written**, for the commit that the pull request is at, and with
+  the session's report that the review linter passed. Review Desk does not run the linter itself.
+  The session names the commit that it read (`commit` in `review_draft`, `--commit` in
+  `draft put`), and a draft for another commit is refused. The record keeps the commit and a hash of the text that a session last
   wrote. After an edit, a decision or a new commit the session writes the draft once more. A draft
   from before migration 36 has neither, so it has to be written once more as well.
-- **It is refused when its text has something private in it**: a path in somebody's home folder or
-  on a volume, a link to a Claude session, an address or a computer's name in a private network, or
-  a secret as an evidence run is searched for them. These are fixed shapes. They do not replace
-  a person's look.
+- **It is refused when its text or a comment on the code has something private in it**: a path
+  under `/Users`, `/home`, `/Volumes` or `C:\Users`, a link to a Claude Code session, a private IPv4
+  or IPv6 address, a computer's name ending in `.local`, or a secret as an evidence run is searched
+  for them. These are fixed shapes, so `~/…` and other names are not found. They do not replace a
+  person's look.
+- **Its screenshots go along, and nothing reads them.** The search above reads text only, so what a
+  picture shows is for the session to look at. They go to the `pr-assets` branch after the last look
+  at whose the pull request is. When the review does not go out, they are taken off again with one
+  more commit, so the branch's history still has them. When it is not known whether the review is
+  up, they stay.
 - **The record says that nobody signed it off**: `basis=self` in the tag, `self_review` on the
   draft, and no approver and no time of approval. The database refuses anything else.
 

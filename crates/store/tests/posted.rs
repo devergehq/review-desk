@@ -469,6 +469,86 @@ fn ready_review(store: &Store, pr: i64) -> i64 {
     review
 }
 
+/// The blocks no longer make up the text that would be sent. The store refuses it itself, and
+/// says what to do.
+#[test]
+fn a_self_review_whose_text_no_longer_matches_its_blocks_is_stopped() {
+    let (dir, store) = temp_store();
+    let review = ready_review(&store, 64);
+    Connection::open(common::db_path(&dir))
+        .unwrap()
+        .execute("UPDATE draft_sections SET text = 'other'", [])
+        .unwrap();
+    let refused = store.begin_post(review, &own_request()).unwrap_err();
+    assert_eq!(refused.code(), "self_review_stopped", "{refused}");
+    assert!(
+        refused.to_string().contains("no longer matches"),
+        "{refused}"
+    );
+    assert!(store.posted_tags(review).unwrap().is_empty());
+}
+
+/// What is up already, or may be, is told before anything that is wrong with the draft now.
+#[test]
+fn a_self_review_that_is_up_is_told_before_its_draft_is_looked_at() {
+    let (_dir, store) = temp_store();
+    let review = ready_review(&store, 64);
+    let pending = store.begin_post(review, &own_request()).unwrap();
+    let shown = store.draft_shown(review).unwrap();
+    store.send_back_draft(review, "Wait.", &shown).unwrap();
+    store
+        .put_draft(review, NewDraft::ready("No linter result."))
+        .unwrap();
+    // It may be up: nobody knows yet.
+    let refused = store.begin_post(review, &own_request()).unwrap_err();
+    assert_eq!(refused.code(), "post_in_flight", "{refused}");
+
+    store.finish_post(pending.tag_id, "4140231301").unwrap();
+    let refused = store.begin_post(review, &own_request()).unwrap_err();
+    assert_eq!(refused.code(), "older_on_github", "{refused}");
+}
+
+/// A harvest moves a round to a new commit and tells no session. What the session read is what
+/// it names, and without that nothing goes out unread.
+#[test]
+fn a_draft_is_for_the_commit_that_the_session_names() {
+    let (_dir, store) = temp_store();
+    let review = ready_review(&store, 64);
+    let write = |commit: Option<&str>| {
+        let draft = NewDraft {
+            lint: Some(review_desk_store::DraftLint {
+                passes: Some(true),
+                ..Default::default()
+            }),
+            ..NewDraft::ready("The approach fits the ticket.")
+        };
+        store.put_draft_written_for(review, draft, None, commit)
+    };
+    store
+        .open_review("devergehq/locus", 64, "bbbbbbb2")
+        .unwrap();
+    let held = store.get_draft(review).unwrap();
+
+    let refused = write(Some("9535132")).unwrap_err();
+    assert_eq!(refused.code(), "invalid_value", "{refused}");
+    assert!(refused.to_string().contains("bbbbbbb2"), "{refused}");
+    assert_eq!(store.get_draft(review).unwrap(), held, "nothing is written");
+
+    for silent in [None, Some(" ")] {
+        write(silent).unwrap();
+        let refused = store.begin_post(review, &own_request()).unwrap_err();
+        assert_eq!(refused.code(), "self_review_stopped", "{refused}");
+        assert!(
+            refused.to_string().contains("for which commit"),
+            "{refused}"
+        );
+    }
+
+    write(Some("bbbbbbb2")).unwrap();
+    let pending = store.begin_post(review, &own_request()).unwrap();
+    assert_eq!(pending.review.head_sha, "bbbbbbb2");
+}
+
 /// The session's word for a go-ahead is not kept, because nobody gave one.
 #[test]
 fn a_self_review_is_recorded_without_an_approver_or_a_go_ahead() {

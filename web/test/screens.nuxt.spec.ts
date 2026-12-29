@@ -2367,7 +2367,7 @@ describe('the draft preview', () => {
     await resetDesk({ whose: { 41: silent } })
     const unsure = await open(41)
     expect(unsure.findAll('input[name="event"]')).toHaveLength(3)
-    expect(unsure.find('.verdict').text()).toContain('needs your sign-off')
+    expect(unsure.find('.verdict').text()).toContain('counts as somebody else’s')
     expect(unsure.find('[data-testid="self-review"]').exists()).toBe(false)
   })
 

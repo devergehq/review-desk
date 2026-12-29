@@ -1862,3 +1862,82 @@ fn an_own_pull_request_takes_only_a_comment() {
         200
     );
 }
+
+/// A GitHub that counts how often it is asked whose a pull request is, and does not know.
+struct CountsWhose(
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    review_desk_harvest::recorded::Recorded,
+);
+
+impl review_desk_harvest::GitHub for CountsWhose {
+    fn pull_request(
+        &self,
+        repo: &str,
+        pr: i64,
+    ) -> review_desk_harvest::Result<review_desk_harvest::PullRequest> {
+        self.1.pull_request(repo, pr)
+    }
+    fn review_threads(
+        &self,
+        repo: &str,
+        pr: i64,
+    ) -> review_desk_harvest::Result<Vec<review_desk_harvest::ReviewThread>> {
+        self.1.review_threads(repo, pr)
+    }
+    fn compare(
+        &self,
+        repo: &str,
+        base: &str,
+        head: &str,
+    ) -> review_desk_harvest::Result<review_desk_harvest::Comparison> {
+        self.1.compare(repo, base, head)
+    }
+    fn commit(
+        &self,
+        repo: &str,
+        sha: &str,
+    ) -> review_desk_harvest::Result<review_desk_harvest::CommitFiles> {
+        self.1.commit(repo, sha)
+    }
+    fn blob(
+        &self,
+        repo: &str,
+        commit: &str,
+        path: &str,
+    ) -> review_desk_harvest::Result<review_desk_harvest::BlobAt> {
+        self.1.blob(repo, commit, path)
+    }
+    fn whose(
+        &self,
+        repo: &str,
+        pr: i64,
+    ) -> review_desk_harvest::Result<review_desk_harvest::Whose> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.1.whose(repo, pr)
+    }
+}
+
+/// `gh` may take longer than the page waits, and a sign-off that counts would then look as if
+/// it had failed. So a sign-off never asks GitHub.
+#[test]
+fn a_sign_off_does_not_wait_for_github() {
+    for (path, body) in [
+        ("approve", r#"{"event":"request_changes"}"#),
+        ("approve", r#"{"event":"approve"}"#),
+        ("approve", r#"{"event":"comment"}"#),
+        ("ticket-and-approve", "{}"),
+    ] {
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let nothing = review_desk_harvest::recorded::Recorded::nothing();
+        let harness = common::start(CountsWhose(asked.clone(), nothing));
+        let review = common::seed(&harness.store).review_id;
+        let answer = harness.api(
+            "POST",
+            &format!("/reviews/{review}/draft/{path}"),
+            Some(body),
+        );
+        assert_eq!(answer.status, 200, "{path} {body}: {}", answer.text());
+        let asks = asked.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(asks, 0, "{path} {body} asked GitHub");
+    }
+}

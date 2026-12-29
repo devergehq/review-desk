@@ -79,7 +79,9 @@ impl Github {
         Ok(whose)
     }
 
-    fn still_serves(&self, repo: &str, pr: i64) -> Option<Whose> {
+    /// Whose a pull request is, if a page has just asked. **It never asks GitHub**, which can
+    /// take longer than a page waits, so a sign-off can use it.
+    pub fn still_serves(&self, repo: &str, pr: i64) -> Option<Whose> {
         let answers = self.whose.lock().ok()?;
         let (at, whose) = answers.get(&(repo.to_string(), pr))?;
         (at.elapsed() < WHOSE_SERVES).then(|| whose.clone())
@@ -125,4 +127,35 @@ pub struct ResolvedPullRequest {
     pub title: Option<String>,
     /// Additions plus deletions, if GitHub sent both.
     pub changed_lines: Option<i64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_about_whose_it_is_serves_for_a_minute() {
+        let github = Github::new(review_desk_harvest::recorded::Recorded::nothing());
+        for (age, serves) in [(0, true), (55, true), (61, false), (3600, false)] {
+            let whose = Whose {
+                head_sha: "9535132".to_string(),
+                author: None,
+                account: None,
+                viewer_did_author: false,
+            };
+            let at = Instant::now()
+                .checked_sub(Duration::from_secs(age))
+                .expect("this computer has been on for an hour");
+            github
+                .whose
+                .lock()
+                .unwrap()
+                .insert(("acme/portal".to_string(), 7), (at, whose));
+            assert_eq!(
+                github.still_serves("acme/portal", 7).is_some(),
+                serves,
+                "after {age} seconds"
+            );
+        }
+    }
 }

@@ -597,7 +597,7 @@ fn draft(store: &Store, given: &Value) -> Result<Value> {
         .get("lint")
         .map(|lint| read_as(lint.clone(), "lint"))
         .transpose()?;
-    let written = store.put_draft_from_session(
+    let written = store.put_draft_written_for(
         id,
         NewDraft {
             body: String::new(),
@@ -610,6 +610,7 @@ fn draft(store: &Store, given: &Value) -> Result<Value> {
             sections: Some(blocks),
         },
         given["after_edit"].as_i64(),
+        text(given, "commit").as_deref(),
     )?;
     let mut answer = json!({
         "review": id,
@@ -677,7 +678,7 @@ const LOOK_AGAIN: &str = "Wait two minutes and call again: it first looks whethe
 there. Do not post it in another way.";
 
 const NOT_AGAIN: &str = "This round cannot be posted again. They can edit the review on GitHub, \
-or wait for the next commit, which starts a new round.";
+or wait for another commit, which starts a new round.";
 
 const NOT_IN_SAFE_MODE: &str = "Safe mode: nothing is posted to GitHub.";
 
@@ -708,7 +709,11 @@ fn posted(given: &Value) -> std::result::Result<String, String> {
         answer["was_there_already"] = json!(true);
     }
     if done.posted.basis == PostBasis::SelfReview {
-        answer["self_review"] = json!("the user's own pull request, posted without their approval");
+        let signed = store.get_draft(id).is_ok_and(|draft| !draft.self_review);
+        answer["self_review"] = json!(match signed {
+            true => "the user's own pull request. They approved it while it was being sent",
+            false => "the user's own pull request, posted without their approval",
+        });
     }
     if let (Ok(review), Ok(draft), Ok(threads)) = (
         store.get_review(id),
@@ -749,10 +754,17 @@ fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
              review {id} is one of somebody else's and needs the user's approval. Nothing was \
              posted. Tell them."
         ),
-        CliError::ChangedMeanwhile { link } => format!(
-            "Review {id} is on GitHub: {link}. Its draft was changed or sent back while it was \
-             being sent, too late to stop it. Tell the user. {NOT_AGAIN}"
-        ),
+        CliError::ChangedMeanwhile { link, by_a_commit } => {
+            let changed = if *by_a_commit {
+                "The pull request got a new commit"
+            } else {
+                "Its draft was changed or sent back"
+            };
+            format!(
+                "Review {id} is on GitHub: {link}. {changed} while it was being sent, too late \
+                 to stop it. Tell the user. {NOT_AGAIN}"
+            )
+        }
         CliError::Store(StoreError::DraftStatus { found, .. }) => match found {
             DraftStatus::Posted => {
                 format!("Review {id} is already posted. Nothing was posted again.")
@@ -766,7 +778,28 @@ fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
                  an older Review Desk. Nothing was posted. The user has to send the draft back \
                  and approve it again."
             ),
-            DraftStatus::Drafting | DraftStatus::Ready => {
+            // GitHub was not asked whose it is, or the sign-off has only just come off. So this
+            // says nothing about whose it is.
+            DraftStatus::Drafting => {
+                let taken_off = store
+                    .find_draft(id)
+                    .is_ok_and(|draft| draft.is_some_and(|d| d.signoff_withdrawn_at.is_some()));
+                let why = match taken_off {
+                    true => format!(
+                        "The approval of review {id} was taken off, because the pull request has \
+                         a new commit. Nothing was posted. Look at the commit and write the \
+                         draft again."
+                    ),
+                    false => format!(
+                        "The draft of review {id} is not finished. Nothing was posted. Finish it."
+                    ),
+                };
+                format!(
+                    "{why} If it is somebody else's pull request, the user has to approve it \
+                     after that."
+                )
+            }
+            DraftStatus::Ready => {
                 let taken_off = store
                     .find_draft(id)
                     .is_ok_and(|draft| draft.is_some_and(|d| d.signoff_withdrawn_at.is_some()));
@@ -812,7 +845,7 @@ fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
                 })
             });
             let since = match unsigned {
-                true => "its draft changed",
+                true => "its draft or the commit changed",
                 false => "its approval ended",
             };
             format!(

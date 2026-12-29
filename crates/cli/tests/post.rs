@@ -1614,6 +1614,13 @@ fn a_self_review_needs_the_linter_and_no_private_text() {
             linted("Fine.\nSee /Users/someone/x.rs", Some(true)),
             "line 2 of the review's text has a path on this computer",
         ),
+        (
+            linted(
+                &format!("Fine.\nuse ghp_{}", "someone0".repeat(5)),
+                Some(true),
+            ),
+            "line 2 of the review's text has",
+        ),
     ];
     for (draft, says) in cases {
         let desk = Desk::new();
@@ -1626,6 +1633,157 @@ fn a_self_review_needs_the_linter_and_no_private_text() {
         assert!(!said.contains("someone"), "it repeats the text: {said}");
         nothing_went_out(&desk, &gh, review);
     }
+}
+
+/// A comment on the code goes out as well as the text, so it is searched as well.
+#[test]
+fn a_comment_on_the_code_is_searched_for_private_text() {
+    let token = format!("ghp_{}", "someone0".repeat(5));
+    for (text, stops) in [
+        ("See /Users/someone/x.rs", true),
+        (token.as_str(), true),
+        ("Fine.", false),
+    ] {
+        let desk = Desk::new();
+        let gh = FakeGh::new();
+        gh.whose(&own_at("a1b2c3d"));
+        let review = common::open_review(&desk, "acme/portal", "412", "a1b2c3d");
+        desk.command()
+            .args(["finding", "add", "--review", &review, "--file", "-"])
+            .write_stdin(
+                r#"{"lens":"error handling","severity":"should","claim":"finding 1",
+                    "title":"Finding 1","file":"app/Export.php","line":40,"line_sha":"a1b2c3d",
+                    "flagged_line":40,"hunk":{"file":"app/Export.php","start_line":39,"lines":[
+                    {"marker":"unchanged","text":"    {"},
+                    {"marker":"added","text":"        return $r;"}]}}"#,
+            )
+            .assert()
+            .success();
+        let review: i64 = review.parse().unwrap();
+        let store = desk.store();
+        let blocks = vec![
+            review_desk_store::NewDraftSection::prose("One finding."),
+            review_desk_store::NewDraftSection::finding(1, "Finding 1", text),
+        ];
+        let draft = NewDraft {
+            lint: linted("", Some(true)).lint,
+            ..NewDraft::composed(blocks)
+        };
+        store.put_draft(review, draft).unwrap();
+        assert_eq!(store.draft_threads(review).unwrap().len(), 1);
+
+        if !stops {
+            by_tool(&desk, &gh, review);
+            continue;
+        }
+        let said = tool_refuses(&desk, &gh, review);
+        assert!(said.contains("of the comment on F1 has"), "{said}");
+        assert!(!said.contains("someone"), "it repeats the text: {said}");
+        nothing_went_out(&desk, &gh, review);
+    }
+}
+
+/// What an agent hears about a draft that is not ready says nothing about whose it is, because
+/// GitHub was not asked.
+#[test]
+fn a_draft_that_is_not_ready_is_not_called_somebody_elses() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = ready(&desk);
+    desk.store()
+        .put_draft(review, NewDraft::drafting("Half of it."))
+        .unwrap();
+    let said = tool_refuses(&desk, &gh, review);
+    assert!(said.contains("is not finished"), "{said}");
+    assert!(!said.contains("not of their own"), "{said}");
+    assert_eq!(gh.asks(), 0);
+
+    // Signed off on the own pull request, and a new commit took that off.
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("aaaaaaa1"));
+    let review = approved(&desk);
+    for _ in 0..2 {
+        let said = tool_refuses(&desk, &gh, review);
+        assert!(said.contains("was taken off"), "{said}");
+        assert!(said.contains("write the draft again"), "{said}");
+        assert!(said.contains("If it is somebody else's"), "{said}");
+    }
+    nothing_went_out(&desk, &gh, review);
+}
+
+/// A commit during the send is told as a commit, at once and in every call after it.
+#[test]
+fn a_commit_during_the_send_of_a_self_review_is_told_as_one() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = ready(&desk);
+    let commit = || {
+        desk.store()
+            .open_review("devergehq/locus", 64, "bbbbbbb2")
+            .unwrap();
+    };
+    let said = gh.meanwhile("post", commit, || tool_refuses(&desk, &gh, review));
+    assert!(said.contains("is on GitHub"), "{said}");
+    assert!(said.contains("got a new commit"), "{said}");
+    assert!(!said.contains("sent back"), "{said}");
+    assert!(said.contains("wait for another commit"), "{said}");
+
+    desk.store()
+        .put_draft(review, linted("Again.", Some(true)))
+        .unwrap();
+    gh.whose(&own_at("bbbbbbb2"));
+    let said = tool_refuses(&desk, &gh, review);
+    assert!(said.contains("its draft or the commit changed"), "{said}");
+    assert_eq!(gh.calls().len(), 1, "{:?}", gh.calls());
+}
+
+/// Signed off while it is being sent: it is held to that sign-off, and the record and the answer
+/// say so. It still goes out as a comment.
+#[test]
+fn a_self_review_signed_off_during_the_send_keeps_the_sign_off() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = ready(&desk);
+    let sign = || {
+        let store = desk.store();
+        let shown = store.draft_shown(review).unwrap();
+        store
+            .approve_draft(
+                review,
+                ReviewEvent::RequestChanges,
+                Actor::Developer,
+                &shown,
+            )
+            .unwrap();
+    };
+    let done = gh.meanwhile("post", sign, || by_tool(&desk, &gh, review));
+    assert_eq!(done["event"], "comment", "{done}");
+    let said = done["self_review"].as_str().unwrap();
+    assert!(said.contains("They approved it"), "{done}");
+    let draft = desk.store().get_draft(review).unwrap();
+    assert_eq!(draft.status, DraftStatus::Posted);
+    assert_eq!(draft.approved_by, Some(Actor::Developer));
+    assert!(!draft.self_review);
+    assert_eq!(gh.payload()["event"], "COMMENT");
+}
+
+#[test]
+fn the_command_shows_that_nobody_signed_a_self_review_off() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = ready(&desk);
+    by_tool(&desk, &gh, review);
+    let shown = desk.run(&["draft", "show", "--review", &review.to_string()]);
+    assert!(
+        shown.contains("posted as: comment (a self-review, without a sign-off)"),
+        "{shown}"
+    );
+    assert!(!shown.contains("not approved yet"), "{shown}");
 }
 
 #[test]

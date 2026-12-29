@@ -619,8 +619,7 @@ fn the_upload_takes_a_minute(by_tool: bool) {
             assert_eq!(
                 said["result"]["content"][0]["text"],
                 "Review 1 was not posted: uploading the screenshots took too long, so the \
-                 review was not sent. They are up now, so the next try is quicker. The approval \
-                 stands, so you can call again."
+                 review was not sent. The approval stands, so you can call again."
             );
         } else {
             let said = post(&desk, &review, &bin, &remote).code(2);
@@ -635,4 +634,140 @@ fn the_upload_takes_a_minute(by_tool: bool) {
     assert!(sent(&bin)["body"].as_str().unwrap().contains(RAW));
     let rows = desk.store().posted_tags(review.parse().unwrap()).unwrap();
     assert_eq!(rows.len(), 2, "{rows:?}");
+}
+
+/// A review of the user's own pull request with one screenshot, ready to go out, and a `gh` that
+/// says whose it is: `own` at each question in turn, the last one from then on. With a file
+/// `refuses` beside it, GitHub refuses the review.
+#[cfg(unix)]
+fn self_review(desk: &Desk, own: &[bool]) -> (String, PathBuf) {
+    let (review, _) = cited(desk, None);
+    let blocks = vec![NewDraftSection::finding(
+        1,
+        "The discount applies twice",
+        "Applying SAVE10 twice takes 20% off.",
+    )];
+    let draft = NewDraft {
+        lint: Some(review_desk_store::DraftLint {
+            passes: Some(true),
+            ..Default::default()
+        }),
+        ..NewDraft::composed(blocks)
+    };
+    let id = review.parse().unwrap();
+    desk.store().put_draft(id, draft).unwrap();
+
+    let bin = fake_gh(desk.dir());
+    let me = json!({ "login": "patrick", "databaseId": 11 });
+    let other = json!({ "login": "somebody", "databaseId": 22 });
+    for (at, own) in own.iter().enumerate() {
+        let answer = json!({ "data": {
+            "viewer": me,
+            "repository": { "pullRequest": {
+                "headRefOid": HEAD,
+                "viewerDidAuthor": own,
+                "author": if *own { &me } else { &other },
+            } },
+        } });
+        std::fs::write(bin.join(format!("whose-{}", at + 1)), answer.to_string()).unwrap();
+    }
+    let here = bin.display();
+    let last = own.len();
+    let first = format!(
+        "#!/bin/sh\ncase \"$*\" in 'api graphql'*)\necho asked >> '{here}/asks'\nn=0; while read -r _; do n=$((n+1)); done < '{here}/asks'\n[ $n -gt {last} ] && n={last}\n/bin/cat \"{here}/whose-$n\"; exit 0;; esac\nif [ -f '{here}/refuses' ]; then case \"$*\" in *reviews*) echo 'gh: Unprocessable Entity (HTTP 422)' >&2; exit 1;; esac; fi\n"
+    );
+    let script = std::fs::read_to_string(bin.join("gh")).unwrap();
+    std::fs::write(bin.join("gh"), script.replacen("#!/bin/sh\n", &first, 1)).unwrap();
+    (review, bin)
+}
+
+#[cfg(unix)]
+fn post_it(desk: &Desk, review: &str, bin: &Path, remote: &Path) -> assert_cmd::assert::Assert {
+    as_reviewer(desk, bin, remote)
+        .args(["post", review, "--session", "s", "--json"])
+        .assert()
+}
+
+/// Every file on the branch, or nothing when there is no branch.
+#[cfg(unix)]
+fn pictures(remote: &Path) -> String {
+    match git(remote, &["for-each-ref"]).as_str() {
+        "" => String::new(),
+        _ => git(remote, &["ls-tree", "-r", "--name-only", "pr-assets"])
+            .trim()
+            .to_string(),
+    }
+}
+
+/// The user said that a self-review may take its screenshots along without a sign-off.
+#[cfg(unix)]
+#[test]
+fn a_self_review_takes_its_screenshot_along() {
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, bin) = self_review(&desk, &[true]);
+    post_it(&desk, &review, &bin, &remote).success();
+    assert_eq!(sent(&bin)["event"], "COMMENT");
+    assert!(sent(&bin).to_string().contains(RAW), "{}", sent(&bin));
+    assert!(pictures(&remote).contains(ASSET), "{}", pictures(&remote));
+}
+
+/// No picture goes up before the last look at whose the pull request is.
+#[cfg(unix)]
+#[test]
+fn a_self_review_that_is_not_one_any_more_pushes_no_screenshot() {
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, bin) = self_review(&desk, &[true, false]);
+    let said = post_it(&desk, &review, &bin, &remote).failure();
+    let said: Value = serde_json::from_slice(&said.get_output().stdout).unwrap();
+    assert_eq!(said["error"]["code"], "not_own_any_more", "{said}");
+    assert!(!bin.join("payload.json").exists(), "the review was sent");
+    assert_eq!(git(&remote, &["for-each-ref"]), "", "a picture was pushed");
+}
+
+/// Stopped after the upload, by the look directly before the send or by GitHub: the picture is
+/// taken off again, and the next post puts it back.
+#[cfg(unix)]
+#[test]
+fn a_self_review_that_does_not_go_out_leaves_no_screenshot() {
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, bin) = self_review(&desk, &[true, true, false]);
+    post_it(&desk, &review, &bin, &remote).failure();
+    assert!(!bin.join("payload.json").exists(), "the review was sent");
+    let commits = || git(&remote, &["rev-list", "--count", "pr-assets"]);
+    assert_eq!(commits().trim(), "2", "put up and taken off");
+    assert_eq!(pictures(&remote), "");
+
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, bin) = self_review(&desk, &[true]);
+    std::fs::write(bin.join("refuses"), "").unwrap();
+    post_it(&desk, &review, &bin, &remote).failure();
+    assert_eq!(pictures(&remote), "");
+    std::fs::remove_file(bin.join("refuses")).unwrap();
+    post_it(&desk, &review, &bin, &remote).success();
+    assert!(pictures(&remote).contains(ASSET), "{}", pictures(&remote));
+
+    // A later round has another picture at the same address. Refused, it leaves the one that the
+    // first round shows.
+    let shown = format!("pr-assets:{ASSET}");
+    let before = git(&remote, &["rev-parse", &shown]);
+    let shot = desk.dir().join("run/shots/f1-apply-code-03.png");
+    let mut other = std::fs::read(&shot).unwrap();
+    other.extend_from_slice(b"another picture");
+    std::fs::write(&shot, other).unwrap();
+    rusqlite::Connection::open(desk.db())
+        .unwrap()
+        .execute_batch(
+            "UPDATE reviews SET github_review_id = NULL;
+             UPDATE drafts SET status = 'ready', event = NULL, posted_at = NULL, self_review = 0;
+             DELETE FROM posted_tags;",
+        )
+        .unwrap();
+    std::fs::write(bin.join("refuses"), "").unwrap();
+    post_it(&desk, &review, &bin, &remote).failure();
+    let after = git(&remote, &["rev-parse", &shown]);
+    assert_eq!(after, before, "the first round's picture is back");
 }
