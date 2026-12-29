@@ -137,6 +137,7 @@ fn the_statement_cannot_be_rebuilt_from_public_facts_without_the_salt() {
         body_sha256: shown.body_sha256,
         threads_sha256: shown.threads_sha256,
         draft_rev: shown.draft_rev,
+        own_pull_request: false,
     }
     .canonical();
     assert_eq!(guessed, row.statement, "the guess is perfect");

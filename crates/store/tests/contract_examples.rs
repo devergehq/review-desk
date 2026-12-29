@@ -100,12 +100,19 @@ const NO_SOURCE: &[(&str, &str)] = &[
     ),
     ("/reading/detail", "Allele, or the attempt to reach it"),
     // `getWhosePullRequest`'s answer is GitHub's, asked when the page asks (DEV-2124).
+    // Named with their example: a bare `/author` would excuse `/author_replies` as well.
     (
-        "/whose",
+        "getWhosePullRequest/whose",
         "GitHub: whether the account that asks is the author",
     ),
-    ("/author", "GitHub: who opened the pull request"),
-    ("/why_unknown", "the attempt to ask GitHub"),
+    (
+        "getWhosePullRequest/author",
+        "GitHub: who opened the pull request",
+    ),
+    (
+        "getWhosePullRequest/why_unknown",
+        "the attempt to ask GitHub",
+    ),
     ("/reading/read_at", "the moment the server asked Allele"),
     (
         "/summary/replay_matched",
@@ -2475,14 +2482,15 @@ fn check(name: &str, built: &Value) -> usize {
         "{name} has no fields, so this check is vacuous"
     );
 
-    let no_source = |path: &str| NO_SOURCE.iter().any(|(listed, _)| *listed == path);
+    let no_source = |path: &str| {
+        let named = format!("{name}{path}");
+        NO_SOURCE
+            .iter()
+            .any(|(listed, _)| path.starts_with(listed) || named.starts_with(listed))
+    };
 
     for field in &wanted {
-        if no_source(field)
-            || NO_SOURCE
-                .iter()
-                .any(|(listed, _)| field.starts_with(listed))
-        {
+        if no_source(field) {
             // Listed, not faked: the store must not be inventing a value for it.
             if let Some(value) = at(built, field) {
                 assert!(
