@@ -2308,7 +2308,24 @@ ALTER TABLE repository_settings_35 RENAME TO repository_settings;
 -- `drafts` would take the blocks with it, so those are put aside first, and the triggers that
 -- count changes are off meanwhile: `rev` is what an approval is bound to and must not move.
 --
+-- **It checks itself before it is kept**: the last statements count every row again and look for
+-- rows whose parent is gone, in the three tables made or filled here. A difference fails a named
+-- CHECK, so the whole step is rolled back and the store stays as it was.
+--
 -- To undo it: make both tables again as they were, without the drafts whose `self_review` is 1.
+CREATE TABLE step_36 (
+    rows_of  TEXT    NOT NULL,
+    before   INTEGER NOT NULL,
+    after    INTEGER,
+    orphans  INTEGER NOT NULL DEFAULT 0,
+    CONSTRAINT step_36_keeps_every_row CHECK (after IS NULL OR after = before),
+    CONSTRAINT step_36_leaves_no_orphan CHECK (orphans = 0)
+);
+INSERT INTO step_36 (rows_of, before) VALUES
+    ('drafts',         (SELECT count(*) FROM drafts)),
+    ('draft_sections', (SELECT count(*) FROM draft_sections)),
+    ('posted_tags',    (SELECT count(*) FROM posted_tags));
+
 DROP TRIGGER drafts_rev_on_body;
 DROP TRIGGER drafts_rev_on_section_insert;
 DROP TRIGGER drafts_rev_on_section_update;
@@ -2441,6 +2458,12 @@ ALTER TABLE posted_tags_36 RENAME TO posted_tags;
 CREATE UNIQUE INDEX posted_tags_one_pending ON posted_tags (review_id) WHERE status = 'pending';
 CREATE UNIQUE INDEX posted_tags_one_posted  ON posted_tags (review_id) WHERE status = 'posted';
 CREATE INDEX posted_tags_by_statement ON posted_tags (statement_hmac);
+
+UPDATE step_36 SET after = (SELECT count(*) FROM drafts)         WHERE rows_of = 'drafts';
+UPDATE step_36 SET after = (SELECT count(*) FROM draft_sections) WHERE rows_of = 'draft_sections';
+UPDATE step_36 SET after = (SELECT count(*) FROM posted_tags)    WHERE rows_of = 'posted_tags';
+UPDATE step_36 SET orphans = (SELECT count(*) FROM pragma_foreign_key_check(step_36.rows_of));
+DROP TABLE step_36;
 "#,
     },
 ];
