@@ -1231,7 +1231,8 @@ session, and that does not mean that it has ended.
 
 **Review Desk asks Millryte instead of Allele**, at `~/.millryte/sessions.sock` in the home folder
 that macOS has for the user, and only when the socket is the user's own and has mode 0600. `serve --allele-socket` is refused
-where Macs are joined.
+where Macs are joined. **`serve` asks it only for the store in that same home folder.** Notices are
+sent for the default store alone.
 
 | Millryte answers a notice with | Review Desk |
 | -- | -- |

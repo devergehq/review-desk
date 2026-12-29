@@ -126,7 +126,7 @@ pub fn run_from_app(args: &ServeArgs) -> Option<ExitCode> {
     };
     let joined = start.is_joined();
     let allele = if joined {
-        Allele::millryte_socket().map_or_else(Allele::none, Allele::across_macs)
+        Allele::millryte_for(store.path())
     } else {
         Allele::default_socket().map_or_else(Allele::none, Allele::at)
     };
@@ -199,7 +199,7 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
             ))
         }
         Some(socket) => Allele::at(socket),
-        None if joined => Allele::millryte_socket().map_or_else(Allele::none, Allele::across_macs),
+        None if joined => Allele::millryte_for(store.path()),
         None => Allele::default_socket().map_or_else(Allele::none, Allele::at),
     };
     let allele_socket = allele.socket().map(|path| path.display().to_string());
@@ -236,6 +236,10 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
         println!("  database: {database}");
         if let Some(socket) = &allele_socket {
             println!("  session state from Allele at {socket}, when it is running");
+        } else if joined {
+            println!(
+                "  sessions are not asked anything: this is not the store in your home folder"
+            );
         }
         if !review_desk_server::assets::embedded() {
             println!("  the front end is not built into this binary; the API is serving");

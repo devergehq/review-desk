@@ -16,7 +16,7 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -1827,6 +1827,12 @@ export async function serve(
   /* Where Macs are joined, Millryte is asked, and no other socket can be named. */
   const joined = existsSync(join(dirname(resolve(database)), '.millryte/mac.json'))
   const asks = joined ? [] : ['--allele-socket', allele]
+  /* And only for the store in the home folder that Millryte's socket is in. */
+  const own = join(allele, '.review-desk/review-desk.db')
+  if (joined && allele !== NO_ALLELE && !existsSync(own)) {
+    mkdirSync(dirname(own), { recursive: true })
+    symlinkSync(resolve(database), own)
+  }
   const child = spawn(BINARY, ['serve', '--port', port, '--json', ...asks], {
     env: environment(database, {
       REVIEW_DESK_E2E_TOKEN: token,

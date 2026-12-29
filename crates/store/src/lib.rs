@@ -96,7 +96,7 @@ pub use crate::model::{
 /// Whether a string is a repository name — the one copy of that rule. See
 /// [`normalise::is_repo_name`].
 pub use crate::normalise::is_repo_name;
-pub use crate::path::{default_db_path, resolve_db_path, DB_ENV_VAR};
+pub use crate::path::{default_db_path, is_store_of, resolve_db_path, DB_ENV_VAR};
 pub use crate::safe_mode::{safe_mode, SAFE_MODE_ENV_VAR};
 pub use crate::this_mac::{is_mac_id, this_mac, users_home, MacFile, MacName};
 
