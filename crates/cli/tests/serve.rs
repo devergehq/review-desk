@@ -291,3 +291,39 @@ fn a_server_outlives_the_program_that_started_it() {
     std::thread::sleep(Duration::from_secs(2));
     assert!(answers(&server.address), "it ended with its parent");
 }
+
+/// Where Macs are joined, a server started by hand asks Millryte as well, and only for the store
+/// in the home folder that Millryte's socket is in.
+#[cfg(all(unix, feature = "fake-allele"))]
+#[test]
+fn millryte_is_asked_only_for_the_store_in_the_users_own_home() {
+    use common::serve_with;
+
+    let desk = Desk::new();
+    let mac = serde_json::json!({ "format": 1, "role": "records", "id": "a".repeat(64),
+        "name": "Tower", "macs": [] });
+    let own = tempfile::TempDir::new().unwrap();
+    for home in [desk.dir(), own.path()] {
+        std::fs::create_dir(home.join(".millryte")).unwrap();
+        std::fs::write(home.join(".millryte/mac.json"), mac.to_string()).unwrap();
+    }
+    let asks = |home: &std::path::Path| {
+        let served = serve_with(
+            &desk,
+            true,
+            &[
+                // Whatever `HOME` says.
+                ("HOME", home.to_str().unwrap()),
+                ("REVIEW_DESK_FAKE_ALLELE_HOME", own.path().to_str().unwrap()),
+            ],
+        );
+        let said: serde_json::Value = serde_json::from_str(&served.line).unwrap();
+        said["serve"]["allele_socket"].clone()
+    };
+    assert!(asks(desk.dir()).is_null(), "a made-up home folder");
+    assert!(asks(own.path()).is_null(), "another store");
+
+    std::os::unix::fs::symlink(desk.dir(), own.path().join(".review-desk")).unwrap();
+    let socket = own.path().join(".millryte/sessions.sock");
+    assert_eq!(asks(own.path()), socket.display().to_string());
+}

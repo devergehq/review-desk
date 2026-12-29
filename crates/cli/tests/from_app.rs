@@ -1193,6 +1193,8 @@ fn it_asks_millryte_about_sessions_only_where_macs_are_joined() {
         }
         if mac.is_some() {
             mac_json(&home, &records(TOWER, "Tower"));
+            // The store in the home folder that the socket is in.
+            std::os::unix::fs::symlink(desk.dir(), home.path().join(".review-desk")).unwrap();
         }
         let said = mac.map_or(Value::Null, |id| json!({ "id": id, "name": "Tower" }));
         let app = start_with(
@@ -1219,6 +1221,38 @@ fn it_asks_millryte_about_sessions_only_where_macs_are_joined() {
                 assert_eq!(shown["session_mac"], "Tower");
             }
         }
+    }
+}
+
+/// Where Macs are joined, Millryte is asked for the store in the user's own home folder alone,
+/// also when the socket is there.
+#[cfg(feature = "fake-allele")]
+#[test]
+fn a_server_with_another_store_never_calls_millryte() {
+    for own_store in [false, true] {
+        let desk = Desk::new();
+        ask_a_question(&desk);
+        let home = home();
+        mac_json(&home, &records(TOWER, "Tower"));
+        if own_store {
+            std::os::unix::fs::symlink(desk.dir(), home.path().join(".review-desk")).unwrap();
+        }
+        let socket = home.path().join(".millryte/sessions.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let (heard, asked) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                // Hung up at once: being called is what counts.
+                let _ = heard.send(stream.is_ok());
+            }
+        });
+
+        let app = start_on(&desk, &home, json!({ "id": TOWER, "name": "Tower" }), true);
+        // The page's answer comes after the server has asked, if it asks anybody.
+        let shown = body(&app.ask(0, "GET", "/api/v1/reviews/1/session", ""));
+        assert_eq!(asked.try_recv().is_ok(), own_store, "{shown}");
+        assert_eq!(shown["reading"].is_null(), !own_store, "{shown}");
     }
 }
 

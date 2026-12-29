@@ -38,7 +38,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use review_desk_store::{users_home, MacName, Notice};
+use review_desk_store::{is_store_of, users_home, MacName, Notice};
 
 /// How long a read may take, from connecting to the last byte of the answer.
 ///
@@ -181,6 +181,18 @@ impl Allele {
         let mut allele = Allele::at(path);
         allele.across = allele.socket.is_some();
         allele
+    }
+
+    /// Millryte, for a server that keeps `store`. **Only for the store in the user's own home
+    /// folder**: notices are sent for the default store alone.
+    ///
+    /// That home folder is the one [`Allele::millryte_socket`] is in, so neither `HOME` nor a
+    /// path given for the store brings the two together.
+    pub fn millryte_for(store: &Path) -> Self {
+        match (own_home(), Allele::millryte_socket()) {
+            (Some(home), Some(socket)) if is_store_of(&home, store) => Allele::across_macs(socket),
+            _ => Allele::none(),
+        }
     }
 
     /// Whether this asks about the sessions of several Macs.

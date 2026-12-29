@@ -214,9 +214,9 @@ pub(super) fn all() -> Vec<Value> {
             "Post the draft to GitHub, as the user's own review. On somebody else's pull request \
              only after the user approved it on the page, and that is the go-ahead: do not ask \
              again. On the user's own pull request without approval, always as a comment, if the \
-             review linter passed on this text and commit. GitHub says whose it is, not you. If \
-             GitHub's answer is lost, wait two minutes and call again: it first looks whether \
-             the review is there.",
+             review linter passed on this text and commit and your Mac may sign off. GitHub says \
+             whose it is, not you. If GitHub's answer is lost, wait two minutes and call again: \
+             it first looks whether the review is there.",
             object([
                 ("review*", review()),
                 ("session*", said("Your Allele session id")),

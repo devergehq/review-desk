@@ -815,10 +815,15 @@ fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
                         "The draft of review {id} is not finished. Nothing was posted. Finish it."
                     ),
                 };
-                format!(
-                    "{why} If it is somebody else's pull request, the user has to approve it \
-                     after that."
-                )
+                // From a Mac that may not sign off, whose it is makes no difference.
+                let always = Caller::of_this_command(None).is_ok_and(|c| !c.may_sign_off());
+                match always {
+                    true => format!("{why} The user has to approve it after that."),
+                    false => format!(
+                        "{why} If it is somebody else's pull request, the user has to approve \
+                         it after that."
+                    ),
+                }
             }
             DraftStatus::Ready => {
                 let taken_off = store
