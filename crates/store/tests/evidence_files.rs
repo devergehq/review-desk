@@ -597,19 +597,26 @@ fn a_file_that_was_written_over_later_is_told() {
             store.gather_evidence().unwrap();
         }
         let told = store.evidence_files_changed(id, 1).unwrap();
-        assert_eq!(told, [later.clone()], "{gathered}");
+        assert_eq!(told.unwrap(), [later.clone()], "{gathered}");
         let shots = store.posted_shots(id).unwrap();
         assert_eq!(shots.len(), 1);
-        assert!(shots[0].may_have_changed && shots[0].attached());
+        assert!(shots[0].may_have_changed == Some(true) && shots[0].attached());
     }
 
     // Nothing is known without the list, which must not look as if nothing had changed.
     let list = beside(&store).join("..").join(&dirs(&store)[0]);
     fs::write(list.join("review-desk-files.json"), "{").unwrap();
+    assert_eq!(store.evidence_files_changed(id, 1).unwrap(), None);
+    assert_eq!(store.posted_shots(id).unwrap()[0].may_have_changed, None);
+
+    // Recorded again like that, every file keeps the doubt.
+    store
+        .put_evidence_run(id, &run(RUN_1, folder.path()))
+        .unwrap();
     let mut all = names(RUN_1);
     all.sort();
     all.dedup();
-    assert_eq!(store.evidence_files_changed(id, 1).unwrap(), all);
+    assert_eq!(store.evidence_files_changed(id, 1).unwrap(), Some(all));
 }
 
 /// Recording a run again does not make the same file any surer. Another file is a new one.
@@ -626,13 +633,13 @@ fn a_mark_stays_until_the_file_is_another_one() {
             .put_evidence_run(id, &run(RUN_1, folder.path()))
             .unwrap();
         let told = store.evidence_files_changed(id, 1).unwrap();
-        assert_eq!(told, [later.clone()], "{gathered}");
+        assert_eq!(told.unwrap(), [later.clone()], "{gathered}");
 
         make(folder.path(), RUN_1, "again");
         store
             .put_evidence_run(id, &run(RUN_1, folder.path()))
             .unwrap();
-        assert!(store.evidence_files_changed(id, 1).unwrap().is_empty());
+        assert_eq!(store.evidence_files_changed(id, 1).unwrap(), Some(vec![]));
     }
 }
 
@@ -660,5 +667,8 @@ fn a_page_is_added_from_the_runs_own_copy() {
     for file in names(RUN_1) {
         assert_eq!(shown(&store, id, 1, &file), format!("first {file}"));
     }
-    assert_eq!(store.evidence_files_changed(id, 1).unwrap(), [later]);
+    assert_eq!(
+        store.evidence_files_changed(id, 1).unwrap(),
+        Some(vec![later])
+    );
 }

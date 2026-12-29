@@ -21,6 +21,7 @@ interface Item {
   caption?: string
   observed?: string
   file?: string
+  thumb?: string
   shot?: string
   http?: {
     method?: string

@@ -66,8 +66,9 @@ pub struct PostedShot {
     /// link. `None` when attached.
     pub refused: Option<String>,
     /// Whether the file may show a later run: it may have been written over since the run was
-    /// recorded. It is attached all the same, and the Draft says so before it is signed off.
-    pub may_have_changed: bool,
+    /// recorded. `None` when that cannot be told. It is attached all the same, and the Draft
+    /// says so before it is signed off.
+    pub may_have_changed: Option<bool>,
 }
 
 impl PostedShot {
@@ -261,8 +262,8 @@ pub(crate) fn shots_by_finding(
             run,
             head_sha: heads.get(&run).copied().unwrap_or(&row_head).to_string(),
             caption,
-            may_have_changed: !may_have_changed(conn, &stored, put_at, &[file.to_string()])
-                .is_empty(),
+            may_have_changed: may_have_changed(conn, &stored, put_at, &[file.to_string()])
+                .map(|changed| !changed.is_empty()),
             file: file.to_string(),
             source,
             asset_path,

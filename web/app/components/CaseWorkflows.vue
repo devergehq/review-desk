@@ -25,8 +25,8 @@ const { reviewId, run, document, changed, page = null } = defineProps<{
   /** The run the document is, for its files' addresses. */
   run: number
   document: EvidenceDocument
-  /** The run's files that may show a later run (`files_that_may_have_changed`). */
-  changed: readonly string[]
+  /** `files_that_may_have_changed`: null when that is not known. */
+  changed: readonly string[] | null
   page?: string | null
 }>()
 
@@ -125,11 +125,11 @@ const broken = ref(new Set<string>())
             </span>
           </p>
           <p
-            v-if="pictureMayHaveChanged(shot.files, changed)"
+            v-if="pictureNote(shot.files, changed)"
             class="changed"
             data-testid="shot-changed"
           >
-            {{ MAY_HAVE_CHANGED }}
+            {{ pictureNote(shot.files, changed) }}
           </p>
         </li>
       </ol>

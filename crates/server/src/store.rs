@@ -503,7 +503,7 @@ impl Records {
         (
             review_desk_store::EvidenceRun,
             serde_json::Value,
-            Vec<String>,
+            Option<Vec<String>>,
         ),
         ApiError,
     > {

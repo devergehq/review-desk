@@ -19,8 +19,8 @@ const { reviewId, run, document, changed, ids, words = null, page = null } = def
   reviewId: number
   run: number
   document: EvidenceDocument
-  /** The run's files that may show a later run (`files_that_may_have_changed`). */
-  changed: readonly string[]
+  /** `files_that_may_have_changed`: null when that is not known. */
+  changed: readonly string[] | null
   ids: readonly string[]
   /** The finding's own words, where it may name the run finding it restates (`run F-3`). */
   words?: string | null
@@ -128,10 +128,10 @@ const KIND_WORDS: Record<string, string> = {
       <figcaption class="caption">
         <span class="caption-title">{{ shot.caption }}</span>
         <span
-          v-if="pictureMayHaveChanged(shot.files, changed)"
+          v-if="pictureNote(shot.files, changed)"
           class="changed"
           data-testid="shot-changed"
-        >{{ MAY_HAVE_CHANGED }}</span>
+        >{{ pictureNote(shot.files, changed) }}</span>
         <span
           v-if="shot.observed"
           class="observed"

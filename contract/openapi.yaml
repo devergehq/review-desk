@@ -1976,11 +1976,12 @@ components:
       required: [document, files_that_may_have_changed]
       properties:
         files_that_may_have_changed:
-          type: array
+          type: [array, 'null']
           items: { type: string }
           description: |
             The files, as the document names them, that were written after this run was
-            recorded, so each may show a later run. Every named file when that cannot be told.
+            recorded, so each may show a later run. Null when that cannot be told, which is
+            not the same as none.
         document:
           $ref: './evidence-run.v1.schema.json'
           description: |
@@ -5056,10 +5057,11 @@ components:
             is not in the body and is never committed; the screen names it under
             *Screenshots, checked for secrets*.
         may_have_changed:
-          type: boolean
+          type: [boolean, 'null']
           description: |
             Whether the file was written after its run was recorded, so that it may show a
-            later run. It is attached all the same; the screen says so before the sign-off.
+            later run. Null when that cannot be told. It is attached all the same; the screen
+            says so before the sign-off.
 
     SaveDraftRequest:
       type: object

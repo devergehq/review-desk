@@ -209,10 +209,20 @@ export function staleBanner(evidence: ReviewEvidence | null | undefined, head: s
 /** Said under a picture whose file was written after its run was recorded. */
 export const MAY_HAVE_CHANGED = 'This picture may have been replaced by a later run.'
 
+/** Said when that could not be looked up, so that it does not read as if nothing had changed. */
+export const NOT_CHECKED = 'Review Desk could not check whether this picture has changed.'
+
+/** The line for a picture, or null when it is as its run left it. */
+export function changeNote(mayHaveChanged: boolean | null): string | null {
+  if (mayHaveChanged === null) return NOT_CHECKED
+  return mayHaveChanged ? MAY_HAVE_CHANGED : null
+}
+
 /**
- * Whether an item's picture may show a later run. **Either of its files is enough**: a card
- * draws the small version, and a click opens the whole one.
+ * The line for an item's picture. **Either of its files is enough**: a card draws the small
+ * version, and a click opens the whole one. `changed` is `files_that_may_have_changed`, where
+ * null is *not known*.
  */
-export function pictureMayHaveChanged(files: readonly string[], changed: readonly string[]): boolean {
-  return files.some(file => changed.includes(file))
+export function pictureNote(files: readonly string[], changed: readonly string[] | null): string | null {
+  return changeNote(changed && files.some(file => changed.includes(file)))
 }

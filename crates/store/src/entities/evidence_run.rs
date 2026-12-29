@@ -237,7 +237,9 @@ impl Store {
         if let Some((old, document, put_at)) = &before {
             let folder = self.evidence_dir(old);
             let named = serde_json::from_str(document).map(|old| named_files(&old));
-            for file in may_have_changed(&self.conn, old, *put_at, &named.unwrap_or_default()) {
+            let named = named.unwrap_or_default();
+            let changed = may_have_changed(&self.conn, old, *put_at, &named);
+            for file in changed.unwrap_or(named) {
                 if let Ok((sha256, _)) = checksum(&folder.join(&file)) {
                     marked.insert(file, sha256);
                 }
@@ -577,8 +579,13 @@ impl Store {
             .transpose()
     }
 
-    /// The files of a run that may show a later run, each as the document spells it.
-    pub fn evidence_files_changed(&self, review_id: i64, run_n: i64) -> Result<Vec<String>> {
+    /// The files of a run that may show a later run, each as the document spells it. `None` when
+    /// that cannot be told.
+    pub fn evidence_files_changed(
+        &self,
+        review_id: i64,
+        run_n: i64,
+    ) -> Result<Option<Vec<String>>> {
         let (dir, put_at): (String, Timestamp) = self
             .conn
             .query_row(
@@ -764,33 +771,39 @@ pub(crate) fn evidence_dir(conn: &Connection, stored: &str) -> PathBuf {
 /// Which of the named files may have changed since their run was recorded: what the list beside
 /// the copies says, or, for a run without copies, the time of each file as it is now.
 ///
-/// **All of them when the list cannot be read.** Nothing is known then, and that must not look
-/// as if nothing had changed.
+/// **`None` when that cannot be told**: the list cannot be read, or a file cannot be looked at.
+/// It must not read as if nothing had changed.
 pub(crate) fn may_have_changed(
     conn: &Connection,
     stored: &str,
     put_at: Timestamp,
     named: &[String],
-) -> Vec<String> {
+) -> Option<Vec<String>> {
     let folder = evidence_dir(conn, stored);
-    let list = is_a_copy(stored).then(|| read_list(&folder));
-    let mut found: Vec<String> = named
-        .iter()
-        .filter(|name| match &list {
-            Some(Ok(list)) => list
+    let list = match is_a_copy(stored) {
+        true => Some(read_list(&folder).ok()?),
+        false => None,
+    };
+    let mut found = Vec::new();
+    for name in named {
+        let changed = match &list {
+            Some(list) => list
                 .files
                 .iter()
-                .any(|file| file.path == **name && file.state == EvidenceFileState::MayHaveChanged),
-            Some(Err(_)) => true,
-            None => std::fs::metadata(folder.join(name))
-                .and_then(|about| about.modified())
-                .is_ok_and(|written| seconds(written) > put_at),
-        })
-        .cloned()
-        .collect();
+                .any(|file| file.path == *name && file.state == EvidenceFileState::MayHaveChanged),
+            None => match std::fs::metadata(folder.join(name)).and_then(|about| about.modified()) {
+                Ok(written) => seconds(written) > put_at,
+                Err(error) if is_gone(&error) => false,
+                Err(_) => return None,
+            },
+        };
+        if changed {
+            found.push(name.clone());
+        }
+    }
     found.sort();
     found.dedup();
-    found
+    Some(found)
 }
 
 /// Remove folders of copies. One that cannot be removed keeps its mark, so that

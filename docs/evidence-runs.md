@@ -207,8 +207,8 @@ call tries that run again. Once a run is `copied`, a file that was missing is no
 
 **The page says it under each picture that may have changed**, from
 `files_that_may_have_changed` in `GET …/evidence/{run}`. A run without copies is judged by the
-times of its files as they are now, and when the list of a run's copies cannot be read, every
-picture is marked.
+times of its files as they are now. When the list of a run's copies cannot be read, that field is
+null, and the page says under each picture that it could not check.
 
 `review-desk evidence show --review N [--run K] [--json]` reads it back. The worker uses it
 to cite ids it knows are recorded.

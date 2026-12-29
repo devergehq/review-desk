@@ -43,6 +43,15 @@ describe('a picture that may show a later run (DEV-2006)', () => {
     expect(shots.map(shot => shot.text().includes(SAYS))).toEqual([false, true])
   })
 
+  it('says under every picture when that could not be checked', async () => {
+    const NOT_CHECKED = 'Review Desk could not check whether this picture has changed.'
+    const props = { reviewId: 3, run: 1, document, changed: null }
+    const page = await mountSuspended(CaseWorkflows, { props })
+    const proof = await mountSuspended(FindingProof, { props: { ...props, ids: ['E-1'] } })
+    expect(page.findAll('[data-testid="shot-changed"]').map(note => note.text())).toEqual([NOT_CHECKED, NOT_CHECKED])
+    expect(proof.find('[data-testid="shot-changed"]').text()).toBe(NOT_CHECKED)
+  })
+
   it('says nothing when no file changed', async () => {
     const page = await mountSuspended(CaseWorkflows, {
       props: { reviewId: 3, run: 1, document, changed: [] },

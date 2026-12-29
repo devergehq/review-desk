@@ -485,7 +485,8 @@ before the basis so the basis chips stay aligned.
 
 **A picture that may show a later run says so** under its caption, in `--rd-warn-ink`: *This
 picture may have been replaced by a later run.* Its file was written after its run was recorded,
-and nothing older says what it held. The same line stands on Understanding and Findings, and on
+and nothing older says what it held. When that could not be looked up, the line is *Review Desk
+could not check whether this picture has changed*, never nothing. The same line stands on Understanding and Findings, and on
 Draft, with the screenshot's id, under the check: signing off sends that picture. No wash and no
 icon, because it is a doubt about one picture and not a finding.
 
