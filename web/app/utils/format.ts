@@ -932,7 +932,7 @@ export function refusalTone(error: DeskError): 'problem' | 'blocked' {
 }
 
 /** Whether the change was made, or may have been: there is no answer from Review Desk itself. */
-function mayHaveBeenMade(error: DeskError): boolean {
+export function mayHaveBeenMade(error: DeskError): boolean {
   return error.code === 'unreachable'
     || error.code === 'unreadable'
     || error.says === 'done'
