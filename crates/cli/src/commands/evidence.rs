@@ -172,7 +172,8 @@ fn gathered(runs: &[GatheredRun]) -> String {
             let what = match run.outcome {
                 GatherOutcome::Copied => "copied now",
                 GatherOutcome::AlreadyCopied => "copied before",
-                GatherOutcome::NothingToCopy => "nothing to copy",
+                GatherOutcome::NoneThere => "none of its files is there",
+                GatherOutcome::NamesNoFile => "names no file",
             };
             let files = if run.files.is_empty() {
                 String::new()

@@ -57,8 +57,10 @@ string_enum! {
     GatherOutcome as "outcome" {
         Copied => "copied",
         AlreadyCopied => "already_copied",
-        /// The run names no file, or none of them is there. Its row is as it was.
-        NothingToCopy => "nothing_to_copy",
+        /// It names files, and none is there. **Its row stays as it was**, because a disk may
+        /// only be away: a later call can still find them.
+        NoneThere => "none_there",
+        NamesNoFile => "names_no_file",
     }
 }
 
@@ -466,7 +468,12 @@ impl Store {
         })?;
         let (kept, files) = self.keep_files(run, &dir, &named_files(&document), Some(put_at))?;
         let Some(kept) = kept else {
-            return answer(dir, GatherOutcome::NothingToCopy, files);
+            let outcome = if files.is_empty() {
+                GatherOutcome::NamesNoFile
+            } else {
+                GatherOutcome::NoneThere
+            };
+            return answer(dir, outcome, files);
         };
         tx.execute(
             "UPDATE evidence_runs SET dir = ?3 WHERE review_id = ?1 AND run_n = ?2",

@@ -189,7 +189,9 @@ review-desk evidence put --review "$REVIEW" --file "$EV/site/evidence.json" \
 
 **`review-desk evidence gather`** does step 5 for the runs recorded before it existed. Each run
 changes whole or not at all, and only its `dir`; nothing changes in the old directory. Every call
-lists every run, so a second one gives the same answer:
+lists every run, so a second one gives the same answer. The `outcome` of a run is `copied`,
+`already_copied`, `names_no_file` or `none_there`. The last one leaves its row alone, because the
+disk may only be away. A file that cannot be looked at ends the command with an error.
 
 | `state` | The file |
 |---|---|

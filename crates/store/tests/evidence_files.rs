@@ -321,8 +321,8 @@ fn gather_changes_no_row_but_the_dir_and_leaves_a_run_with_nothing_there() {
         outcomes,
         [
             GatherOutcome::Copied,
-            GatherOutcome::NothingToCopy,
-            GatherOutcome::NothingToCopy
+            GatherOutcome::NoneThere,
+            GatherOutcome::NamesNoFile
         ]
     );
     assert_eq!(
@@ -354,17 +354,22 @@ fn a_gather_that_fails_leaves_the_run_as_it_was() {
     as_before(&store, ids[1], 1, second.path());
     let old = dirs(&store);
     let last = names(RUN_1).pop().unwrap();
-    let closed = second.path().join(&last);
-    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+    // One that cannot be read, and then its folder, where nobody can even see whether it is there.
+    let picture = second.path().join(&last);
+    for closed in [picture.as_path(), picture.parent().unwrap()] {
+        let open = fs::metadata(closed).unwrap().permissions();
+        fs::set_permissions(closed, fs::Permissions::from_mode(0o000)).unwrap();
+        let answer = store.gather_evidence();
+        fs::set_permissions(closed, open).unwrap();
 
-    let failed = store.gather_evidence().unwrap_err();
-    assert_eq!(failed.code(), "evidence_not_kept");
-    assert!(!failed.is_refusal());
-    assert_ne!(dirs(&store)[0], old[0], "the run before it stays copied");
-    assert_eq!(dirs(&store)[1], old[1]);
-    assert_eq!(copies(&store), 1, "nothing half made is left");
+        let failed = answer.unwrap_err();
+        assert_eq!(failed.code(), "evidence_not_kept");
+        assert!(!failed.is_refusal());
+        assert_ne!(dirs(&store)[0], old[0], "the run before it stays copied");
+        assert_eq!(dirs(&store)[1], old[1]);
+        assert_eq!(copies(&store), 1, "nothing half made is left");
+    }
 
-    fs::set_permissions(&closed, fs::Permissions::from_mode(0o644)).unwrap();
     let told = store.gather_evidence().unwrap();
     assert_eq!(told[0].outcome, GatherOutcome::AlreadyCopied);
     assert_eq!(told[1].outcome, GatherOutcome::Copied);

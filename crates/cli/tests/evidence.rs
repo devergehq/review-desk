@@ -165,7 +165,7 @@ fn put_says_what_it_copied_and_gather_says_it_again() {
     )));
     assert!(none.contains("no file was copied"), "{none}");
     let lost = desk.json(&["evidence", "gather"]);
-    assert_eq!(lost["runs"][0]["outcome"], "nothing_to_copy");
+    assert_eq!(lost["runs"][0]["outcome"], "none_there");
     assert_eq!(lost["runs"][0]["files"][0]["state"], "not_kept");
 
     let file = folder_with_files(&desk, &written);
