@@ -241,7 +241,7 @@ pub(crate) fn shots_by_finding(
         let run = item["run"].as_i64().unwrap_or(1);
         let caption = item["caption"].as_str().unwrap_or(&id).to_string();
         let asset_path = format!("{folder}/{id}-{}.png", slug(&caption));
-        let source = Path::new(&dir).join(file);
+        let source = dir.join(file);
         let page_url = match style {
             PrAssetsFolder::Link => page.as_deref().map(|page| item_on_page(page, &id)),
             PrAssetsFolder::Pr | PrAssetsFolder::Ticket => None,

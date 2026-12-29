@@ -118,24 +118,26 @@ impl Api {
         self.this_mac.records_mac()
     }
 
-    /// Note which Mac the rows without a Mac belong to. Called once changes are taken: before
-    /// that nothing may be written, because the store may still be put back.
+    /// Note which Mac the rows without a Mac belong to, and remove the copies of evidence files
+    /// that a killed command left. Called once changes are taken: before that nothing may be
+    /// written, because the store may still be put back.
     pub fn note_this_mac(&self) -> Result<(), ApiError> {
-        match self.records_mac()? {
-            Some(mac) if self.shared.changes() => {
-                self.records.note_mac(&Caller {
-                    mac: Some(CallingMac {
-                        id: mac.id,
-                        name: mac.name,
-                        here: true,
-                        sign_off: true,
-                    }),
-                    ..Caller::default()
-                })?;
-                self.records.remove_unfinished_copies()
-            }
-            _ => Ok(()),
+        let records_mac = self.records_mac()?;
+        if !self.shared.changes() {
+            return Ok(());
         }
+        if let Some(mac) = records_mac {
+            self.records.note_mac(&Caller {
+                mac: Some(CallingMac {
+                    id: mac.id,
+                    name: mac.name,
+                    here: true,
+                    sign_off: true,
+                }),
+                ..Caller::default()
+            })?;
+        }
+        self.records.remove_unfinished_copies()
     }
 
     /// Say that the Millryte app runs this.

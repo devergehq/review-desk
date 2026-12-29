@@ -73,7 +73,11 @@ fn main() -> ExitCode {
     match commands::run(&cli) {
         Ok(report) => {
             report.print(cli.json);
-            ExitCode::SUCCESS
+            if report.is_incomplete() {
+                ExitCode::from(EXIT_BROKEN)
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         Err(error) => failed(&error, cli.json),
     }

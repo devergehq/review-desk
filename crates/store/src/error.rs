@@ -297,15 +297,6 @@ pub enum StoreError {
     #[error("cannot read randomness from the operating system: {0}")]
     NoRandomness(#[source] std::io::Error),
 
-    /// A picture from another Mac could not be copied beside the store. The run is not
-    /// recorded, because its files are gone when the command has ended.
-    #[error("cannot keep a copy of the evidence file {path}: {source}")]
-    EvidenceNotKept {
-        path: String,
-        #[source]
-        source: std::io::Error,
-    },
-
     #[error("no {entity} with id {id}")]
     NotFound { entity: &'static str, id: String },
 
@@ -364,6 +355,39 @@ pub enum StoreError {
         review_id: i64,
         found: i64,
         newest: i64,
+    },
+
+    /// The same run was recorded before, and its copy has files that are not in the given folder
+    /// any more. Replacing it could delete the only ones left.
+    #[error(
+        "run {run_n} of review {review_id} stays as it was, with its files. Some of them are not in \
+         {dir} any more, and its copy may be the only one: {files}. To record it again, put them \
+         back there first. The address of a page can only be added while they are there, so \
+         publish the page before you clean up"
+    )]
+    EvidenceOnlyInCopy {
+        review_id: i64,
+        run_n: i64,
+        dir: String,
+        files: String,
+    },
+
+    /// An evidence file could not be copied beside the store, for a reason other than that it is
+    /// not there. The run is as it was before.
+    #[error("cannot keep a copy of the evidence file {path}: {source}")]
+    EvidenceNotKept {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+
+    /// The list in a folder of copied evidence files cannot be read, so nothing is known about
+    /// them.
+    #[error("cannot read the list of copied evidence files at {path}: {source}")]
+    EvidenceListUnreadable {
+        path: String,
+        #[source]
+        source: std::io::Error,
     },
 
     /// A value read from the database is not one this version of the code knows.
@@ -534,7 +558,6 @@ impl StoreError {
             StoreError::ShownMoved { .. } => "changed_since_shown",
             StoreError::PostInFlight { .. } => "post_in_flight",
             StoreError::NoRandomness(_) => "no_randomness",
-            StoreError::EvidenceNotKept { .. } => "evidence_not_kept",
             StoreError::ThreadOffHead { .. } => "thread_off_head",
             StoreError::NotFound { .. } => "not_found",
             StoreError::UnknownParent { .. } => "unknown_parent",
@@ -544,6 +567,9 @@ impl StoreError {
             StoreError::SecretInEvidence { .. } => "secret_in_evidence",
             StoreError::EvidenceOffHead { .. } => "evidence_off_head",
             StoreError::OlderEvidenceRun { .. } => "older_evidence_run",
+            StoreError::EvidenceOnlyInCopy { .. } => "evidence_only_in_copy",
+            StoreError::EvidenceNotKept { .. } => "evidence_not_kept",
+            StoreError::EvidenceListUnreadable { .. } => "evidence_list_unreadable",
             StoreError::Open { .. } => "cannot_open_database",
             StoreError::Migration { .. } => "migration_failed",
             StoreError::FromTheFuture { .. } => "database_from_the_future",
@@ -606,6 +632,7 @@ impl StoreError {
                 | StoreError::SecretInEvidence { .. }
                 | StoreError::EvidenceOffHead { .. }
                 | StoreError::OlderEvidenceRun { .. }
+                | StoreError::EvidenceOnlyInCopy { .. }
                 | StoreError::SafeMode { .. }
         )
     }

@@ -174,3 +174,72 @@ fn files_that_came_from_another_mac_are_kept_beside_the_store() {
         assert_eq!(&std::fs::read_to_string(kept).unwrap(), name);
     }
 }
+
+/// Every file that a document names, made in a folder.
+fn folder_with_files(desk: &Desk, document: &str) -> PathBuf {
+    let folder = desk.dir().join("made");
+    let value: serde_json::Value = serde_json::from_str(document).unwrap();
+    for item in value["evidence"].as_array().unwrap() {
+        for file in [&item["file"], &item["thumb"]] {
+            let Some(file) = file.as_str() else { continue };
+            let path = folder.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, file).unwrap();
+        }
+    }
+    let file = folder.join("evidence.json");
+    std::fs::write(&file, document).unwrap();
+    file
+}
+
+#[test]
+fn put_says_what_it_copied_and_gather_says_it_again() {
+    let desk = Desk::new();
+    let review = open_review(&desk, "example/larder", "42", HEAD_1);
+    let written = std::fs::read_to_string(example("synthetic.run-1.evidence.json")).unwrap();
+    let none = desk.run(&refs(&put(
+        &review,
+        &example("synthetic.run-1.evidence.json"),
+    )));
+    assert!(none.contains("no file was copied"), "{none}");
+    let lost = desk.json(&["evidence", "gather"]);
+    assert_eq!(lost["runs"][0]["outcome"], "none_there");
+    assert_eq!(lost["runs"][0]["files"][0]["state"], "not_kept");
+
+    let file = folder_with_files(&desk, &written);
+    let said = desk.run(&refs(&put(&review, &file)));
+    assert!(said.contains("files copied beside the store"), "{said}");
+    assert!(!said.contains("not copied"), "{said}");
+
+    let told = desk.json(&["evidence", "gather"]);
+    assert_eq!(told["runs"][0]["outcome"], "already_copied");
+    assert_eq!(told["runs"][0]["files"][0]["state"], "kept");
+    let plain = desk.run(&["evidence", "gather"]);
+    assert!(plain.contains("copied before, from "), "{plain}");
+    assert!(
+        plain.contains("0 copied that may have changed, 0 not copied"),
+        "{plain}"
+    );
+
+    let lost = told["runs"][0]["files"][0]["path"].as_str().unwrap();
+    std::fs::remove_file(file.parent().unwrap().join(lost)).unwrap();
+    let refused = desk.refused_json(&refs(&put(&review, &file)));
+    assert_eq!(refused["error"]["code"], "evidence_only_in_copy");
+
+    let copies = std::fs::read_dir(desk.dir().join("evidence-files")).unwrap();
+    let copy = copies.flatten().next().unwrap().path();
+    std::fs::write(copy.join("review-desk-files.json"), "{").unwrap();
+    let ended = |arguments: &[&str]| {
+        let output = desk.command().args(arguments).assert().code(2);
+        String::from_utf8(output.get_output().stdout.clone()).unwrap()
+    };
+    let told: serde_json::Value =
+        serde_json::from_str(&ended(&["evidence", "gather", "--json"])).unwrap();
+    assert_eq!(told["runs"][0]["outcome"], "failed");
+    let plain = ended(&["evidence", "gather"]);
+    let last = plain.trim_end().lines().last().unwrap();
+    assert!(
+        last.starts_with("failed, run it again: evidence run 1"),
+        "{last}"
+    );
+}
