@@ -17,6 +17,32 @@ use review_desk_store::{
 };
 use serde_json::{json, Value};
 
+/// A `gh` that says somebody else opened every pull request, and does nothing else. **Never the
+/// `gh` of whoever runs the tests**: `review_post` asks GitHub whose a ready draft is (DEV-2124).
+fn somebody_elses(desk: &Desk) -> PathBuf {
+    let dir = desk.dir().join("gh-of-the-test");
+    std::fs::create_dir_all(&dir).unwrap();
+    let answer = json!({ "data": {
+        "viewer": { "login": "patrick", "databaseId": 11 },
+        "repository": { "pullRequest": {
+            "headRefOid": "aaaa111",
+            "viewerDidAuthor": false,
+            "author": { "login": "somebody", "databaseId": 22 },
+        } },
+    } });
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in 'api graphql'*) echo '{answer}'; exit 0;; esac\nexit 1\n"
+    );
+    std::fs::write(dir.join("gh"), script).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let runs = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(dir.join("gh"), runs).unwrap();
+    }
+    dir
+}
+
 /// Send these messages to one `review-desk mcp`, and hand back its answers.
 fn talk(desk: &Desk, rulebook: Option<&Path>, messages: &[String]) -> Vec<Value> {
     let mut command = desk.command();
@@ -24,6 +50,7 @@ fn talk(desk: &Desk, rulebook: Option<&Path>, messages: &[String]) -> Vec<Value>
         command.env("REVIEW_DESK_RULEBOOK", rulebook);
     }
     let output = command
+        .env("PATH", somebody_elses(desk))
         .arg("mcp")
         .write_stdin(messages.join("\n") + "\n")
         .assert()

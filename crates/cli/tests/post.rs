@@ -1550,6 +1550,7 @@ fn any_doubt_about_whose_it_is_needs_the_sign_off() {
         let review = ready(&desk);
         let said = tool_refuses(&desk, &gh, review);
         assert!(said.contains("did not say whether"), "{answer:?}: {said}");
+        assert!(!said.contains("viewer {"), "the query is in it: {said}");
         nothing_went_out(&desk, &gh, review);
     }
 }

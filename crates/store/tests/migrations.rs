@@ -1163,11 +1163,12 @@ fn drafts_and_posts_survive_the_step_for_self_reviews() {
                  (1, 'open', 'ready', NULL, NULL, NULL, NULL, 1, 5),
                  (2, 'signed', 'approved', 'approve', 6, 'developer', NULL, 1, 6),
                  (3, 'up', 'posted', 'request_changes', 6, 'developer', 7, 1, 7);
-             INSERT INTO draft_sections (review_id, position, kind, text)
-                 VALUES (1, 1, 'prose', 'open'), (3, 1, 'prose', 'up');
+             INSERT INTO draft_sections (review_id, position, kind, text, agent_text)
+                 VALUES (1, 1, 'prose', 'open', 'open'), (3, 1, 'prose', 'up', 'up');
              INSERT INTO posted_tags (review_id, github_review_id, status, salt, statement,
-                 statement_hmac, session_id, basis, install_id, created_at, settled_at)
-                 VALUES (3, '9', 'posted', x'00', '{}', 'ab', 's', 'desk', 'i', 7, 7);",
+                 statement_hmac, session_id, basis, install_id, created_at, posted_at)
+                 VALUES (3, '9', 'posted', zeroblob(32), '{}', printf('%064d', 1), 's', 'desk',
+                         'i', 7, 7);",
         )
         .expect("write rows under the old schema");
     let drafts = "SELECT review_id, body, status, event, approved_at, approved_by, posted_at,
@@ -1175,6 +1176,31 @@ fn drafts_and_posts_survive_the_step_for_self_reviews() {
     let sections = "SELECT * FROM draft_sections ORDER BY review_id, position";
     let tags = "SELECT * FROM posted_tags ORDER BY id";
     let schema = "SELECT type, name FROM sqlite_master ORDER BY type, name";
+
+    // The step counts and checks its rows before it is kept. Every table that refers to one it
+    // makes again has to be among those, read from the schema and not from memory.
+    let step = review_desk_store::migrations::MIGRATIONS
+        .iter()
+        .find(|migration| migration.version == 36)
+        .unwrap();
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let mut referring = conn
+        .prepare(
+            "SELECT DISTINCT m.name FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f
+              WHERE m.type = 'table' AND f.\"table\" IN ('drafts', 'posted_tags')",
+        )
+        .unwrap();
+    let referring: Vec<String> = referring
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(!referring.is_empty(), "the look at the schema finds none");
+    for table in referring {
+        let counted = format!("WHERE rows_of = '{table}';");
+        assert!(step.sql.contains(&counted), "step 36 forgets {table}");
+    }
+
     let before = [rows(drafts), rows(sections), rows(tags), rows(schema)];
 
     let store = Store::open(&path).expect("the step runs");

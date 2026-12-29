@@ -344,7 +344,7 @@ impl GitHub for Gh {
 
     fn whose(&self, repo: &str, pr: i64) -> Result<Whose> {
         let (owner, name) = split_repo(repo);
-        wire::whose(&self.run_with_input(
+        let answer = self.run_with_input(
             [
                 "api",
                 "graphql",
@@ -359,7 +359,17 @@ impl GitHub for Gh {
             ],
             None,
             Some((WHOSE_DEADLINE, i64::MAX)),
-        )?)
+        );
+        // This failure is read by an agent and on the page, so it names the question and leaves
+        // the query out.
+        wire::whose(&answer.map_err(|error| match error {
+            HarvestError::GhFailed { status, stderr, .. } => HarvestError::GhFailed {
+                args: format!("api graphql (who opened {repo}#{pr})"),
+                status,
+                stderr,
+            },
+            error => error,
+        })?)
     }
 }
 
