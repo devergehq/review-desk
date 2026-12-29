@@ -63,7 +63,7 @@ const COLUMNS: &str = "review_id, body, status, event, approved_at, approved_by,
                        lint_visible_words, lint_word_budget, lint_findings_in_body, \
                        lint_findings_expected, lint_raised_before_on_pr, lint_errors, \
                        lint_checked_at, updated_at, rev, approved_body_sha256, \
-                       approved_threads_sha256, approved_rev";
+                       approved_threads_sha256, approved_rev, self_review";
 
 impl Store {
     /// Store the review's draft, replacing the body already held.
@@ -282,6 +282,10 @@ impl Store {
             _ => {}
         }
 
+        if by == DraftWriter::Session {
+            self.record_as_written(review_id)?;
+        }
+
         self.mark_review_active(review_id)?;
         tx.commit()?;
         self.get_draft(review_id)
@@ -330,9 +334,10 @@ impl Store {
         shown: &DraftShown,
     ) -> Result<Draft> {
         only_the_developer(by, "approve a draft")?;
-        self.refuse_if_dismissed(review_id, "approving its draft")?;
 
+        // The refusal inside the transaction: a post that ends just now can be what refuses.
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        self.refuse_if_dismissed(review_id, "approving its draft")?;
         let draft = self.get_draft(review_id)?;
 
         // The same approval twice is one approval, so the second one writes no draft
@@ -498,6 +503,7 @@ impl Store {
         }
 
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        self.refuse_if_older_on_github(review_id, "reporting this draft as posted")?;
         self.record_posted(review_id, github_review_id)?;
         tx.commit()?;
         self.get_draft(review_id)
@@ -539,6 +545,12 @@ impl Store {
             )?;
         }
 
+        self.await_the_harvest(review_id)?;
+        self.mark_review_active(review_id)
+    }
+
+    /// Layer 7 of a review that has just been posted.
+    pub(crate) fn await_the_harvest(&self, review_id: i64) -> Result<()> {
         // **Layer 7 is `pending`, not `done`.** Posting is what makes a harvest possible;
         // it is not the harvest. `done` here would say the outcomes had been read back
         // from GitHub, which is the one thing nobody has done yet — and layer 7 is the
@@ -565,8 +577,7 @@ impl Store {
                 Some(AWAITING_HARVEST_DETAIL),
             )?;
         }
-
-        self.mark_review_active(review_id)
+        Ok(())
     }
 }
 
@@ -687,5 +698,6 @@ fn row_to_draft(row: &Row<'_>) -> rusqlite::Result<Draft> {
             }),
             _ => None,
         },
+        self_review: row.get("self_review")?,
     })
 }

@@ -11,7 +11,7 @@ This repository is at the fourth slice: the store, the commands an agent session
 to record a review, the harvester that reads a posted review's outcomes back from GitHub,
 the dashboard's five screens, the local HTTP server that serves the JSON API and the
 dashboard from one binary, and **the dashboard reading and writing that API**. All
-forty of the contract's operations are answered, and the dashboard calls every one
+forty-one of the contract's operations are answered, and the dashboard calls every one
 it has a screen for — the two it does not are `GET /timings`, which no screen draws yet,
 and `GET /reviews/{id}/brief/problem-statement`, which a blind pass reads.
 
@@ -51,8 +51,9 @@ nothing on the machine but a Rust toolchain.
 
 **The checks run once a pull request is ready, not on every push to a draft.** A push to a
 draft runs nothing; marking it ready runs every check whose path filter matches, as does
-each push after that; a merge to `master` runs nothing; and any workflow can still be
-started by hand from the Actions tab on any branch that carries these workflows. So run the
+each push after that; a merge to `master` tests nothing, and only refreshes the build caches;
+and any workflow can still be started by hand from the Actions tab on any branch that carries
+these workflows. So run the
 checks above locally while a
 pull request is a draft — DEV-961: at about 13 billed minutes a push, 146 pushes over 11
 and 12 October 2026 came to roughly 1,900 minutes, most of a 3,000-minute month, spent on
@@ -62,7 +63,7 @@ Two consequences worth knowing, because neither is obvious from the rule.
 
 **A green pull request is not a statement about `master`.** A `pull_request` run tests the
 head merged with `master` *as it stood when the event fired*, and GitHub does not re-run
-when `master` moves underneath. The only thing that still runs against `master` is the
+when `master` moves underneath. The only check that still runs against `master` is the
 weekly dependency watch, and no branch here has protection rules to require an up-to-date
 branch — so two pull requests that both went green can merge in turn and leave a `master`
 tree that nothing ever built. When `master` has moved under a ready pull request and the
@@ -71,26 +72,31 @@ does not do it: a re-run replays the original commit and event payload, so it re
 same stale merge, and a `workflow_dispatch` run checks out the branch head without merging
 `master` at all. A push is the only thing that makes GitHub compute a new merge commit.
 
-**The build caches are no longer refreshed on `master`.** Cache access runs from base to
-descendant: a run restores caches written by its own ref, by the base branch and by the
-default branch — never the other way about, so a cache a `pull_request` run writes into
-`refs/pull/N/merge` is readable by nothing else. The push-to-`master` runs used to leave
-entries every pull request could restore, and nothing writes a `master`-scoped entry now.
+**The build caches are saved on `master`, and only there.** A run restores caches written by
+its own ref and by its base branch, so a cache that a pull request writes is of use to that
+pull request alone. While nothing ran on `master`, each one started from nothing and saved
+about 4.5 GB of its own, and GitHub keeps 10 GB for the repository.
 
-What that costs, measured on 13 October 2026. The expensive miss is Playwright's browser,
-about **25 seconds** paid once per pull request open when `web/pnpm-lock.yaml` changes; it
-has no `restore-keys`, and neither do `actions/setup-node`'s built-in `cache: pnpm` and
-`cache: npm`, though those entries are 3-4MB here against the browser's 279MB. The cargo
-caches do have `restore-keys`, so a new lockfile still prefix-matches the previous entry —
-**a point-in-time figure that decays.** The `master` entry is now frozen at whatever the
-last push-triggered run left, and as `Cargo.lock` drifts away from it the prefix match
-restores a less and less useful `target/`. Reading a cache resets its seven-day expiry, so
-pull-request traffic keeps `master`'s copies from lapsing, but nothing refreshes them.
+| Cache | Saved by | Read by |
+| -- | -- | -- |
+| Compiled dependencies, without our own crates | `caches.yml` | every job that compiles, through `.github/actions/cargo` |
+| Playwright's browsers, and the Ubuntu packages they need | `caches.yml` | the browser tests, through `.github/actions/playwright` |
+| `cargo-audit` | `caches.yml` | Dependencies |
 
-A weekly restore-build-save job on `master` would fix all of it and was measured as not
-worth building: roughly 20 minutes a month against about 8 saved. **Revisit it when the
-first run of a ready pull request is more than about three minutes slower than a later
-one** — that is the point the sum turns over.
+`caches.yml` runs on every merge, tests nothing, and stops after a few seconds when its keys
+are there. **Our own crates stay out**: they change with every pull request, and with a
+hundred test programs in it the cache was 2.7 GB and took 91 seconds to load, which made a
+run with it slower than one without. A changed `Cargo.lock` still finds the older entry and
+builds only what changed. The build settings are in the action too, because Cargo reuses a
+dependency only when it was built with the same ones.
+
+**pnpm's packages are not cached.** Fetching them from the registry takes ten seconds, and
+loading a cache of them takes as long (measured on 28 December 2026).
+
+**The long test runs are split over machines, and nothing may fall between them.** The Rust
+tests are in two halves by the first letter of the test file, and one pattern is the
+other's opposite. The browser tests are in seven parts, and the last job of `e2e.yml` fails
+unless each test there is ran in exactly one of them.
 
 **Before adding a dependency, read [docs/dependencies.md](docs/dependencies.md).** The bar
 is that a dependency is active, maintained and popular, and it is checked before adopting
@@ -803,9 +809,10 @@ review-desk draft posted --review "$REVIEW" --github-review gh-review-3312
 
 #### Posting through Review Desk
 
-**`review-desk post` is the one command that writes to GitHub** (DEV-1347). It posts the
-approved draft itself, through the developer's existing `gh` login (Review Desk stores no
-GitHub token), and records the result:
+**`review-desk post` is the one command that writes to GitHub** (DEV-1347), and the agent tool
+`review_post` is the same thing for a session with [the tools](#the-same-as-mcp-tools). It posts the
+approved draft itself, or [a self-review](#a-self-review) that nobody has to approve, through the
+developer's existing `gh` login (Review Desk stores no GitHub token), and records the result:
 
 ```sh
 review-desk post "$REVIEW" --session "$SESSION_ID" --go-ahead-at 1763700000 \
@@ -819,10 +826,16 @@ It does these steps in order, and stops at the first one that fails:
    hash and the revision that DEV-1346 records at sign-off, and compares them with the
    draft now. A draft that moved is refused with `changed_since_shown`.
 2. It commits a `pending` row in `posted_tags` **before** it calls GitHub.
-3. It sends the body, the threads, the event and `commit_id`, pinned to the reviewed head,
+3. Directly before it sends, it asks GitHub once at which commit the pull request is, and looks
+   once more whether the approval still stands (DEV-2072). Another commit: nothing is sent, and
+   the round moves to that commit and loses its sign-off, as it does with `review open`. The
+   newest commit recorded with `--diff-unchanged` is no other commit. No answer: nothing is
+   sent, the approval stays, and the post fails with `head_unknown`. An approval taken back or
+   given to another draft: nothing is sent.
+4. It sends the body, the threads, the event and `commit_id`, pinned to the reviewed head,
    in one `POST repos/<repo>/pulls/<n>/reviews`. **The tag is already at the end of the
    body**, so no edit follows the post.
-4. It marks the row `posted` with the GitHub review id, which marks the draft `posted` in
+5. It marks the row `posted` with the GitHub review id, which marks the draft `posted` in
    the same transaction. **Only a call GitHub certainly refused is marked `failed`**: a 4xx,
    or `gh` missing or logged out. A failed row has no `github_review_id`.
 
@@ -833,6 +846,59 @@ may still be in flight. After that, the next `post` looks on the pull request fo
 carrying that attempt's tag. If it finds one, it records that review as posted and sends
 nothing. If not, it marks the attempt `failed` and posts afresh. Every attempt gets a new
 salt.
+
+##### A self-review
+
+**A review of the developer's own pull request goes out without a sign-off** (DEV-2124). It is
+feedback to themselves, GitHub takes nothing but a comment from the author, and somebody else
+still has to approve the pull request. For every other pull request nothing changes.
+
+- **GitHub alone says that it is one**: the account that `gh` posts as opened the pull request.
+  It is asked before the attempt and once more directly before the send. The two account ids
+  have to be there and be the same, and GitHub has to say so as well. No answer, a missing author
+  or another account means somebody else's, and then the sign-off is needed. No argument, tool or
+  stored field can say it.
+- **It is always sent as `COMMENT`**, also when the developer signed the draft off as something
+  else.
+- **It goes out only as it was written**, for the commit that the pull request is at, and with
+  the session's report that the review linter passed. Review Desk does not run the linter itself.
+  The session names the commit that it read (`commit` in `review_draft`, `--commit` in
+  `draft put`), and a draft for another commit is refused. The record keeps the commit and a hash of the text that a session last
+  wrote. After an edit, a decision or a new commit the session writes the draft once more. A draft
+  from before migration 36 has neither, so it has to be written once more as well.
+- **It is refused when its text or a comment on the code has something private in it**: a path
+  under `/Users`, `/home`, `/Volumes` or `C:\Users`, a link to a Claude Code session, a private IPv4
+  or IPv6 address, a computer's name ending in `.local`, or a secret as an evidence run is searched
+  for them. These are fixed shapes, so `~/…` and other names are not found. They do not replace a
+  person's look.
+- **Its screenshots go along, and nothing reads them.** The search above reads text only, so what a
+  picture shows is for the session to look at. They go to the `pr-assets` branch after the last look
+  at whose the pull request is. When the review does not go out, they are taken off again with one
+  more commit, so the branch's history still has them. When it is not known whether the review is
+  up, they stay.
+- **The record says that nobody signed it off**: `basis=self` in the tag, `self_review` on the
+  draft, and no approver and no time of approval. The database refuses anything else.
+
+- **A Mac that may not sign off cannot post one like this** ([several Macs](#several-macs)). It
+  posts a draft that the developer signed off, and nothing else.
+
+The refusals are `whose_unknown`, `not_own_any_more`, `not_signed_off` for such a Mac, and
+`self_review_stopped`, which says what to repair.
+
+##### When the answer is lost
+
+**No earlier attempt can still send by then.** `gh` is killed after 60 seconds, by a small
+process of its own, so also when Review Desk itself was killed meanwhile, and at the latest 110
+seconds after the attempt began. When uploading the screenshots has taken more than 50 seconds,
+the review is not sent at all, and the post fails with `post_too_late` (DEV-2082).
+
+**An approval can still end while GitHub is being sent the review**, too late to stop it. Then
+the answer says so, with the link (`posted_after_approval_ended`). The record keeps the review's
+id and the draft is not marked posted, because its text can be a newer one. Nothing more of that
+round can be approved or posted, by `draft handover` neither (`older_on_github`): the way on is to
+edit the review on GitHub, or the next commit, which starts a new round. When GitHub has the
+review and the record cannot be written, the answer is `posted_not_recorded`, and the next post
+after two minutes finds the review and records it.
 
 **A thread whose line was measured on another commit is refused** with `thread_off_head`.
 Every comment is pinned to the head, so such a line could land on the wrong code.
@@ -1197,6 +1263,10 @@ the routes. Millryte takes `401`, `403` and `413` for "nothing was done", so non
 **`post` counts a go-ahead as typed** only when the session is on the Mac that posts, that Mac may
 sign off, and its Allele confirms the line. Otherwise the basis is `desk`.
 
+**From a Mac that may not sign off, `post` and `review_post` send only what the developer signed
+off**, also on their own pull request. GitHub is not asked whose it is, and the refusal is
+`not_signed_off`.
+
 **Once another Mac has the records, a running page server also sends and writes nothing by
 itself.** An answer that comes after that is not written. The next server asks with the same id.
 
@@ -1424,7 +1494,7 @@ running it twice records nothing twice, is [below](#harvesting).
 
 ### The same, as MCP tools
 
-`review-desk mcp` answers an agent's MCP client on standard input and output. Eight tools do what
+`review-desk mcp` answers an agent's MCP client on standard input and output. Nine tools do what
 a review's session does with the commands above, through the same functions, and take lists where
 the commands take one thing at a time:
 
@@ -1437,13 +1507,19 @@ the commands take one thing at a time:
 | `review_progress` | `layer set`, for several steps |
 | `review_findings` | `finding add`, `carry`, `became`, `set` and `edit`, for several findings |
 | `review_draft` | `draft put` with its blocks; `after_edit` is `--after-edit` |
+| `review_post` | `post`, without a go-ahead line |
 | `review_message` | `message read` and `reply` |
 
 A list is recorded whole or not at all, and the same call again records nothing twice. An
 argument a tool does not have is refused, however deep it is nested, and nothing is done.
 
-**No tool confirms, approves, decides, answers for the developer or posts.** An approved draft is
-posted with [`review-desk post`](#posting-through-review-desk). `crates/cli/tests/mcp.rs` holds
+**`review_post` posts only the draft that the developer approved** (DEV-2072), or a review of
+their own pull request ([a self-review](#a-self-review)), through the same
+function as [`review-desk post`](#posting-through-review-desk), so everything the command refuses
+it refuses. The approval on the page is the go-ahead: the tool takes only the review and the
+session that posts, and its posts are `basis=desk`, or `basis=self` for a self-review.
+
+**No tool confirms, approves, decides or answers for the developer.** `crates/cli/tests/mcp.rs` holds
 that in two ways: it reads the tools' source for the functions that would, and it calls every
 tool on a review with sign-offs and decisions on it and compares them before and after.
 
@@ -1680,7 +1756,8 @@ disagree are two writes that eventually will, and that is not hypothetical: DEV-
 a screen reading "2 Understand · waiting on you" under a brief the developer had just
 confirmed.
 
-**The one exception to the sign-off rule is named, not hidden.** An agent may record a
+**The two exceptions to the sign-off rule are named, not hidden.** A review of the developer's own
+pull request is posted without one, as a comment: see [a self-review](#a-self-review). And an agent may record a
 brief as needing no confirmation, which settles layer 2 without the developer — see
 [A brief that needs no confirmation](#a-brief-that-needs-no-confirmation). It can only be
 set on the first write, the reason is required, and `work list` marks it `waived`.
@@ -2127,8 +2204,10 @@ the agent's draft appearing to sign off, editing and signing it off, and
 the brief's `confirmed_by` and the draft's `approved_by` are both `developer`, which is the
 sign-off boundary this project rests on.
 
-Forty-four tests, about half a minute of browser once the build is warm.
-`.github/workflows/e2e.yml` runs it on every ready pull request.
+About 340 tests, and ten minutes on one machine: a good many of them wait, to see what a page
+does after a restart or a desk that does not answer. `.github/workflows/e2e.yml` runs it on
+every ready pull request, built once and then in seven parts, each on a machine of its own. A
+new spec file goes into the part called `the rest` by itself.
 
 **Two way needs an Allele, and CI has none**, so `web/e2e/fakeAllele.ts` stands in: a Unix
 socket answering `sessions_status` in Allele's wire. Pass its socket to the harness's
@@ -2454,7 +2533,7 @@ cargo test -p review-desk-server --lib link -- --ignored
 
 ### Which operations are answered
 
-**All forty**, and the dashboard calls every one it has a screen for. One GET per
+**All forty-one**, and the dashboard calls every one it has a screen for. One GET per
 screen, and every write the five screens make.
 
 **The three evidence reads (DEV-1550)** are `GET /reviews/{id}/evidence` (the runs, newest
@@ -2637,8 +2716,9 @@ the next change is a new entry.
 | 31 | `finding_evidence_ids`: the evidence items a finding cites, `E-12`, in order. A carry copies them |
 | 32 | `repository_settings`: what Review Desk is told about a repository, one row each. So far the `pr-assets` folder style, `pr` or `ticket`; no row is `pr` |
 | 35 | A third style for `repository_settings`, `link`: the repository takes no images, and a finding links the evidence page |
-| 36 | `review_takings`: which dispatcher has a review, one open row each. `macs`: the Macs that have called, with their newest names |
-| 37 | `notices`: what was sent to a session through Millryte, and what became of it. The Mac that a review's session is on and that a message came from |
+| 36 | Self-reviews (DEV-2124): `drafts` and `posted_tags` are rebuilt, so that a posted draft may have no approver if it says that it is a self-review and is a comment, and a tag may have the basis `self`. New in `drafts`: `self_review`, `written_at_head` and `written_sha256` |
+| 37 | `review_takings`: which dispatcher has a review, one open row each. `macs`: the Macs that have called, with their newest names |
+| 38 | `notices`: what was sent to a session through Millryte, and what became of it. The Mac that a review's session is on and that a message came from |
 
 A brief written before migration 5 requires confirmation, which is the only honest
 backfill: it was written under a rule that said the developer confirms, and defaulting it

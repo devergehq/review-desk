@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use review_desk_harvest::{
     harvest, wire, BlobAt, CommitFiles, Comparison, GitHub, HarvestError, PullRequest,
-    ReviewThread, Selection,
+    ReviewThread, Selection, Whose,
 };
 use review_desk_store::{
     Disposition, FindingRef, NewFinding, NewReview, Outcome, OutcomeKind, Review, Severity, Store,
@@ -209,6 +209,10 @@ impl GitHub for Acme {
             Some(value) => wire::comparison(&value.to_string()),
             None => Err(not_found(format!("compare {base}...{head}"))),
         }
+    }
+
+    fn whose(&self, _repo: &str, _pr: i64) -> review_desk_harvest::Result<Whose> {
+        Err(not_found("whose".to_string()))
     }
 
     fn commit(&self, _repo: &str, sha: &str) -> review_desk_harvest::Result<CommitFiles> {

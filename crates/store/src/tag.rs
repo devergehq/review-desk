@@ -1,7 +1,7 @@
 //! The hidden tag a review posted through Review Desk carries, grammar v1 — DEV-1347.
 //!
 //! ```text
-//! <!-- review-desk:posted v=1 install=<id> basis=typed|desk statement=hmac:<64 hex> [line=hmac:<64 hex>] -->
+//! <!-- review-desk:posted v=1 install=<id> basis=typed|desk|self statement=hmac:<64 hex> [line=hmac:<64 hex>] -->
 //! ```
 //!
 //! One HTML comment at the very end of the review body, at most [`TAG_MAX_BYTES`] bytes,
@@ -32,6 +32,10 @@ pub const TAG_MAX_BYTES: usize = 220;
 /// The schema name the approval statement carries.
 pub const APPROVAL_SCHEMA: &str = "review-desk/approval@1";
 
+/// The schema name of the statement of a self-review, which nobody approved (DEV-2124). The
+/// fields are the same, and are of the draft as it was sent.
+pub const SELF_REVIEW_SCHEMA: &str = "review-desk/self-review@1";
+
 /// What every tag starts with.
 const OPENING: &str = "<!-- review-desk:posted";
 
@@ -57,6 +61,7 @@ const LINE_DOMAIN: &str = "review-desk/line";
 /// | `body_sha256` | SHA-256 of the approved body, lower-case hex |
 /// | `threads_sha256` | SHA-256 of the approved threads' JSON, lower-case hex |
 /// | `draft_rev` | the draft's revision when it was approved |
+/// | `own_pull_request` | `true` when GitHub said it is the poster's own, else left out |
 ///
 /// Serialised with [`jcs`] — RFC 8785 — so the bytes the HMAC is taken over do not depend
 /// on field order or whitespace.
@@ -72,6 +77,13 @@ pub struct ApprovalStatement {
     pub body_sha256: String,
     pub threads_sha256: String,
     pub draft_rev: i64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own_pull_request: bool,
+}
+
+/// Whether a kept statement is of a post on the poster's own pull request.
+pub fn is_own_pull_request(statement: &str) -> bool {
+    serde_json::from_str::<Value>(statement).is_ok_and(|said| said["own_pull_request"] == true)
 }
 
 impl ApprovalStatement {
@@ -308,7 +320,7 @@ fn fields(tag: &str) -> Result<Tag, String> {
     let basis = value("basis")
         .unwrap_or_default()
         .parse::<PostBasis>()
-        .map_err(|_| "`basis` is neither typed nor desk".to_string())?;
+        .map_err(|_| "`basis` is none of typed, desk and self".to_string())?;
     let statement = hmac_value("statement", value("statement").unwrap_or_default())?;
     let line = value("line")
         .map(|line| hmac_value("line", line))

@@ -49,8 +49,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
 
       # --frozen-lockfile so a dependency cannot change without the lockfile changing.
       - name: Install

@@ -158,6 +158,20 @@ describe('the reason in place of the buttons', () => {
     ])
   })
 
+  it('signing a self-review off, where ticketing the rest is not on offer before or after', async () => {
+    const mine = { review_id: 17, whose: 'yours' as const, author: 'me', why_unknown: null }
+    await resetDesk({ whose: { 17: mine } })
+    const page = await shown(Draft, { route: '/reviews/17/draft' })
+    expect(page.find('[data-testid="self-review"]').exists()).toBe(true)
+    const ticket = () => has(page, 'Ticket what is left, and sign off')
+    expect(ticket()).toBe(false)
+    await follows(page, ['Sign off and post', 'Send back with a note'])
+    expect(ticket()).toBe(false)
+    await say(page, WHY)
+    expect(ticket()).toBe(false)
+    expect(page.find('[data-testid="self-review"]').exists(), 'it still says what it is').toBe(true)
+  })
+
   it('taking a sign-off back', async () => {
     await useReviewDesk().approveDraft(15, 'comment')
     await follows(await shown(Draft, { route: '/reviews/15/draft' }), ['Take back the sign-off'])

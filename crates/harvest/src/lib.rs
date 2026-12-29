@@ -39,6 +39,8 @@
 pub mod change;
 pub mod gh;
 pub mod github;
+#[cfg(unix)]
+mod keeper;
 pub mod patch;
 pub mod recorded;
 pub mod rounds;
@@ -49,7 +51,8 @@ mod error;
 
 pub use crate::error::{HarvestError, Result};
 pub use crate::github::{
-    BlobAt, ChangedFile, Commit, CommitFiles, Comparison, GitHub, PullRequest, Reply, ReviewThread,
+    Account, BlobAt, ChangedFile, Commit, CommitFiles, Comparison, GitHub, PullRequest, Reply,
+    ReviewThread, Whose,
 };
 pub use crate::rounds::commits_between;
 pub use crate::run::{harvest, Report, ReviewReport, Selection, StepSeven};

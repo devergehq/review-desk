@@ -57,6 +57,40 @@ pub struct PullRequest {
     pub changed_lines: Option<i64>,
 }
 
+/// An account at GitHub. The id decides: a login can be given up and taken by somebody else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    pub id: i64,
+    pub login: String,
+}
+
+/// Whose a pull request is, seen by the account that asks (DEV-2124). One answer, so the author,
+/// the account and the commit are of the same moment and the same `gh` login.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Whose {
+    /// The commit the pull request is at.
+    pub head_sha: String,
+    /// Who opened it. `None` for an account that is gone, and for a bot.
+    pub author: Option<Account>,
+    /// Who asks: the account that a review would be posted as.
+    pub account: Option<Account>,
+    /// GitHub's own word on whether that is the same person.
+    pub viewer_did_author: bool,
+}
+
+impl Whose {
+    /// **The one place that says a review is a self-review.** Both ids are there and are the
+    /// same, and GitHub says so as well. Anything less is somebody else's pull request, which
+    /// needs the developer's sign-off.
+    pub fn is_own(&self) -> bool {
+        self.viewer_did_author
+            && match (&self.author, &self.account) {
+                (Some(author), Some(account)) => author.id > 0 && author.id == account.id,
+                _ => false,
+            }
+    }
+}
+
 /// One review comment thread, rooted at the comment a finding was posted as.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewThread {
@@ -206,4 +240,7 @@ pub trait GitHub {
     /// One file at one commit, by content. DEV-1344: what "did this file change" is
     /// answered from, rather than from a comparison that carries upstream work.
     fn blob(&self, repo: &str, commit: &str, path: &str) -> Result<BlobAt>;
+
+    /// Whose the pull request is. An error is no answer, and never means "your own".
+    fn whose(&self, repo: &str, pr: i64) -> Result<Whose>;
 }

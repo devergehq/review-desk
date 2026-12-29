@@ -83,7 +83,7 @@ fn everything(conn: &Connection) -> Vec<String> {
 fn the_migration_changes_no_row_and_its_undo_leaves_the_file_as_it_was() {
     let dir = TempDir::new().unwrap();
     let path = db_path(&dir);
-    drop(Store::open_at_version(&path, 36).unwrap());
+    drop(Store::open_at_version(&path, 37).unwrap());
     let conn = Connection::open(&path).unwrap();
     conn.execute_batch(
         "INSERT INTO reviews (id, repo, pr, head_sha, round, created_at, session_id)

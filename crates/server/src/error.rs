@@ -235,6 +235,8 @@ impl From<StoreError> for ApiError {
             | StoreError::DismissedReview { .. }
             | StoreError::FinishedReview { .. }
             | StoreError::SupersededRound { .. }
+            | StoreError::OlderOnGithub { .. }
+            | StoreError::SelfReviewStopped { .. }
             | StoreError::NotDismissed { .. }
             | StoreError::ReviewStarted { .. }
             | StoreError::ReviewTaken { .. } => ApiError::conflict(message),

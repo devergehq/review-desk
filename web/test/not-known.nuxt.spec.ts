@@ -206,6 +206,26 @@ describe('a second press, after one whose outcome is not known', () => {
     expect(words(await CHANGES.askSession!())).toBe(NOTHING_DONE)
   })
 
+  it('GitHub’s answer about whose it is shows nothing of the record', async () => {
+    await open()
+    scope.run(() => desk.whose(17))
+    await flush()
+    /* GitHub is slow: the press does not wait for it, and it holds nothing up. */
+    reads = url => (url.endsWith('/whose') ? new Promise<Response>(() => {}) : json([])())
+    changes = [done, lost, refused]
+    expect(await confirm()).toMatchObject({ ok: true })
+    await confirm()
+    await flush()
+    expect(words(await confirm())).toBe(NOTHING_DONE)
+
+    /* And it alone does not count as the record. */
+    reads = url => (url.endsWith('/whose') ? json({ whose: 'yours' })() : refused())
+    changes = [lost, refused]
+    await confirm()
+    await flush()
+    expect(words(await confirm())).toBe(NOT_KNOWN)
+  })
+
   it('still knows it when the part that opened the conversation is gone', async () => {
     const [first, second] = [effectScope(true), effectScope(true)]
     first.run(() => desk.messages(17))

@@ -46,7 +46,9 @@
 
 use rusqlite::{params, Row};
 
-use crate::entities::inbox::{row_to_review, IN_PLAY, NEWEST_ROUND, REVIEW_COLUMNS};
+use crate::entities::inbox::{
+    row_to_review, IN_PLAY, NEWEST_ROUND, OLDER_ON_GITHUB, REVIEW_COLUMNS,
+};
 use crate::error::Result;
 use crate::model::{
     DraftStatus, NitTicketStatus, Review, SignOff, Timestamp, WorkFilter, WorkItem, WorkKind,
@@ -90,12 +92,16 @@ impl Store {
         // repository".
         let repo = filter.repo.as_deref().map(normalise::repo);
 
+        // **A draft whose older version is on GitHub asks nothing of an agent**, as a posted one
+        // does not: nothing more of its round can be posted. What else was asked for the review
+        // stays, such as a ticket for the nits.
         let mut statement = self.conn.prepare(&format!(
             "SELECT {REVIEW_COLUMNS},
                     b.confirmed_at          AS brief_confirmed_at,
                     b.confirmation_required AS brief_confirmation_required,
                     b.updated_at            AS brief_updated_at,
-                    d.status                AS draft_status,
+                    CASE WHEN {OLDER_ON_GITHUB} THEN 'posted'
+                         ELSE d.status END  AS draft_status,
                     d.sent_back_at          AS draft_sent_back_at,
                     d.sent_back_note        AS draft_sent_back_note,
                     d.approved_at           AS draft_approved_at,

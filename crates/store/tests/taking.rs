@@ -528,7 +528,7 @@ fn everything(conn: &Connection) -> Vec<String> {
 fn the_migration_changes_no_row_and_its_undo_leaves_the_file_as_it_was() {
     let dir = TempDir::new().unwrap();
     let path = db_path(&dir);
-    drop(Store::open_at_version(&path, 35).unwrap());
+    drop(Store::open_at_version(&path, 36).unwrap());
     let conn = Connection::open(&path).unwrap();
     conn.execute_batch(
         "INSERT INTO reviews (id, repo, pr, head_sha, round, created_at)
@@ -540,8 +540,8 @@ fn the_migration_changes_no_row_and_its_undo_leaves_the_file_as_it_was() {
     .unwrap();
     let before = everything(&conn);
 
-    let store = Store::open_at_version(&path, 36).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 36);
+    let store = Store::open_at_version(&path, 37).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 37);
     let after = everything(&conn);
     assert!(
         before.iter().all(|line| after.contains(line)),
@@ -566,13 +566,13 @@ fn the_migration_changes_no_row_and_its_undo_leaves_the_file_as_it_was() {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 35);
+    assert_eq!(version, 36);
     assert_eq!(
-        Store::open_at_version(&path, 35)
+        Store::open_at_version(&path, 36)
             .unwrap()
             .schema_version()
             .unwrap(),
-        35
+        36
     );
     // And forward again.
     assert_eq!(

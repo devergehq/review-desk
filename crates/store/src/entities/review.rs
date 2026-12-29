@@ -1270,7 +1270,37 @@ impl Store {
                 by_round,
                 act,
             }),
+            Some(NotForSigning::OlderOnGithub) => self.refuse_if_older_on_github(review_id, act),
         }
+    }
+
+    /// Refuse when an older version of this round's draft is on GitHub.
+    pub fn refuse_if_older_on_github(&self, review_id: i64, act: &'static str) -> Result<()> {
+        match self.older_on_github(review_id)? {
+            None => Ok(()),
+            Some(github_review_id) => Err(StoreError::OlderOnGithub {
+                review_id,
+                github_review_id,
+                act,
+            }),
+        }
+    }
+
+    /// The GitHub review that is an older version of this round's draft, if there is one: an
+    /// attempt that went up while the draft it was of was not the approved one any more.
+    ///
+    /// The clause in SQL is [`super::inbox::OLDER_ON_GITHUB`], which the lists read.
+    pub fn older_on_github(&self, review_id: i64) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT t.github_review_id FROM posted_tags t
+                   JOIN drafts d ON d.review_id = t.review_id
+                  WHERE t.review_id = ?1 AND t.status = 'posted' AND d.posted_at IS NULL",
+                params![review_id],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     /// Why nothing on this review may be signed off, or `None` when it may.
@@ -1356,7 +1386,8 @@ impl Store {
             return Ok(Some(NotForSigning::Superseded { by_round }));
         }
 
-        Ok(None)
+        let older = self.older_on_github(review_id)?;
+        Ok(older.map(|_| NotForSigning::OlderOnGithub))
     }
 
     /// Read a review by id. Fails with [`StoreError::NotFound`] if it is not there.

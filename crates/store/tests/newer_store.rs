@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use common::db_path;
+use review_desk_store::migrations::MIGRATIONS;
 use review_desk_store::{newest_version, NewReview, Store, StoreError};
 use rusqlite::Connection;
 use tempfile::TempDir;
@@ -179,17 +180,27 @@ fn opening_a_store_of_this_version_writes_nothing() {
     assert!(files(dir.path()) == before);
 }
 
-/// The takings and the sessions on other Macs were steps 35 and 36 before they were released as
-/// 36 and 37. A store that ran them so lacks today's 35, and would never get it.
+/// The takings and the sessions on other Macs were steps 35 and 36 in one test build and 36 and
+/// 37 in the next, and are 37 and 38 now. A store that ran them so lacks another step, and would
+/// never get it. Each is made here as its build made it, with the steps' own statements.
 #[test]
 fn a_store_that_a_test_build_made_is_refused_and_not_one_byte_changes() {
-    for (version, table) in [(35, "review_takings"), (36, "notices")] {
+    let both = ["review-takings", "sessions-on-other-macs"];
+    for (last_shared, ran) in [
+        (34, &both[..1]),
+        (34, &both[..]),
+        (35, &both[..1]),
+        (35, &both[..]),
+    ] {
+        let version = last_shared + ran.len() as i64;
         let dir = TempDir::new().unwrap();
         let path = db_path(&dir);
-        drop(Store::open_at_version(&path, 34).unwrap());
+        drop(Store::open_at_version(&path, last_shared).unwrap());
         let conn = Connection::open(&path).unwrap();
-        conn.execute_batch(&format!("CREATE TABLE {table} (id INTEGER)"))
-            .unwrap();
+        for name in ran {
+            let step = MIGRATIONS.iter().find(|step| step.name == *name).unwrap();
+            conn.execute_batch(step.sql).unwrap();
+        }
         set_version(&conn, version);
         drop(conn);
 
@@ -197,7 +208,7 @@ fn a_store_that_a_test_build_made_is_refused_and_not_one_byte_changes() {
         let error = Store::open(&path).expect_err("it is refused");
         assert_eq!(error.code(), "database_of_a_test_build", "{error}");
         assert!(error.to_string().contains(&format!("step {version} ")));
-        assert!(files(dir.path()) == before, "{version}");
+        assert!(files(dir.path()) == before, "{version} after {last_shared}");
     }
 }
 

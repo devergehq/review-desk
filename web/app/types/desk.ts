@@ -162,6 +162,8 @@ export type ProblemStatement = Schema['ProblemStatement']
 export type AcceptanceCriterion = Schema['AcceptanceCriterion']
 export type ReviewSession = Schema['ReviewSession']
 export type SessionReading = Schema['SessionReading']
+/** Whether a review is of the developer's own pull request, as GitHub says. DEV-2124. */
+export type WhosePullRequest = Schema['WhosePullRequest']
 export type SessionStatus = Schema['SessionStatus']
 export type FreshSessionState = Schema['FreshSessionState']
 export type ReviewMessage = Schema['ReviewMessage']
@@ -428,6 +430,8 @@ export interface DeskSource {
    * two-way states. DEV-1333.
    */
   session_readings?: Record<string, SessionReading>
+  /** What GitHub says of a review's pull request, by review id. Absent is somebody else's. */
+  whose?: Record<string, WhosePullRequest>
   /**
    * Whether the server could read GitHub. It stands in for the developer's environment —
    * `gh` present and logged in — which is what `POST /reviews` needs to resolve a head

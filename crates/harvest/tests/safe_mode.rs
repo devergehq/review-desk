@@ -18,7 +18,7 @@ fn nothing_is_posted_in_safe_mode() {
     )
     .unwrap();
     std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let post = || Gh::with_program(&gh).post_review("acme/portal", 7, "{}");
+    let post = || Gh::with_program(&gh).post_review("acme/portal", 7, "{}", i64::MAX);
 
     post().expect("it posts outside safe mode");
     assert!(ran.exists());

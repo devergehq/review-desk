@@ -298,8 +298,13 @@ fn refused() -> Vec<Refused> {
             why: "spawns a process",
             found: rust_process,
             applies: rust_that_ships,
-            // `use std::process::{Command, Stdio}`, the one `Command::new(&self.program)`, and
-            // the `std::process::Output` its test double builds: three, and a fourth fails.
+            // `use std::process::{Command, Stdio}`, the one `Command::new(&self.program)`,
+            // the `std::process::Output` its test double builds, and the `Command::new` with
+            // which a test starts itself again, to be killed while its `gh` waits (DEV-2082):
+            // four, and a fifth fails.
+            //
+            // And the keeper of that `gh`: `use std::process::Command` and one `fork`. The
+            // fork runs no program. It waits, and ends the `gh` whose time is over.
             //
             // And `git`, in `review-desk post` alone (DEV-1554): `use std::process::Command`,
             // its `Command::new("git")` and the `.output()` it reads. It commits a signed-off
@@ -314,8 +319,13 @@ fn refused() -> Vec<Refused> {
             allowed: &[
                 (
                     "crates/harvest/src/gh.rs",
-                    3,
+                    4,
                     "the harvest reads GitHub through `gh`, the one process Review Desk runs",
+                ),
+                (
+                    "crates/harvest/src/keeper.rs",
+                    2,
+                    "a fork that runs no program ends a `gh` whose time is over",
                 ),
                 (
                     "crates/cli/src/assets.rs",
@@ -527,7 +537,7 @@ fn every_way_of_writing_it_is_caught() {
         ),
         (
             "crates/harvest/src/gh.rs",
-            "use std::process::{Command, Stdio};\nfn a() { Command::new(&self.program); }\nfn o() -> std::process::Output { todo!() }\nfn b() { Command::new(\"x\"); }\n".to_string(),
+            "use std::process::{Command, Stdio};\nfn a() { Command::new(&self.program); }\nfn o() -> std::process::Output { todo!() }\nfn b() { Command::new(\"x\"); }\nfn c() { Command::new(\"y\"); }\n".to_string(),
         ),
     ];
     for (path, body) in &cases {

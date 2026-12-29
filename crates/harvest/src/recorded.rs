@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use crate::error::{HarvestError, Result};
-use crate::github::{BlobAt, CommitFiles, Comparison, GitHub, PullRequest, ReviewThread};
+use crate::github::{BlobAt, CommitFiles, Comparison, GitHub, PullRequest, ReviewThread, Whose};
 use crate::wire;
 
 /// Recorded GitHub responses, by what was asked for.
@@ -115,5 +115,10 @@ impl GitHub for Recorded {
             &format!("blob:{short}:{path}"),
             &format!("blob-{short}-{}.json", path.replace('/', "_")),
         )?)
+    }
+
+    /// `whose.json`. Every recording from before DEV-2124 has none, which is no answer.
+    fn whose(&self, _repo: &str, _pr: i64) -> Result<Whose> {
+        wire::whose(&self.load("whose", "whose.json")?)
     }
 }

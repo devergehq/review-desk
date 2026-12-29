@@ -5,7 +5,7 @@ holds no implementation of either.
 
 | File | What it is |
 |---|---|
-| `openapi.yaml` | OpenAPI 3.1 for the local JSON API. 36 operations. |
+| `openapi.yaml` | OpenAPI 3.1 for the local JSON API. 41 operations. |
 | `evidence-run.v1.schema.json` | Locus's `evidence-run/v1`, vendored. Never edited here: see below. |
 | `examples/` | One example response per endpoint, one request body per write, and the error shape. A `.<variant>.` form adds a second shape where one example cannot show an optional field both present and absent. `getReview.response.round-two.json` is the second round of the same pull request as the canonical one. |
 | `validate-examples.mjs` | Checks every example against its schema, and fails when an endpoint has no example. |
@@ -143,9 +143,9 @@ repository" apart from its number), and these fixed sentences —
 - "Nothing has been posted. This is what GitHub will show."
 - "Starts with the problem brief. No findings are written until you confirm it."
 - "Saved as feedback when you approve. Three edits of the same kind become a proposed rule."
-- "The review session posts it under your name, with no bot banner."
+- "An agent posts it under your name, with no bot banner, and does not ask you again."
 - "written before the diff was read"
-- "Waiting for a session", and beside it either "no session is working on it" or "no round
+- "Waiting for an agent", and beside it either "no session is working on it" or "no round
   has been opened", on a row the queue draws under "Requested, not started" — the group is
   *no other group holds this*, so there is no field for the row to word itself from and
   none is wanted. **Which of the two sentences is a reading of `review_id`**: a round

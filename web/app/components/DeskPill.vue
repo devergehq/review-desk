@@ -25,7 +25,7 @@
  * | `go` | the accent, reversed out | "Built" — this is the option that was built |
  * | `go-quiet` | the accent wash | a count on something settled |
  * | `info-strong` | blue, reversed out | "Not on the ticket" |
- * | `ink` | ink, reversed out | a blocker's count on a solution part |
+ * | `ink` | ink, reversed out | a blocker's count on a solution part; *Self-review* in a review's header |
  *
  * **`ink` and `info-strong` are not interchangeable.** A blocker was drawn in
  * `info-strong` and so wore the colour that means "the blind pass raised this" one page

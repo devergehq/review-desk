@@ -73,6 +73,7 @@ describe('where it sends things', () => {
     ['getReview', () => api.getReview(17), 'GET', '/api/v1/reviews/17'],
     ['getDraft', () => api.getDraft(17), 'GET', '/api/v1/reviews/17/draft'],
     ['getReviewSession', () => api.getReviewSession(17), 'GET', '/api/v1/reviews/17/session'],
+    ['getWhosePullRequest', () => api.getWhosePullRequest(17), 'GET', '/api/v1/reviews/17/whose'],
     ['listMessages', () => api.listMessages(17), 'GET', '/api/v1/reviews/17/messages'],
     [
       'requestFreshSession',

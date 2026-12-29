@@ -758,6 +758,9 @@ pub enum NotForSigning {
         /// The newest round of the pull request, which is the one that can still post.
         by_round: i64,
     },
+    /// An older version of this round's draft is on GitHub: its approval ended while it was
+    /// being sent (DEV-2072). The review's `github_review_id` says which one it is.
+    OlderOnGithub,
 }
 
 /// A review to create.
@@ -2291,6 +2294,9 @@ pub struct Draft {
     /// [`crate::Store::draft_shown`] no longer equals this has changed since it was signed
     /// off, whatever its status says.
     pub approved_shown: Option<DraftShown>,
+    /// Posted as a self-review that nobody signed off (DEV-2124). Then `approved_at` and
+    /// `approved_by` are `None`, and the record itself refuses any event but a comment.
+    pub self_review: bool,
 }
 
 /// What the developer was shown of a draft, as the sign-off endpoints receive it back.
@@ -3222,7 +3228,7 @@ pub struct ReviewMessage {
     /// same question, and a `cant` by the next parsed `answer` to it. Nothing else is.
     pub superseded_by: Option<i64>,
     /// `false` on a message from a Mac that might not sign off when it was sent, and otherwise
-    /// left out. **Such a message is no approval, whatever its words are.** Migration 37.
+    /// left out. **Such a message is no approval, whatever its words are.** Migration 38.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval: Option<bool>,
     /// That Mac's name. There exactly when `approval` is.
@@ -3262,6 +3268,9 @@ string_enum! {
         /// Posted through Review Desk after the dashboard sign-off; nobody checked who said
         /// go ahead.
         Desk => "desk",
+        /// A review of the user's own pull request, posted as a comment without a sign-off
+        /// (DEV-2124). Only the store writes it, on a draft that nobody approved.
+        SelfReview => "self",
     }
 }
 
@@ -3335,6 +3344,10 @@ impl TagReading {
                 basis: PostBasis::Desk,
                 ..
             } => "Posted through Review Desk; nobody checked who said go ahead",
+            TagReading::Held {
+                basis: PostBasis::SelfReview,
+                ..
+            } => "Posted through Review Desk as a self-review, without a sign-off",
             TagReading::NotHeld => {
                 "Says it went through Review Desk, but this Mac has no record of it"
             }

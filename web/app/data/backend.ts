@@ -36,6 +36,7 @@ import type {
   ReviewEvent,
   ReviewList,
   ReviewSession,
+  WhosePullRequest,
   MessageList,
   ReviewMessage,
   ReviewLayerName,
@@ -76,6 +77,8 @@ export interface DeskBackend {
    * `reading` is null when there is no session or no Allele, and the page draws nothing.
    */
   getReviewSession: (reviewId: number) => Promise<ReviewSession>
+  /** `GET /reviews/{id}/whose` — whether it is of the developer's own pull request. */
+  getWhosePullRequest: (reviewId: number) => Promise<WhosePullRequest>
   /** `GET /reviews/{id}/messages` — the review's conversation with its session. */
   listMessages: (reviewId: number) => Promise<MessageList>
   listRules: (repo: string | null) => Promise<RulesPage>

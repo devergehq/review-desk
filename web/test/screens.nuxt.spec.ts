@@ -2219,6 +2219,10 @@ describe('the draft preview', () => {
 
     expect(signOff(page).exists()).toBe(true)
     expect(signOff(page).text()).toContain('Sign off and post')
+    /* DEV-2072: what the press allows is said where it is pressed, and described to a reader. */
+    const under = page.find('.action-under')
+    expect(under.text()).toBe('An agent may post it as soon as you sign off.')
+    expect(signOff(page).attributes('aria-describedby')).toBe(under.attributes('id'))
     expect(page.find('[data-testid="review-header"]').classes()).toContain('review-header--pinned')
     expect(page.findAll('button').filter(one => one.text().startsWith('Sign off'))).toHaveLength(1)
     expect(aside.findAll('button').some(one => one.text().startsWith('Sign off'))).toBe(false)
@@ -2327,11 +2331,44 @@ describe('the draft preview', () => {
     await settle(page)
 
     expect(page.text()).toContain(
-      'Signed off. Will be posted as "Comment" — waiting for the session to post it.',
+      'Signed off. Will be posted as "Comment" — waiting for an agent to post it.',
     )
-    expect(page.text()).toContain('The review session posts it under your name')
+    expect(page.text()).toContain('An agent posts it under your name')
     expect(signOff(page).exists()).toBe(false)
     expect(page.findAll('button').some(one => one.text().startsWith('Sign off'))).toBe(false)
+  })
+
+  /* DEV-2124: GitHub takes only a comment from the author, so nothing else is on offer. */
+  it('offers only a comment on a self-review, and says that it is one', async () => {
+    const mine = { review_id: 41, whose: 'yours' as const, author: 'me', why_unknown: null }
+    await resetDesk({ whose: { 41: mine } })
+    const page = await open(41)
+    const events = page.findAll('input[name="event"]')
+    expect(events.map(one => one.attributes('value'))).toEqual(['comment'])
+    expect(page.find('[data-testid="self-review"]').text()).toBe('Self-review')
+    expect(page.find('.verdict').text()).toContain('GitHub takes only a comment')
+    expect(page.find('.action-under').text()).toContain('needs no sign-off')
+    expect(page.text(), 'its lint fails').toContain('Waits for the linter.')
+    expect(page.text()).not.toContain('Ready to post.')
+    expect(page.text()).not.toContain('Ticket what is left, and sign off')
+
+    await signOff(page).trigger('click')
+    await settle(page)
+    expect(page.text()).toContain('Will be posted as "Comment"')
+  })
+
+  it('offers all three on somebody else’s, and says when GitHub did not answer', async () => {
+    const page = await open(41)
+    expect(page.findAll('input[name="event"]')).toHaveLength(3)
+    expect(page.find('[data-testid="self-review"]').exists()).toBe(false)
+    expect(page.text()).toContain('Ticket what is left, and sign off')
+
+    const silent = { review_id: 41, whose: 'unknown' as const, author: null, why_unknown: 'x' }
+    await resetDesk({ whose: { 41: silent } })
+    const unsure = await open(41)
+    expect(unsure.findAll('input[name="event"]')).toHaveLength(3)
+    expect(unsure.find('.verdict').text()).toContain('counts as somebody else’s')
+    expect(unsure.find('[data-testid="self-review"]').exists()).toBe(false)
   })
 
   it('will not sign off a draft with unsaved changes', async () => {
@@ -2426,7 +2463,7 @@ describe('the draft preview', () => {
     expect(signOff(page).text()).toContain('Sign off round 2 and post')
     expect(page.find('[data-testid="since-round"]').text()).toContain('Since round 1')
     expect(page.find('[data-testid="since-round"]').text()).toContain('F1 asked again.')
-    expect(page.find('.sign-off-note').text()).toContain('The review session posts round 2 under your name')
+    expect(page.find('.sign-off-note').text()).toContain('An agent posts round 2 under your name')
 
     expect(page.findAll('[role="tab"]').map(one => one.text())).toContain('Changes since round 1')
     await viewTab(page, 'Changes since round 1').trigger('click')
@@ -3191,7 +3228,7 @@ describe('a pull request nobody has picked up', () => {
     expect(drawn, 'the untouched round, and the request nothing has opened')
       .toHaveLength(2)
     const round = drawn.find(row => row.text().includes('#421'))!
-    expect(round.text()).toContain('Waiting for a session')
+    expect(round.text()).toContain('Waiting for an agent')
     expect(round.text()).toContain('no session is working on it')
     /*
      * **The row links the round**, which is the newest and the only one this group holds

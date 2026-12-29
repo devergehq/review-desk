@@ -2,8 +2,12 @@
 //!
 //! **Called by `review-desk post` and by nothing else**, after the store has checked that the
 //! draft is approved and unchanged and before GitHub is sent anything. So nothing is committed
-//! for a draft that was never signed off, and the posted review never links an image that is
+//! for a draft that may not go out, and the posted review never links an image that is
 //! not up: a commit or a push that fails stops the post, which GitHub then never sees.
+//!
+//! **A self-review's pictures are taken back when it does not go out** ([`take_back`]), because
+//! nobody signed them off (DEV-2124). That is one more commit, so the branch's history keeps
+//! both.
 //!
 //! Exactly the screenshots the posted findings carry are committed, at the addresses composed
 //! into the body the developer signed off (`PostedShot::asset_path`), and never the run's
@@ -34,6 +38,16 @@ pub const REMOTE_ENV: &str = "REVIEW_DESK_PR_ASSETS_REMOTE";
 pub struct Committed {
     pub paths: Vec<String>,
     pub commit: Option<String>,
+    /// What each of `paths` was before and is now, for [`take_back`].
+    #[serde(skip)]
+    changed: Vec<Changed>,
+}
+
+#[derive(Debug)]
+struct Changed {
+    path: String,
+    before: Option<Vec<u8>>,
+    now: Vec<u8>,
 }
 
 /// Commit `shots` to `pr-assets` on `repo`'s remote and push. Only attached shots are given.
@@ -45,35 +59,22 @@ pub fn commit(repo: &str, pr: i64, shots: &[PostedShot]) -> Result<Committed> {
     if review_desk_store::safe_mode() {
         return Err(HarvestError::SafeMode.into());
     }
-    let remote =
-        std::env::var(REMOTE_ENV).unwrap_or_else(|_| format!("https://github.com/{repo}.git"));
     let work = Scratch::new()?;
     let dir = work.path();
-
-    git(dir, ["init", "-q"])?;
-    git(dir, ["remote", "add", "origin", remote.as_str()])?;
     // An absent branch is the first image this repository has had: start it.
-    let fetched = git(
-        dir,
-        ["fetch", "-q", "--depth", "1", "origin", PR_ASSETS_BRANCH],
-    )
-    .is_ok();
-    if fetched {
-        git(
-            dir,
-            ["checkout", "-q", "-b", PR_ASSETS_BRANCH, "FETCH_HEAD"],
-        )?;
-    } else {
+    if !fetch_branch(dir, repo)? {
         git(dir, ["checkout", "-q", "--orphan", PR_ASSETS_BRANCH])?;
     }
 
     let mut paths = Vec::new();
+    let mut changed = Vec::new();
     for shot in shots {
         let target = dir.join(&shot.asset_path);
         let bytes = std::fs::read(&shot.source).map_err(|error| {
             assets_failed(format!("cannot read {}: {error}", shot.source.display()))
         })?;
-        if std::fs::read(&target).is_ok_and(|held| held == bytes) {
+        let before = std::fs::read(&target).ok();
+        if before.as_ref() == Some(&bytes) {
             continue;
         }
         if let Some(parent) = target.parent() {
@@ -82,6 +83,11 @@ pub fn commit(repo: &str, pr: i64, shots: &[PostedShot]) -> Result<Committed> {
         std::fs::write(&target, &bytes).map_err(|error| assets_failed(error.to_string()))?;
         git(dir, ["add", "--", shot.asset_path.as_str()])?;
         paths.push(shot.asset_path.clone());
+        changed.push(Changed {
+            path: shot.asset_path.clone(),
+            before,
+            now: bytes,
+        });
     }
     if paths.is_empty() {
         return Ok(Committed::default());
@@ -92,21 +98,91 @@ pub fn commit(repo: &str, pr: i64, shots: &[PostedShot]) -> Result<Committed> {
         "Screenshots for the review of {repo}#{pr}: {}",
         ids.join(", ")
     );
-    git(dir, ["commit", "-q", "-m", message.as_str()])?;
-    git(
-        dir,
-        [
-            "push",
-            "-q",
-            "origin",
-            &format!("HEAD:refs/heads/{PR_ASSETS_BRANCH}"),
-        ],
-    )?;
+    commit_and_push(dir, &message)?;
     let commit = git(dir, ["rev-parse", "HEAD"])?.trim().to_string();
     Ok(Committed {
         paths,
         commit: Some(commit),
+        changed,
     })
+}
+
+/// Take back what [`commit`] added for a review that did not go out: each file is as it was
+/// before, or gone. One that somebody has changed since is left alone.
+pub fn take_back(repo: &str, pr: i64, committed: &Committed) -> Result<()> {
+    if committed.changed.is_empty() {
+        return Ok(());
+    }
+    if review_desk_store::safe_mode() {
+        return Err(HarvestError::SafeMode.into());
+    }
+    // Another push can come between the fetch and this one.
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        match take_back_once(repo, pr, &committed.changed) {
+            Err(_) if tries < 3 => {}
+            done => return done,
+        }
+    }
+}
+
+fn take_back_once(repo: &str, pr: i64, changed: &[Changed]) -> Result<()> {
+    let work = Scratch::new()?;
+    let dir = work.path();
+    if !fetch_branch(dir, repo)? {
+        return Err(assets_failed(format!("cannot read {PR_ASSETS_BRANCH}")));
+    }
+    let mut any = false;
+    for Changed { path, before, now } in changed {
+        let target = dir.join(path);
+        if std::fs::read(&target).ok().as_ref() != Some(now) {
+            continue;
+        }
+        any = true;
+        match before {
+            Some(before) => {
+                std::fs::write(&target, before)
+                    .map_err(|error| assets_failed(error.to_string()))?;
+                git(dir, ["add", "--", path.as_str()])?;
+            }
+            None => {
+                git(dir, ["rm", "-q", "--", path.as_str()])?;
+            }
+        }
+    }
+    if !any {
+        return Ok(());
+    }
+    let message = format!("Take back the screenshots for {repo}#{pr}: no review was posted");
+    commit_and_push(dir, &message)
+}
+
+/// Make `dir` a repository at the tip of the branch, or say that there is no such branch.
+fn fetch_branch(dir: &Path, repo: &str) -> Result<bool> {
+    let remote =
+        std::env::var(REMOTE_ENV).unwrap_or_else(|_| format!("https://github.com/{repo}.git"));
+    git(dir, ["init", "-q"])?;
+    git(dir, ["remote", "add", "origin", remote.as_str()])?;
+    let fetched = git(
+        dir,
+        ["fetch", "-q", "--depth", "1", "origin", PR_ASSETS_BRANCH],
+    )
+    .is_ok();
+    if fetched {
+        git(
+            dir,
+            ["checkout", "-q", "-b", PR_ASSETS_BRANCH, "FETCH_HEAD"],
+        )?;
+    }
+    Ok(fetched)
+}
+
+fn commit_and_push(dir: &Path, message: &str) -> Result<()> {
+    git(dir, ["commit", "-q", "-m", message])?;
+    let to = format!("HEAD:refs/heads/{PR_ASSETS_BRANCH}");
+    git(dir, ["push", "-q", "origin", to.as_str()])?;
+    Ok(())
 }
 
 /// Run git in `dir`, borrowing `gh`'s login for an https remote. The answer's standard output.

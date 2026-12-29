@@ -1,8 +1,8 @@
-//! `review-desk mcp`: eight tools that do what a session's commands do, and nothing that is
+//! `review-desk mcp`: nine tools that do what a session's commands do, and nothing that is
 //! the developer's alone.
 //!
-//! Two walls keep that true. The first reads the source for the functions that sign off,
-//! decide or post. The second calls every tool on a review with the developer's sign-offs and
+//! Two walls keep that true. The first reads the source for the functions that sign off
+//! or decide, and for the store's own steps of a post, which only `review-desk post` takes. The second calls every tool on a review with the developer's sign-offs and
 //! decisions on it, and compares all of them before and after.
 
 mod common;
@@ -17,6 +17,32 @@ use review_desk_store::{
 };
 use serde_json::{json, Value};
 
+/// A `gh` that says somebody else opened every pull request, and does nothing else. **Never the
+/// `gh` of whoever runs the tests**: `review_post` asks GitHub whose a ready draft is (DEV-2124).
+fn somebody_elses(desk: &Desk) -> PathBuf {
+    let dir = desk.dir().join("gh-of-the-test");
+    std::fs::create_dir_all(&dir).unwrap();
+    let answer = json!({ "data": {
+        "viewer": { "login": "patrick", "databaseId": 11 },
+        "repository": { "pullRequest": {
+            "headRefOid": "aaaa111",
+            "viewerDidAuthor": false,
+            "author": { "login": "somebody", "databaseId": 22 },
+        } },
+    } });
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in 'api graphql'*) echo '{answer}'; exit 0;; esac\nexit 1\n"
+    );
+    std::fs::write(dir.join("gh"), script).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let runs = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(dir.join("gh"), runs).unwrap();
+    }
+    dir
+}
+
 /// Send these messages to one `review-desk mcp`, and hand back its answers.
 fn talk(desk: &Desk, rulebook: Option<&Path>, messages: &[String]) -> Vec<Value> {
     let mut command = desk.command();
@@ -24,6 +50,7 @@ fn talk(desk: &Desk, rulebook: Option<&Path>, messages: &[String]) -> Vec<Value>
         command.env("REVIEW_DESK_RULEBOOK", rulebook);
     }
     let output = command
+        .env("PATH", somebody_elses(desk))
         .arg("mcp")
         .write_stdin(messages.join("\n") + "\n")
         .assert()
@@ -269,6 +296,11 @@ fn every_call(id: i64) -> Vec<(&'static str, Value)> {
             json!({ "review": id, "add": [a_finding("fifth")], "change": [{ "finding": 4, "disposition": "held_back", "reason": "small" }] }),
         ),
         ("review_draft", json!({ "review": id, "blocks": blocks() })),
+        // Refused: no draft here is approved. `tests/post.rs` has the ones that are.
+        (
+            "review_post",
+            json!({ "review": id, "session": "session-1" }),
+        ),
         (
             "review_message",
             json!({ "review": id, "step": "draft", "body": "The draft is ready." }),
@@ -311,7 +343,12 @@ fn no_tool_adds_a_sign_off_or_changes_a_choice() {
         } else {
             given
         };
-        done(&desk, tool, given);
+        if tool == "review_post" {
+            let said = refused(&desk, tool, given);
+            assert!(said.contains("has not approved"), "{said}");
+        } else {
+            done(&desk, tool, given);
+        }
         assert_eq!(theirs(&desk, id), before, "{tool} changed what is theirs");
         called.insert(tool.to_string());
     }
@@ -1073,7 +1110,7 @@ fn the_definitions_keep_to_the_agreement() {
 
     let desk = Desk::new();
     let tools = tools(&desk);
-    assert_eq!(tools.len(), 8);
+    assert_eq!(tools.len(), 9);
     for tool in &tools {
         let name = tool["name"].as_str().unwrap();
         assert!(name.starts_with("review_"), "{name}");
@@ -1151,7 +1188,7 @@ fn it_speaks_the_protocol() {
     assert_eq!(hello["protocolVersion"], "2025-03-26");
     assert_eq!(hello["serverInfo"]["name"], "review-desk");
     let introduction = hello["instructions"].as_str().unwrap().chars().count();
-    assert!(introduction < 1350, "{introduction}");
+    assert!(introduction < 1280, "{introduction}");
     assert_eq!(answers[1]["error"]["code"], -32700);
     assert_eq!(answers[2]["result"], json!({}));
     assert_eq!(answers[3]["error"]["code"], -32601);
@@ -1209,4 +1246,23 @@ fn a_long_answer_comes_in_parts_that_join_up() {
     }
     let whole: Value = serde_json::from_str(&whole).expect("the parts make one document");
     assert_eq!(whole["findings"].as_array().unwrap().len(), 5);
+}
+
+/// The session names the commit that it read. For another one than the round is at, nothing is
+/// written (DEV-2124).
+#[test]
+fn a_draft_for_another_commit_is_refused() {
+    let desk = Desk::new();
+    let id = a_review(&desk);
+    let draft = |text: &str, commit: &str| {
+        let blocks = json!([{ "kind": "prose", "text": text }]);
+        json!({ "review": id, "blocks": blocks, "commit": commit })
+    };
+    done(&desk, "review_draft", draft("Read at aaaa111.", "aaaa111"));
+    open_review(&desk, "acme/portal", "7", "bbbb222");
+    let held = desk.store().get_draft(id).unwrap();
+    let said = refused(&desk, "review_draft", draft("Another text.", "aaaa111"));
+    assert!(said.contains("bbbb222"), "{said}");
+    assert_eq!(desk.store().get_draft(id).unwrap(), held);
+    done(&desk, "review_draft", draft("Another text.", "bbbb222"));
 }
