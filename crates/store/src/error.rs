@@ -310,9 +310,9 @@ pub enum StoreError {
     EvidenceOnlyInCopy {
         review_id: i64,
         run_n: i64,
-        dir: String,
-        copy: String,
-        files: String,
+        dir: Box<str>,
+        copy: Box<str>,
+        files: Box<str>,
     },
 
     /// An evidence file could not be copied beside the store, for a reason other than that it is

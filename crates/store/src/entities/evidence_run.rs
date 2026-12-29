@@ -260,9 +260,9 @@ impl Store {
                 return Err(StoreError::EvidenceOnlyInCopy {
                     review_id,
                     run_n: counted.run_n,
-                    dir,
-                    copy: copy.display().to_string(),
-                    files: lost.join(", "),
+                    dir: dir.into(),
+                    copy: copy.display().to_string().into(),
+                    files: lost.join(", ").into(),
                 });
             }
         }

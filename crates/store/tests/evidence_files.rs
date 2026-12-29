@@ -597,7 +597,7 @@ fn a_file_that_was_written_over_later_is_told() {
             store.gather_evidence().unwrap();
         }
         let told = store.evidence_files_changed(id, 1).unwrap();
-        assert_eq!(told.unwrap(), [later.clone()], "{gathered}");
+        assert_eq!(told.unwrap(), std::slice::from_ref(&later), "{gathered}");
         let shots = store.posted_shots(id).unwrap();
         assert_eq!(shots.len(), 1);
         assert!(shots[0].may_have_changed == Some(true) && shots[0].attached());
@@ -633,7 +633,7 @@ fn a_mark_stays_until_the_file_is_another_one() {
             .put_evidence_run(id, &run(RUN_1, folder.path()))
             .unwrap();
         let told = store.evidence_files_changed(id, 1).unwrap();
-        assert_eq!(told.unwrap(), [later.clone()], "{gathered}");
+        assert_eq!(told.unwrap(), std::slice::from_ref(&later), "{gathered}");
 
         make(folder.path(), RUN_1, "again");
         store
