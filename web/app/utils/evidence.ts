@@ -205,3 +205,14 @@ export function staleBanner(evidence: ReviewEvidence | null | undefined, head: s
 
   return { title: 'The pull request moved after the evidence run', says, rerun }
 }
+
+/** Said under a picture whose file was written after its run was recorded. */
+export const MAY_HAVE_CHANGED = 'This picture may have been replaced by a later run.'
+
+/**
+ * Whether an item's picture may show a later run. **Either of its files is enough**: a card
+ * draws the small version, and a click opens the whole one.
+ */
+export function pictureMayHaveChanged(files: readonly string[], changed: readonly string[]): boolean {
+  return files.some(file => changed.includes(file))
+}

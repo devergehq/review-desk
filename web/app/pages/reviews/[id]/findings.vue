@@ -122,6 +122,7 @@ const evidenceAt = computed(() => {
 })
 const evidenceRun = desk.evidenceRun(evidenceAt)
 const runDocument = computed(() => evidenceRun.data.value?.document ?? null)
+const runChanged = computed(() => evidenceRun.data.value?.files_that_may_have_changed ?? [])
 const runPage = computed(() => detail.data.value?.evidence?.artifact_url ?? null)
 
 /** Every field a finding may name the run finding it restates in (`run F-3`). */
@@ -1208,6 +1209,7 @@ function coverage(data: ReviewDetail): string | null {
                       :review-id="data.evidence.review_id"
                       :run="data.evidence.run"
                       :document="runDocument"
+                      :changed="runChanged"
                       :ids="shown.evidence_ids ?? []"
                       :words="findingWords(shown)"
                       :page="runPage"

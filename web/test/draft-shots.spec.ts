@@ -6,7 +6,7 @@ const RAW = 'https://raw.githubusercontent.com/acme/portal/pr-assets'
 function shot(id: string, finding_seq: number, folder = 'pr-62', refused: string | null = null): DraftScreenshot {
   return {
     finding_seq, id, run: 3, head_sha: '1c94be7', caption: 'Withdraw', file: `shots/${id}.png`,
-    asset_path: `${folder}/${id}-withdraw.png`, raw_url: `${RAW}/${folder}/${id}-withdraw.png`, page_url: null, refused,
+    asset_path: `${folder}/${id}-withdraw.png`, raw_url: `${RAW}/${folder}/${id}-withdraw.png`, page_url: null, refused, may_have_changed: false,
   }
 }
 
@@ -27,7 +27,7 @@ describe('the screenshots a draft carries (DEV-1554, S25)', () => {
   it('counts an image two findings cite once', () => {
     const shots = [shot('E-87', 1), shot('E-87', 3), shot('E-90', 3)]
     expect(distinctShots(shots).map(one => one.id)).toEqual(['E-87', 'E-90'])
-    expect(shotsCheck(shots)).toEqual({ value: '2 to attach', failing: false, refused: [] })
+    expect(shotsCheck(shots)).toEqual({ value: '2 to attach', failing: false, refused: [], changed: [] })
   })
 
   it('names each refused image and why, and fails the check', () => {
@@ -36,7 +36,20 @@ describe('the screenshots a draft carries (DEV-1554, S25)', () => {
       value: '1 to attach, 1 not',
       failing: true,
       refused: ['E-2 is not attached: file no longer on this machine'],
+      changed: [],
     })
+  })
+
+  it('names an image that may show a later run, and not one that stays behind', () => {
+    const later = { may_have_changed: true }
+    const check = shotsCheck([
+      { ...shot('E-1', 1), ...later },
+      { ...shot('E-1', 2), ...later },
+      shot('E-2', 2),
+      { ...shot('E-3', 2, 'pr-62', 'a token'), ...later },
+    ])
+    expect(check!.changed).toEqual(['E-1: This picture may have been replaced by a later run.'])
+    expect(check!.value).toBe('2 to attach, 1 not')
   })
 
   it('draws no check for a draft with no screenshots', () => {
@@ -63,7 +76,7 @@ describe('the screenshots a draft carries (DEV-1554, S25)', () => {
       .toBe('The review links E-1 and E-2 on the evidence page. No image is committed to acme/portal. Only people the page is shared with can open them.')
     expect(shotsNotice([linked('E-1')], 'acme/portal', true)).not.toContain('committed to pr-assets')
     expect(shotFolders(shots)).toEqual([])
-    expect(shotsCheck(shots)).toEqual({ value: '2 to link', failing: false, refused: [] })
+    expect(shotsCheck(shots)).toEqual({ value: '2 to link', failing: false, refused: [], changed: [] })
     expect(shotsCheck([linked('E-1'), linked('E-2', 'a token')])!.value).toBe('1 to link, 1 not')
     const body = `[E-1](${shots[0]!.page_url})`
     expect(previewShots(body, shots, () => '/local')).toBe(body)

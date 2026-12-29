@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use common::{db_path, new_review, temp_store};
 use review_desk_store::evidence::named_files;
 use review_desk_store::{
-    sha256_hex, EvidenceFileState, GatherOutcome, GatheredRun, NewEvidenceRun, Store,
+    sha256_hex, EvidenceFileState, GatherOutcome, GatheredRun, NewEvidenceRun, NewFinding, Store,
 };
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -548,4 +548,117 @@ fn a_read_only_file_that_is_named_twice_is_kept_once() {
     }
     store.delete_review(id).unwrap();
     assert_eq!(copies(&store), 0);
+}
+
+/// A screenshot of the first example: its id, and the file it names.
+fn screenshot() -> (String, String) {
+    let document: Value = serde_json::from_str(RUN_1).unwrap();
+    let items = document["evidence"].as_array().unwrap();
+    let item = items.iter().find(|item| item["kind"] == "screenshot");
+    let text = |field: &str| item.unwrap()[field].as_str().unwrap().to_string();
+    (text("id"), text("file"))
+}
+
+/// One recorded run, as an earlier version left it, whose screenshot was written over later.
+fn one_written_over(store: &Store, folder: &Path) -> (i64, String) {
+    let id = review(store, 42);
+    make(folder, RUN_1, "first");
+    let put_at = store
+        .put_evidence_run(id, &run(RUN_1, folder))
+        .unwrap()
+        .put_at;
+    as_before(store, id, 1, folder);
+    for file in names(RUN_1) {
+        written_at(&folder.join(file), put_at);
+    }
+    let (_, later) = screenshot();
+    written_at(&folder.join(&later), put_at + 1);
+    (id, later)
+}
+
+/// Told before a run is gathered and after, and to whoever signs the screenshot off.
+#[test]
+fn a_file_that_was_written_over_later_is_told() {
+    let (_dir, store) = temp_store();
+    let folder = TempDir::new().unwrap();
+    let (id, later) = one_written_over(&store, folder.path());
+    store
+        .add_finding(
+            id,
+            NewFinding {
+                claim: "It loses the row.".to_string(),
+                evidence_ids: vec![screenshot().0],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    for gathered in [false, true] {
+        if gathered {
+            store.gather_evidence().unwrap();
+        }
+        let told = store.evidence_files_changed(id, 1).unwrap();
+        assert_eq!(told, [later.clone()], "{gathered}");
+        let shots = store.posted_shots(id).unwrap();
+        assert_eq!(shots.len(), 1);
+        assert!(shots[0].may_have_changed && shots[0].attached());
+    }
+
+    // Nothing is known without the list, which must not look as if nothing had changed.
+    let list = beside(&store).join("..").join(&dirs(&store)[0]);
+    fs::write(list.join("review-desk-files.json"), "{").unwrap();
+    let mut all = names(RUN_1);
+    all.sort();
+    all.dedup();
+    assert_eq!(store.evidence_files_changed(id, 1).unwrap(), all);
+}
+
+/// Recording a run again does not make the same file any surer. Another file is a new one.
+#[test]
+fn a_mark_stays_until_the_file_is_another_one() {
+    for gathered in [false, true] {
+        let (_dir, store) = temp_store();
+        let folder = TempDir::new().unwrap();
+        let (id, later) = one_written_over(&store, folder.path());
+        if gathered {
+            store.gather_evidence().unwrap();
+        }
+        store
+            .put_evidence_run(id, &run(RUN_1, folder.path()))
+            .unwrap();
+        let told = store.evidence_files_changed(id, 1).unwrap();
+        assert_eq!(told, [later.clone()], "{gathered}");
+
+        make(folder.path(), RUN_1, "again");
+        store
+            .put_evidence_run(id, &run(RUN_1, folder.path()))
+            .unwrap();
+        assert!(store.evidence_files_changed(id, 1).unwrap().is_empty());
+    }
+}
+
+/// The way that the refusal names: the page's address is added, and nothing else changes.
+#[test]
+fn a_page_is_added_from_the_runs_own_copy() {
+    let (_dir, store) = temp_store();
+    let folder = TempDir::new().unwrap();
+    let (id, later) = one_written_over(&store, folder.path());
+    store.gather_evidence().unwrap();
+    for file in names(RUN_1) {
+        let _ = fs::remove_file(folder.path().join(file));
+    }
+    let copy = store.get_evidence_run(id, Some(1)).unwrap().dir;
+    let refused = store.put_evidence_run(id, &run(RUN_1, folder.path()));
+    let refused = refused.unwrap_err().to_string();
+    assert!(refused.ends_with(&format!("--dir {copy}")), "{refused}");
+
+    let mut again = run(RUN_1, Path::new(&copy));
+    again.artifact_url = Some("https://example.com/page".to_string());
+    let recorded = store.put_evidence_run(id, &again).unwrap();
+    assert_eq!(recorded.artifact_url, again.artifact_url);
+    assert_ne!(recorded.dir, copy);
+    assert_eq!(copies(&store), 1);
+    for file in names(RUN_1) {
+        assert_eq!(shown(&store, id, 1, &file), format!("first {file}"));
+    }
+    assert_eq!(store.evidence_files_changed(id, 1).unwrap(), [later]);
 }

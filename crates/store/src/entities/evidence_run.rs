@@ -223,28 +223,43 @@ impl Store {
 
         // After every check, so that a run that is refused copies nothing.
         self.remove_unfinished_locked()?;
-        let replaced: Option<String> = tx
+        let before: Option<(String, String, Timestamp)> = tx
             .query_row(
-                "SELECT dir FROM evidence_runs WHERE review_id = ?1 AND run_n = ?2",
+                "SELECT dir, document, put_at FROM evidence_runs
+                 WHERE review_id = ?1 AND run_n = ?2",
                 params![review_id, counted.run_n],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
-            .optional()?
-            // Only ever a copy of ours: a folder that a run was made in is an absolute path.
-            .filter(|old: &String| is_a_copy(old));
+            .optional()?;
+        // What may have changed since the run was recorded, by the content it has now. Recording
+        // the run again does not make the same file any surer.
+        let mut marked = HashMap::new();
+        if let Some((old, document, put_at)) = &before {
+            let folder = self.evidence_dir(old);
+            let named = serde_json::from_str(document).map(|old| named_files(&old));
+            for file in may_have_changed(&self.conn, old, *put_at, &named.unwrap_or_default()) {
+                if let Ok((sha256, _)) = checksum(&folder.join(&file)) {
+                    marked.insert(file, sha256);
+                }
+            }
+        }
+        // Only ever a copy of ours: a folder that a run was made in is an absolute path.
+        let replaced = before.map(|(old, ..)| old).filter(|old| is_a_copy(old));
         let (kept, files) = self.keep_files(
             (review_id, counted.run_n),
             &dir,
             &named_files(&document),
-            None,
+            |file, _, sha256| marked.get(file).is_some_and(|was| was == sha256),
         )?;
         if let Some(old) = &replaced {
-            let lost = only_in(&self.evidence_dir(old), &files)?;
+            let copy = self.evidence_dir(old);
+            let lost = only_in(&copy, &files)?;
             if !lost.is_empty() {
                 return Err(StoreError::EvidenceOnlyInCopy {
                     review_id,
                     run_n: counted.run_n,
                     dir,
+                    copy: copy.display().to_string(),
                     files: lost.join(", "),
                 });
             }
@@ -302,13 +317,14 @@ impl Store {
     ///
     /// **A file that is not there does not stop it**: the list says so, and the others are kept.
     /// Any other failure does, and leaves nothing behind. `None` when there was no file to copy.
-    /// `recorded` is when the run was recorded, for a run from before copies were made.
+    /// `changed` says of a file, by its name, its time and its checksum, whether it may have
+    /// changed since the run was recorded.
     fn keep_files(
         &self,
         run: (i64, i64),
         from: &str,
         named: &[String],
-        recorded: Option<Timestamp>,
+        changed: impl Fn(&str, Timestamp, &str) -> bool,
     ) -> Result<(Option<Kept>, Vec<EvidenceFile>)> {
         let mut names: Vec<&String> = Vec::new();
         for name in named {
@@ -396,11 +412,10 @@ impl Store {
             let (sha256, bytes) = checksum(&here).map_err(|error| not_kept(&here, error))?;
             files.push(EvidenceFile {
                 path: file.clone(),
-                state: match recorded {
-                    Some(recorded) if seconds(written) > recorded => {
-                        EvidenceFileState::MayHaveChanged
-                    }
-                    _ => EvidenceFileState::Kept,
+                state: if changed(file, seconds(written), &sha256) {
+                    EvidenceFileState::MayHaveChanged
+                } else {
+                    EvidenceFileState::Kept
                 },
                 sha256: Some(sha256),
                 bytes: Some(bytes),
@@ -526,7 +541,10 @@ impl Store {
                 rule: format!("it is not JSON: {error}"),
             }
         })?;
-        let (kept, files) = self.keep_files(run, &dir, &named_files(&document), Some(put_at))?;
+        let (kept, files) =
+            self.keep_files(run, &dir, &named_files(&document), |_, written, _| {
+                written > put_at
+            })?;
         let Some(kept) = kept else {
             let outcome = if files.is_empty() {
                 GatherOutcome::NamesNoFile
@@ -557,6 +575,24 @@ impl Store {
         dir.filter(|dir| is_a_copy(dir))
             .map(|dir| read_list(&self.evidence_dir(&dir)))
             .transpose()
+    }
+
+    /// The files of a run that may show a later run, each as the document spells it.
+    pub fn evidence_files_changed(&self, review_id: i64, run_n: i64) -> Result<Vec<String>> {
+        let (dir, put_at): (String, Timestamp) = self
+            .conn
+            .query_row(
+                "SELECT dir, put_at FROM evidence_runs WHERE review_id = ?1 AND run_n = ?2",
+                params![review_id, run_n],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| StoreError::NotFound {
+                entity: "evidence run",
+                id: format!("{review_id}/{run_n}"),
+            })?;
+        let named = named_files(&self.evidence_value(review_id, run_n)?);
+        Ok(may_have_changed(&self.conn, &dir, put_at, &named))
     }
 
     /// Remove the copies that a command left when it was killed halfway. Pictures of a client's
@@ -723,6 +759,38 @@ pub(crate) fn evidence_dir(conn: &Connection, stored: &str) -> PathBuf {
         Some(folder) if is_a_copy(stored) => folder.join(stored),
         _ => PathBuf::from(stored),
     }
+}
+
+/// Which of the named files may have changed since their run was recorded: what the list beside
+/// the copies says, or, for a run without copies, the time of each file as it is now.
+///
+/// **All of them when the list cannot be read.** Nothing is known then, and that must not look
+/// as if nothing had changed.
+pub(crate) fn may_have_changed(
+    conn: &Connection,
+    stored: &str,
+    put_at: Timestamp,
+    named: &[String],
+) -> Vec<String> {
+    let folder = evidence_dir(conn, stored);
+    let list = is_a_copy(stored).then(|| read_list(&folder));
+    let mut found: Vec<String> = named
+        .iter()
+        .filter(|name| match &list {
+            Some(Ok(list)) => list
+                .files
+                .iter()
+                .any(|file| file.path == **name && file.state == EvidenceFileState::MayHaveChanged),
+            Some(Err(_)) => true,
+            None => std::fs::metadata(folder.join(name))
+                .and_then(|about| about.modified())
+                .is_ok_and(|written| seconds(written) > put_at),
+        })
+        .cloned()
+        .collect();
+    found.sort();
+    found.dedup();
+    found
 }
 
 /// Remove folders of copies. One that cannot be removed keeps its mark, so that

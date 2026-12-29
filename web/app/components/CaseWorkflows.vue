@@ -20,11 +20,13 @@ import type { FlowCard } from '~/utils/evidenceCase'
  * **In sample mode a thumbnail is its caption**, in a box the size of the picture: there is
  * no run on this machine to draw from, and a broken image says less than the words.
  */
-const { reviewId, run, document, page = null } = defineProps<{
+const { reviewId, run, document, changed, page = null } = defineProps<{
   reviewId: number
   /** The run the document is, for its files' addresses. */
   run: number
   document: EvidenceDocument
+  /** The run's files that may show a later run (`files_that_may_have_changed`). */
+  changed: readonly string[]
   page?: string | null
 }>()
 
@@ -121,6 +123,13 @@ const broken = ref(new Set<string>())
               <template v-if="shot.step != null">{{ shot.step }} · </template>
               <template v-if="shot.closeUp">Close-up · </template>{{ shot.caption }}
             </span>
+          </p>
+          <p
+            v-if="pictureMayHaveChanged(shot.files, changed)"
+            class="changed"
+            data-testid="shot-changed"
+          >
+            {{ MAY_HAVE_CHANGED }}
           </p>
         </li>
       </ol>
@@ -278,6 +287,12 @@ a.frame:hover {
   font-size: var(--rd-type-meta);
   color: var(--rd-ink-dim);
   overflow-wrap: anywhere;
+}
+
+.changed {
+  margin: 0;
+  font-size: var(--rd-type-meta);
+  color: var(--rd-warn-ink);
 }
 
 .id {

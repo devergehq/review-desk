@@ -57,6 +57,8 @@ export interface ProofShot {
   /** The one line the run wrote about what the screen showed. */
   observed: string | null
   path: string | null
+  /** Every file the run kept of it: the whole picture and its small version. */
+  files: string[]
   closeUp: boolean
 }
 
@@ -155,6 +157,7 @@ export function findingProof(document: EvidenceDocument | null | undefined, ids:
         caption: item.caption ?? id,
         observed: item.observed ?? null,
         path: item.file ?? null,
+        files: [item.file, item.thumb].filter(file => file != null),
         closeUp: item.shot === 'element',
       })
       continue

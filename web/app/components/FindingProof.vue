@@ -11,14 +11,16 @@ import type { EvidenceDocument } from '~/types/desk'
  * E-n* goes to the run's page at the first cited id.
  *
  * **A file that will not load reads *File no longer on this machine*** and keeps its link: the
- * run's directory is read where it was written and never copied, so a cleaned-up run is a
- * missing picture, not a broken page. In sample mode there is no file at all, and the caption
+ * run's pictures are copied when it is recorded, and one that was gone by then is a missing
+ * picture, not a broken page. In sample mode there is no file at all, and the caption
  * stands in for it.
  */
-const { reviewId, run, document, ids, words = null, page = null } = defineProps<{
+const { reviewId, run, document, changed, ids, words = null, page = null } = defineProps<{
   reviewId: number
   run: number
   document: EvidenceDocument
+  /** The run's files that may show a later run (`files_that_may_have_changed`). */
+  changed: readonly string[]
   ids: readonly string[]
   /** The finding's own words, where it may name the run finding it restates (`run F-3`). */
   words?: string | null
@@ -125,6 +127,11 @@ const KIND_WORDS: Record<string, string> = {
       </div>
       <figcaption class="caption">
         <span class="caption-title">{{ shot.caption }}</span>
+        <span
+          v-if="pictureMayHaveChanged(shot.files, changed)"
+          class="changed"
+          data-testid="shot-changed"
+        >{{ MAY_HAVE_CHANGED }}</span>
         <span
           v-if="shot.observed"
           class="observed"
@@ -343,6 +350,10 @@ const KIND_WORDS: Record<string, string> = {
 .caption-title {
   color: var(--rd-ink-dim);
   font-weight: 600;
+}
+
+.changed {
+  color: var(--rd-warn-ink);
 }
 
 .observed {

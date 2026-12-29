@@ -19,7 +19,7 @@ const document = {
 describe('a cited screenshot whose file is gone (DEV-1553)', () => {
   it('draws the picture from the run, then says the file is no longer here and keeps the link', async () => {
     const proof = await mountSuspended(FindingProof, {
-      props: { reviewId: 3, run: 2, document, ids: ['E-7'], page: 'https://claude.ai/artifact/run' },
+      props: { reviewId: 3, run: 2, document, changed: [], ids: ['E-7'], page: 'https://claude.ai/artifact/run' },
     })
     const img = proof.find('img')
     expect(img.attributes('src')).toBe('/api/v1/reviews/3/evidence/2/files/shots/cart.png')

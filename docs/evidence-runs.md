@@ -184,8 +184,10 @@ review-desk evidence put --review "$REVIEW" --file "$EV/site/evidence.json" \
    neither a later run from the same directory nor the end of a session takes them away. A list
    in that folder, `review-desk-files.json`, holds each file's SHA-256. One that is not there is
    named, and the run is recorded without it. **When the same run already has a copy of that file,
-   it is refused**, and the run stays as it was: the copy may be the only one left. An old copy goes
-   last, after the new one and its row are on the disk.
+   it is refused**, and the run stays as it was: the copy may be the only one left. To add only the
+   address of its page, give the run's own copy as `--dir`; the refusal names it. An old copy goes
+   last, after the new one and its row are on the disk. A file marked `may_have_changed` keeps its
+   mark when the same file is recorded again, and loses it when the file is another one.
 6. Upserts the row.
 7. Prints the row and that list as JSON with `--json`.
 
@@ -202,6 +204,11 @@ call tries that run again. Once a run is `copied`, a file that was missing is no
 | `kept` | copied |
 | `may_have_changed` | copied, but its time is later than the record of its run. A later run may have written over it, and there is no older checksum to tell |
 | `not_kept` | not copied; `why` says the reason |
+
+**The page says it under each picture that may have changed**, from
+`files_that_may_have_changed` in `GET …/evidence/{run}`. A run without copies is judged by the
+times of its files as they are now, and when the list of a run's copies cannot be read, every
+picture is marked.
 
 `review-desk evidence show --review N [--run K] [--json]` reads it back. The worker uses it
 to cite ids it knows are recorded.

@@ -1593,6 +1593,23 @@ fn a_run_on_the_head_is_served_fresh_with_its_counts() {
     assert_eq!(run.status, 200, "{}", run.text());
     assert_valid("EvidenceRun", &run.json());
     assert_eq!(run.json()["document"]["schema"], "evidence-run/v1");
+    assert_eq!(run.json()["files_that_may_have_changed"], json!([]));
+
+    // Marked in the list of the run's copies, it is named to the page.
+    let shot = "shots/f1-apply-code-01.png";
+    let run = harness.store.get_evidence_run(seeded.review_id, Some(2));
+    let list = std::path::PathBuf::from(run.unwrap().dir).join("review-desk-files.json");
+    let mut said: Value = serde_json::from_str(&std::fs::read_to_string(&list).unwrap()).unwrap();
+    let files = said["files"].as_array_mut().unwrap();
+    let file = files.iter_mut().find(|file| file["path"] == shot);
+    file.unwrap()["state"] = json!("may_have_changed");
+    std::fs::write(&list, said.to_string()).unwrap();
+    let run = harness.api(
+        "GET",
+        &format!("/reviews/{}/evidence/2", seeded.review_id),
+        None,
+    );
+    assert_eq!(run.json()["files_that_may_have_changed"], json!([shot]));
 }
 
 #[test]

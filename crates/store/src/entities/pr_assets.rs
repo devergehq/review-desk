@@ -32,7 +32,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::entities::evidence_run::evidence_dir;
+use crate::entities::evidence_run::{evidence_dir, may_have_changed};
 use crate::error::{Result, StoreError, GIVE_THE_TICKET};
 use crate::evidence::find_secrets;
 use crate::Store;
@@ -65,6 +65,9 @@ pub struct PostedShot {
     /// Why it is not attached: a credential in its item, no file to commit, or no page to
     /// link. `None` when attached.
     pub refused: Option<String>,
+    /// Whether the file may show a later run: it may have been written over since the run was
+    /// recorded. It is attached all the same, and the Draft says so before it is signed off.
+    pub may_have_changed: bool,
 }
 
 impl PostedShot {
@@ -175,9 +178,9 @@ pub(crate) fn shots_by_finding(
     conn: &Connection,
     review_id: i64,
 ) -> Result<BTreeMap<i64, Vec<PostedShot>>> {
-    let Some((document, dir, row_head, page)) = conn
+    let Some((document, stored, row_head, page, put_at)) = conn
         .query_row(
-            "SELECT document, dir, head_sha, artifact_url FROM evidence_runs
+            "SELECT document, dir, head_sha, artifact_url, put_at FROM evidence_runs
              WHERE review_id = ?1 ORDER BY run_n DESC LIMIT 1",
             params![review_id],
             |row| {
@@ -186,6 +189,7 @@ pub(crate) fn shots_by_finding(
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
                     row.get::<_, Option<String>>(3)?,
+                    row.get::<_, i64>(4)?,
                 ))
             },
         )
@@ -193,7 +197,7 @@ pub(crate) fn shots_by_finding(
     else {
         return Ok(BTreeMap::new());
     };
-    let dir = evidence_dir(conn, &dir);
+    let dir = evidence_dir(conn, &stored);
     let (repo, pr, ticket): (String, i64, Option<String>) = conn.query_row(
         "SELECT repo, pr, ticket_id FROM reviews WHERE id = ?1",
         params![review_id],
@@ -257,6 +261,8 @@ pub(crate) fn shots_by_finding(
             run,
             head_sha: heads.get(&run).copied().unwrap_or(&row_head).to_string(),
             caption,
+            may_have_changed: !may_have_changed(conn, &stored, put_at, &[file.to_string()])
+                .is_empty(),
             file: file.to_string(),
             source,
             asset_path,

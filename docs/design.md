@@ -483,6 +483,12 @@ A request, query, log or command is a dark card in the mono face, as *How it was
 The list's picture mark is a 14px outline of a picture in `--rd-ink-muted`, in its own column
 before the basis so the basis chips stay aligned.
 
+**A picture that may show a later run says so** under its caption, in `--rd-warn-ink`: *This
+picture may have been replaced by a later run.* Its file was written after its run was recorded,
+and nothing older says what it held. The same line stands on Understanding and Findings, and on
+Draft, with the screenshot's id, under the check: signing off sends that picture. No wash and no
+icon, because it is a doubt about one picture and not a finding.
+
 **Draft** shows the screenshots where they will post (S25): in the body, under the finding's
 prose, at the column's width and never wider. The note saying what signing off commits, and to
 which folder, heads the preview in the question wash (`--rd-question-wash`), because it is the
