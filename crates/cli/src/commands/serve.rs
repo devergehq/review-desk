@@ -64,12 +64,13 @@ pub struct ServeArgs {
 
     /// Where to ask Allele what each review's session is doing.
     ///
-    /// Defaults to Allele's own socket, `~/.allele/control.sock`. **Optional in every
-    /// sense**: when nothing is there, the review pages draw no session strip and nothing
-    /// else changes. The server asks `sessions_status`, and, when the developer asks a
-    /// question, asks Allele to hand the session a notice pointing at it (DEV-1383).
-    /// `crates/server/src/allele.rs` says what it asks and how it answers when Allele does
-    /// not; `crates/server/src/handover.rs` says what is handed over.
+    /// Defaults to Allele's own socket, `~/.allele/control.sock`, for the default store, and to
+    /// none for another one. **Optional in every sense**: when nothing is there, the review
+    /// pages draw no session strip and nothing else changes. The server asks
+    /// `sessions_status`, and, when the developer asks a question, asks Allele to hand the
+    /// session a notice pointing at it (DEV-1383). `crates/server/src/allele.rs` says what it
+    /// asks and how it answers when Allele does not; `crates/server/src/handover.rs` says what
+    /// is handed over.
     #[arg(long, value_name = "PATH")]
     allele_socket: Option<PathBuf>,
 
@@ -128,7 +129,7 @@ pub fn run_from_app(args: &ServeArgs) -> Option<ExitCode> {
     let allele = if joined {
         Allele::millryte_for(store.path())
     } else {
-        Allele::default_socket().map_or_else(Allele::none, Allele::at)
+        Allele::default_for(store.path())
     };
     start.serve(Records::new(store), Github::new(Gh::new()), allele, joined);
     Some(ExitCode::SUCCESS)
@@ -200,7 +201,7 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
         }
         Some(socket) => Allele::at(socket),
         None if joined => Allele::millryte_for(store.path()),
-        None => Allele::default_socket().map_or_else(Allele::none, Allele::at),
+        None => Allele::default_for(store.path()),
     };
     let allele_socket = allele.socket().map(|path| path.display().to_string());
 
@@ -236,10 +237,8 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
         println!("  database: {database}");
         if let Some(socket) = &allele_socket {
             println!("  session state from Allele at {socket}, when it is running");
-        } else if joined {
-            println!(
-                "  sessions are not asked anything: this is not the store in your home folder"
-            );
+        } else {
+            println!("  no session is asked and no notice is sent: this is not the default store");
         }
         if !review_desk_server::assets::embedded() {
             println!("  the front end is not built into this binary; the API is serving");

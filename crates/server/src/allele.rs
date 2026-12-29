@@ -206,11 +206,19 @@ impl Allele {
         own_home().map(|home| home.join(".millryte").join("sessions.sock"))
     }
 
-    /// Allele's own socket, `~/.allele/control.sock`, or none when there is no home.
-    pub fn default_socket() -> Option<PathBuf> {
+    /// Allele at its own socket, `~/.allele/control.sock`, for a server that keeps `store`.
+    /// **Only for the default store of that same home folder**, as in [`Allele::millryte_for`].
+    ///
+    /// Both go by `HOME`, and not by the passwd entry as Millryte's do: the socket comes from
+    /// there, so the socket and the store always belong together.
+    pub fn default_for(store: &Path) -> Self {
         std::env::var_os("HOME")
             .filter(|home| !home.is_empty())
-            .map(|home| Path::new(&home).join(".allele").join("control.sock"))
+            .map(PathBuf::from)
+            .filter(|home| is_store_of(home, store))
+            .map_or_else(Allele::none, |home| {
+                Allele::at(home.join(".allele").join("control.sock"))
+            })
     }
 
     /// Allele's socket under the developer's own home directory — the one place a go-ahead

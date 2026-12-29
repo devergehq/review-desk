@@ -418,6 +418,9 @@ fn a_server_in_safe_mode_does_nothing_by_itself_for_two_sweeps() {
     let (desk, other) = (Desk::new(), Desk::new());
     busy(&desk);
     busy(&other);
+    // By itself a server asks Allele only for the default store, and safe mode opens any but
+    // that one. That safe mode asks nobody in any case: `crates/server/tests/safe_mode.rs`.
+    std::os::unix::fs::symlink(other.dir(), control.home.path().join(".review-desk")).unwrap();
     let served = serve(&safe, &desk.db(), "1");
     let _control = serve(&control, &other.db(), "0");
     let began = Instant::now();
