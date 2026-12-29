@@ -117,11 +117,13 @@ const waitsOnYou = computed(() => action.value != null)
  * - **Nothing**, when the tab hands an act up, does not offer it, and the state's action
  *   would only lead back to this tab: a draft nothing can post has no sign-off, not a link
  *   to the page already open.
- * - **The reason**, in place of a link to a sign-off, on a Mac that may not sign off.
+ * - **The reason**, in place of the act or of a link to a sign-off, on a Mac that may not sign
+ *   off. Draft says it here as the other tabs do, and at the foot of its page as well.
  * - **The state's link** otherwise.
  */
 const actionShape = computed<'act' | 'link' | 'why' | 'none'>(() => {
   if (props.act?.offered) return 'act'
+  if (props.act?.refused) return 'why'
   if (!action.value) return 'none'
   if (props.act && action.value.to === tabPath(review.value.id, props.tab)) return 'none'
   if (mayNot.value && leadsToASignOff(state.value, repliesWaiting(props.detail))) {

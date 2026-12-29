@@ -881,6 +881,7 @@ const signOffAct = computed<ActOnTab>(() => {
     disabled: !data || decided(data) || dirty.value || working.value,
     working: working.value,
     offered: offered && !mayNot.value,
+    refused: offered && mayNot.value != null,
     describedBy: dirty.value ? 'sign-off-why' : null,
   }
 })

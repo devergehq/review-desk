@@ -190,6 +190,8 @@ export interface ActOnTab {
   disabled: boolean
   working: boolean
   offered: boolean
+  /** It would be offered, but this Mac may not sign off. The header says so in its place. */
+  refused?: boolean
   /** The id of the sentence saying why it is disabled, when the page draws one. */
   describedBy?: string | null
 }

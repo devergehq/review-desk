@@ -206,6 +206,36 @@ describe('a second press, after one whose outcome is not known', () => {
     expect(words(await CHANGES.askSession!())).toBe(NOTHING_DONE)
   })
 
+  it('still knows it when the part that opened the conversation is gone', async () => {
+    const [first, second] = [effectScope(true), effectScope(true)]
+    first.run(() => desk.messages(17))
+    second.run(() => desk.messages(17))
+    await flush()
+    first.stop()
+    changes = [lost, refused]
+    reads = refused
+    await CHANGES.askSession!()
+    await flush()
+    expect(words(await CHANGES.askSession!())).toBe(NOT_KNOWN)
+    reads = json({ messages: [] })
+    await CHANGES.askSession!()
+    await flush()
+    expect(words(await CHANGES.askSession!()), 'and it is still read again').toBe(NOTHING_DONE)
+    second.stop()
+  })
+
+  it.each([
+    ['approveDraft', 'sendBackDraft'], ['sendBackDraft', 'approveDraft'],
+    ['ticketRestAndApprove', 'sendBackDraft'],
+  ])('%s, then %s: one decision on the draft, so the second is not sent', async (one, other) => {
+    await open()
+    reads = refused
+    changes = [lost, refused]
+    await CHANGES[one]!()
+    expect(words(await CHANGES[other]!())).toBe(NOT_KNOWN)
+    expect(sent).toBe(1)
+  })
+
   it('says nothing about another review', async () => {
     await open()
     reads = refused

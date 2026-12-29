@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 
 import ConversationPanel from '../app/components/ConversationPanel.vue'
 import DraftVersions from '../app/components/DraftVersions.vue'
+import FindingCall from '../app/components/FindingCall.vue'
 import ListPreview from '../app/components/ListPreview.vue'
 import RemoveReview from '../app/components/RemoveReview.vue'
 import TakenBy from '../app/components/TakenBy.vue'
@@ -20,7 +21,7 @@ import Findings from '../app/pages/reviews/[id]/findings.vue'
 import Overview from '../app/pages/reviews/[id]/index.vue'
 import Understanding from '../app/pages/reviews/[id]/understanding.vue'
 import Rules from '../app/pages/rules.vue'
-import type { DraftVersion, DuplicateRoundsPage, ReviewDetail, ReviewMessage, Suggestion } from '../app/types/desk'
+import type { DraftSection, DraftVersion, DuplicateRoundsPage, ReviewDetail, ReviewMessage, Suggestion } from '../app/types/desk'
 import { LOAD_MS, loadDiagrams } from './load-diagrams'
 
 beforeAll(loadDiagrams, LOAD_MS)
@@ -259,6 +260,27 @@ describe('the reason in place of the buttons', () => {
     }
   })
 
+  /* 41 waits for its sign-off; 17 waits for its brief as well. */
+  it.each([17, 41])('the header’s own sign-off on Draft %i, in the same words, and the foot says it too', async (id) => {
+    const page = await shown(Draft, { route: `/reviews/${id}/draft` })
+    const header = () => page.find('[data-testid="review-header"]')
+    expect(header().text()).toContain('Sign off and post')
+    await say(page, WHY)
+    expect(header().text()).not.toContain('Sign off and post')
+    expect(header().text()).toContain(WHY)
+    expect(reasons(page)).toBeGreaterThan(1)
+    await say(page, null)
+    expect(header().text()).toContain('Sign off and post')
+    expect(header().text()).not.toContain(WHY)
+  })
+
+  it('but not over a draft that has no sign-off to offer', async () => {
+    await useReviewDesk().approveDraft(15, 'comment')
+    const page = await shown(Draft, { route: '/reviews/15/draft' })
+    await say(page, WHY)
+    expect(page.find('[data-testid="review-header"]').text()).not.toContain(WHY)
+  })
+
   it('the way to a sign-off beside the list', async () => {
     const page = await shown(ListPreview, {
       props: { row: { reviewId: 41, pr: 514, state: 'draft_ready' } as never, rested: true },
@@ -290,6 +312,43 @@ describe('words typed before the right was taken away', () => {
     await settle(page)
     expect(page.text()).not.toContain('R-05 retired')
     expect((page.find('input#retire-5').element as HTMLInputElement).value).toBe('The importer is gone.')
+  })
+
+  it('stay in the reason for a dismissed suggestion, which Enter does not send', async () => {
+    const page = await answered(REGRADE)
+    await press(page, 'Keep as should')
+    await press(page, 'Say why')
+    await page.find('form.reason input').setValue('Only one leaks.')
+    await say(page, WHY)
+    await page.find('form.reason').trigger('submit')
+    await settle(page)
+    expect((page.find('form.reason input').element as HTMLInputElement).value).toBe('Only one leaks.')
+    await say(page, null)
+    await page.find('form.reason').trigger('submit')
+    await settle(page)
+    expect(page.find('form.reason').exists(), 'with the right it is sent').toBe(false)
+  })
+
+  it('stay in the two other forms on a finding, without their buttons', async () => {
+    const finding = review(41).findings.find(one => one.seq === 9)!
+    const block = { kind: 'finding', finding_seq: 9, title: 'One', text: 'Words.' } as unknown as DraftSection
+    const settled = {
+      ...finding, continues_review_id: 40, continues_round: 1, round_status: 'accepted' as const,
+    }
+    for (const [props, open, send] of [
+      [{ finding }, 'Regrade', `Regrade ${finding.key}`],
+      [{ finding: settled }, 'Accept their reason', 'Accept it'],
+    ] as const) {
+      const page = await shown(FindingCall, {
+        props: { ...props, sections: [block], draftStatus: 'ready', working: false },
+      })
+      await press(page, open)
+      expect(has(page, send)).toBe(true)
+      await say(page, WHY)
+      expect(has(page, send)).toBe(false)
+      expect(has(page, 'Cancel'), 'the form is still open').toBe(true)
+      await say(page, null)
+    }
   })
 
   it('stay in the notes on a draft and on a finding', async () => {
@@ -338,6 +397,26 @@ describe('asking again', () => {
     await useReviewDesk().requestNitTicket(17)
     expect(signOffsRefused.value).toBe(before + 1)
     expect(useNoSignOff().value, 'the refusal alone hides nothing').toBeUndefined()
+  })
+
+  /* The app of this environment runs the sign-in plugin, which asks every 5 seconds otherwise. */
+  it('asks who is signed in at once after such a refusal, and then says why', async () => {
+    useDeskSource('api')
+    let asked = 0
+    vi.stubGlobal('fetch', vi.fn((url: unknown, init?: RequestInit) => {
+      if (String(url).endsWith('/developer')) {
+        asked += 1
+        return Promise.resolve(new Response(JSON.stringify(
+          { developer: true, ended: false, app: true, no_sign_off: WHY })))
+      }
+      if ((init?.method ?? 'GET') === 'GET') return Promise.resolve(new Response('[]'))
+      return Promise.resolve(new Response(JSON.stringify(
+        { code: 'no_sign_off_right', message: WHY, field: null, expected: null }), { status: 403 }))
+    }))
+    await useReviewDesk().requestNitTicket(17)
+    await new Promise(done => setTimeout(done, 20))
+    expect(asked).toBe(1)
+    expect(useNoSignOff().value).toBe(WHY)
   })
 })
 
