@@ -64,6 +64,8 @@ impl FakeGh {
         let gh = FakeGh { dir };
         gh.answer(r#"{"id": 4140231301, "state": "CHANGES_REQUESTED"}"#);
         gh.head(Some("9535132"));
+        // Somebody else's, as in every test that does not say otherwise.
+        gh.whose(&whose_is(Some(SOMEBODY), PATRICK, false, "9535132"));
         gh
     }
 
@@ -82,6 +84,11 @@ impl FakeGh {
     /// What GitHub says about whose the pull request is, from now on.
     fn whose(&self, answer: &Value) {
         std::fs::write(self.dir.path().join("whose"), answer.to_string()).unwrap();
+    }
+
+    /// GitHub does not answer that question any more.
+    fn whose_is_silent(&self) {
+        std::fs::remove_file(self.dir.path().join("whose")).unwrap();
     }
 
     /// The same, but only from the second question on: the one directly before the send.
@@ -1070,6 +1077,10 @@ fn nothing_said_after_the_send_is_untrue() {
     let _ = approve_again(&desk, review, "A NEW TEXT.");
     let said = tool_refuses(&desk, &gh, review);
     assert!(said.contains(ON_GITHUB), "{said}");
+    // Also when GitHub does not say whose the pull request is (DEV-2124).
+    gh.whose_is_silent();
+    let said = tool_refuses(&desk, &gh, review);
+    assert!(said.contains(ON_GITHUB), "{said}");
     let draft = desk.store().get_draft(review).unwrap();
     assert_ne!(draft.status, DraftStatus::Posted);
     assert!(!gh.payload()["body"]
@@ -1544,8 +1555,9 @@ fn any_doubt_about_whose_it_is_needs_the_sign_off() {
     for answer in [None, Some(serde_json::json!({ "data": null }))] {
         let desk = Desk::new();
         let gh = FakeGh::new();
-        if let Some(answer) = &answer {
-            gh.whose(answer);
+        match &answer {
+            Some(answer) => gh.whose(answer),
+            None => gh.whose_is_silent(),
         }
         let review = ready(&desk);
         let said = tool_refuses(&desk, &gh, review);
@@ -1669,6 +1681,16 @@ fn a_self_review_sent_back_during_the_send_is_told_as_it_is() {
         DraftStatus::SentBack
     );
     assert!(store.get_review(review).unwrap().github_review_id.is_some());
+
+    // Written again, whatever is wrong with it: the first thing said is what is up.
+    for passes in [Some(false), Some(true)] {
+        store
+            .put_draft(review, linted("A NEW TEXT.", passes))
+            .unwrap();
+        let said = tool_refuses(&desk, &gh, review);
+        assert!(said.contains("is already on GitHub"), "{passes:?}: {said}");
+    }
+    assert_eq!(gh.calls().len(), 1, "{:?}", gh.calls());
 }
 
 #[test]

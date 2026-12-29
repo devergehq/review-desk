@@ -242,14 +242,16 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
                 Ok(whose) => whose.is_own(),
                 // An approved draft goes out as anybody's does.
                 Err(_) if status == Some(DraftStatus::Approved) => false,
-                // Only the developer can repair these, so they have to hear it.
-                Err(error @ (HarvestError::GhMissing | HarvestError::GhNotAuthenticated)) => {
-                    return Err(error.into())
-                }
                 Err(error) => {
-                    return Err(CliError::WhoseUnknown {
-                        why: error.to_string(),
-                    })
+                    // What is up already, or may be, is told first.
+                    store.refuse_if_sent(id)?;
+                    return Err(match error {
+                        // Only the developer can repair these, so they have to hear it.
+                        HarvestError::GhMissing | HarvestError::GhNotAuthenticated => error.into(),
+                        error => CliError::WhoseUnknown {
+                            why: error.to_string(),
+                        },
+                    });
                 }
             }
         }

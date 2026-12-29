@@ -113,26 +113,12 @@ impl Store {
         let self_review =
             request.own_pull_request && self.get_draft(review_id)?.status == DraftStatus::Ready;
         let (draft, approved) = if self_review {
+            self.refuse_if_sent(review_id)?;
             self.self_review_now(review_id)?
         } else {
             self.approved_now(review_id)?
         };
-
-        if let Some((tag_id, since)) = self
-            .conn
-            .query_row(
-                "SELECT id, created_at FROM posted_tags WHERE review_id = ?1 AND status = 'pending'",
-                params![review_id],
-                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
-            )
-            .optional()?
-        {
-            return Err(StoreError::PostInFlight {
-                review_id,
-                tag_id,
-                since,
-            });
-        }
+        self.refuse_if_in_flight(review_id)?;
 
         // The hand-over holds the last two lines: an approved body its blocks no longer
         // compose to is refused there, and the threads are composed there.
@@ -251,6 +237,25 @@ impl Store {
             threads: handover.threads,
             tag: rendered,
         })
+    }
+
+    /// Refuse when a version of this draft is on GitHub, or may be. **Asked before any refusal
+    /// that would say that nothing was posted**, because that would then be untrue.
+    pub fn refuse_if_sent(&self, review_id: i64) -> Result<()> {
+        self.refuse_if_older_on_github(review_id, "posting its draft")?;
+        self.refuse_if_in_flight(review_id)
+    }
+
+    /// Refuse while an earlier attempt has no answer yet.
+    fn refuse_if_in_flight(&self, review_id: i64) -> Result<()> {
+        match self.pending_post(review_id)? {
+            None => Ok(()),
+            Some(earlier) => Err(StoreError::PostInFlight {
+                review_id,
+                tag_id: earlier.id,
+                since: earlier.created_at,
+            }),
+        }
     }
 
     /// The approved draft and what was approved, or the refusal when the draft is not approved
