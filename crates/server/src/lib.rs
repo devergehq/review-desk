@@ -89,8 +89,8 @@ use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use axum::body::{to_bytes, Body};
-use axum::extract::{Request, State};
+use axum::body::{Body, Bytes};
+use axum::extract::{DefaultBodyLimit, FromRequest, Request, State};
 use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::serve::ListenerExt;
@@ -525,7 +525,7 @@ async fn answer(State(desk): State<Desk>, request: Request) -> Response {
     // Collected before the body is read, because the guard decides whether the body is
     // read at all. `into_parts` hands back the body as a stream that nothing has polled,
     // so "before" here is a fact about the code rather than a convention: the bytes are
-    // still on the socket until `to_bytes` below, which only runs once the guard passes.
+    // still on the socket until `read_body` below, which only runs once the guard passes.
     let headers: Vec<(String, String)> = parts
         .headers
         .iter()
@@ -701,12 +701,13 @@ fn api_path(path: &str) -> Option<&str> {
     }
 }
 
-/// Read a request body, refusing one that claims to be larger than [`MAX_BODY`].
+/// Read a request body, refusing one that is larger than [`MAX_BODY`] with a `413`.
 ///
 /// The stated length is checked before a byte is read, so a request that announces more
-/// than the limit is refused rather than read and then thrown away. `to_bytes` enforces
-/// the same limit again on what actually arrives, which is what catches a body that lied
-/// about its length or sent none at all.
+/// than the limit is refused rather than read and then thrown away. The same limit holds
+/// for what actually arrives, which is what catches a body that stated no length.
+///
+/// A body that breaks off is a `400`.
 async fn read_body(parts: &axum::http::request::Parts, body: Body) -> Result<Vec<u8>, ApiError> {
     if let Some(length) = parts
         .headers
@@ -715,18 +716,20 @@ async fn read_body(parts: &axum::http::request::Parts, body: Body) -> Result<Vec
         .and_then(|value| value.parse::<u64>().ok())
     {
         if length > MAX_BODY {
-            return Err(ApiError::bad_request(format!(
-                "the request body is {length} bytes, over the {MAX_BODY} byte limit"
-            )));
+            return Err(ApiError::too_large());
         }
     }
 
-    to_bytes(body, MAX_BODY as usize)
-        .await
-        .map(|bytes| bytes.to_vec())
-        .map_err(|error| {
-            ApiError::bad_request(format!("the request body could not be read: {error}"))
-        })
+    let mut request = Request::new(body);
+    DefaultBodyLimit::max(MAX_BODY as usize).apply(&mut request);
+    match Bytes::from_request(request, &()).await {
+        Ok(bytes) => Ok(bytes.to_vec()),
+        Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => Err(ApiError::too_large()),
+        Err(error) => Err(ApiError::bad_request(format!(
+            "the request body could not be read: {}",
+            error.body_text()
+        ))),
+    }
 }
 
 /// The headers every response carries, whatever it is.

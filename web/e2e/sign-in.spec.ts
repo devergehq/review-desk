@@ -161,6 +161,21 @@ test('a desk that never answers the link is said, not waited for', async ({ page
   }
 })
 
+test('a link that Millryte answers for says where to start again', async ({ page }) => {
+  await page.goto(desk.url)
+  await page.route('**/developer/sign-in', route => route.fulfill({
+    status: 503,
+    headers: { 'Millryte-Says': 'not_done' },
+    contentType: 'text/plain; charset=utf-8',
+    body: 'Tower cannot be reached. Nothing was done.\n',
+  }))
+
+  await follow(page, link)
+  await expect(page.getByText('You are not signed in. Open Review Desk from the Millryte menu again.'))
+    .toBeVisible()
+  await expect(page.getByText('Tower cannot be reached')).toHaveCount(0)
+})
+
 test('an older link that gets no answer does not replace the word of a newer one', async ({ page }) => {
   await page.goto(desk.url)
   const older = 'a'.repeat(64)

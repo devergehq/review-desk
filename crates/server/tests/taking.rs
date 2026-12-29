@@ -93,6 +93,10 @@ fn a_mac_that_may_not_sign_off_releases_nothing_and_an_unreadable_one_is_refused
         let refused = ask("POST", &release, &[caller]);
         assert_eq!(refused.status, 403, "{}", refused.text());
         assert_eq!(refused.json()["code"], "no_sign_off_right");
+        assert_eq!(
+            refused.json()["message"],
+            "Laptop may not sign off. You can allow that in Millryte on the Mac with the records."
+        );
         let shown = ask("GET", &path, &[caller]).json();
         assert_eq!(shown["release_refused"], refused.json()["message"]);
     }

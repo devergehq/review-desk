@@ -376,6 +376,37 @@ fn each_name_is_answered_as_the_agreement_says_at_both_addresses() {
     }
 }
 
+/// Millryte takes a `403` as "nothing was done". `crates/server/tests/page_changes.rs` holds the
+/// other answers that say so.
+#[test]
+fn a_change_sent_to_another_address_is_refused_before_any_write() {
+    let desk = Desk::new();
+    let app = start(&desk);
+    let store = rusqlite::Connection::open(desk.db()).unwrap();
+    // It moves when another connection writes.
+    let written = || -> i64 {
+        store
+            .query_row("PRAGMA data_version", [], |row| row.get(0))
+            .unwrap()
+    };
+    let before = written();
+    let host = format!("127.0.0.1:{}", app.listeners.port);
+    let changes = include_str!("../../../docs/page-changes.txt").lines();
+    for line in changes {
+        let (method, path) = line.split_once(' ').unwrap();
+        let path = path
+            .split('/')
+            .map(|part| if part.starts_with('{') { "1" } else { part })
+            .collect::<Vec<_>>()
+            .join("/");
+        let at = app.listeners.addresses()[0];
+        let refused = ask(at, &host, method, &path, &[], "{}").unwrap();
+        assert_eq!(status(&refused), "403", "{line}: {refused}");
+        assert_eq!(body(&refused)["code"], "wrong_address", "{line}");
+        assert_eq!(written(), before, "{line} wrote before a 403");
+    }
+}
+
 /// Every wrong first line, with listeners that work, so that only what is named is wrong.
 #[test]
 fn a_wrong_start_line_or_listener_ends_with_64_and_says_why() {

@@ -3,6 +3,9 @@
  * suite can read it.
  */
 
+import type { DeskError } from '~/types/desk'
+import { sentence } from './format'
+
 const FRAGMENT = /(?:^#|&)sign-in=([0-9a-f]{32,})(?:&|$)/
 
 /** The one-time token in an address's fragment, or null when it holds none. */
@@ -29,6 +32,16 @@ export function howToSignIn(app: boolean): string {
     ? 'To sign in, click Review Desk in the Millryte menu.'
     : 'To sign in, open the link that `review-desk serve` printed. A link works once: '
       + 'restart it for a new one.'
+}
+
+/** What the page says when a link did not sign anybody in. */
+export function failedWords(error: DeskError): string {
+  if (error.code === 'millryte') {
+    return 'You are not signed in. Open Review Desk from the Millryte menu again.'
+  }
+  return error.code === 'unreachable'
+    ? 'The sign-in did not reach Review Desk. Open a new link.'
+    : sentence(error.message)
 }
 
 /** What the page says while the sign-in is ended. Drafting Desk says the same of itself. */

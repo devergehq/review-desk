@@ -28,8 +28,7 @@
 import { getDeveloper, signIn } from '~/data/api'
 import { asDeskError } from '~/data/fault'
 import { sampleWanted } from '~/data/source'
-import { sentence } from '~/utils/format'
-import { endedWords, signInToken, type SignInNotice } from '~/utils/signInLink'
+import { endedWords, failedWords, signInToken, type SignInNotice } from '~/utils/signInLink'
 
 /** How often the page asks whether a restart ended the sign-in. Drafting Desk asks as often. */
 const ASK_EVERY = 5_000
@@ -118,12 +117,7 @@ export default defineNuxtPlugin({
           setTimeout(() => void trade(token, open, mine, true), 1_000)
           return
         }
-        say({
-          text: error.code === 'unreachable'
-            ? 'The sign-in did not reach Review Desk. Open a new link.'
-            : sentence(error.message),
-          problem: true,
-        })
+        say({ text: failedWords(error), problem: true })
       }
       trading -= 1
       void ask()

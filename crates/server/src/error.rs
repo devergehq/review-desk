@@ -29,6 +29,8 @@ pub enum Code {
     NoSignOffRight,
     /// The Millryte app is updating, and asked for changes to wait.
     Updating,
+    /// The body is larger than this server reads. Refused before anything is recorded.
+    TooLarge,
     /// The records are on another Mac, or this server was started for another one.
     WrongMac,
     GithubUnavailable,
@@ -48,6 +50,7 @@ impl Code {
             Code::WrongAddress => "wrong_address",
             Code::NoSignOffRight => "no_sign_off_right",
             Code::Updating => "updating",
+            Code::TooLarge => "too_large",
             Code::WrongMac => "wrong_mac",
             Code::GithubUnavailable => "github_unavailable",
             Code::StoreUnavailable => "store_unavailable",
@@ -66,6 +69,7 @@ impl Code {
             Code::WrongAddress | Code::NoSignOffRight => 403,
             Code::NotFound => 404,
             Code::Conflict | Code::ChangedSinceShown => 409,
+            Code::TooLarge => 413,
             Code::StoreUnavailable => 500,
             Code::GithubUnavailable => 502,
             Code::Updating | Code::WrongMac => 503,
@@ -140,9 +144,17 @@ impl ApiError {
         Self::new(
             Code::NoSignOffRight,
             format!(
-                "{mac} may not sign off. Switch that on for it in Millryte, on the Mac with the \
-                 records, or do this there"
+                "{mac} may not sign off. You can allow that in Millryte on the Mac with the \
+                 records."
             ),
+        )
+    }
+
+    /// A body over the limit. The four megabytes are `MAX_BODY`.
+    pub fn too_large() -> Self {
+        Self::new(
+            Code::TooLarge,
+            "This is too large: at most 4 MB. Nothing was recorded.",
         )
     }
 
