@@ -70,6 +70,7 @@ const ticket = computed(() => ticketUrl(review.value.ticket_url))
  * that changes under the reader's eye is the disagreement this rule exists to stop.
  */
 const desk = useReviewDesk()
+const mayNot = useNoSignOff()
 const inbox = desk.inbox()
 const finished = desk.finishedReviews()
 const listed = computed(() =>
@@ -116,12 +117,20 @@ const waitsOnYou = computed(() => action.value != null)
  * - **Nothing**, when the tab hands an act up, does not offer it, and the state's action
  *   would only lead back to this tab: a draft nothing can post has no sign-off, not a link
  *   to the page already open.
+ * - **The reason**, in place of a link to a sign-off, on a Mac that may not sign off.
  * - **The state's link** otherwise.
  */
-const actionShape = computed<'act' | 'link' | 'none'>(() => {
+const actionShape = computed<'act' | 'link' | 'why' | 'none'>(() => {
   if (props.act?.offered) return 'act'
   if (!action.value) return 'none'
   if (props.act && action.value.to === tabPath(review.value.id, props.tab)) return 'none'
+  if (mayNot.value && leadsToASignOff(state.value, repliesWaiting(props.detail))) {
+    /* These say it themselves, where their own buttons were. */
+    const saysIt = action.value.to === tabPath(review.value.id, props.tab)
+      || (props.tab === 'findings' && props.detail.findings.length > 0)
+      || (props.tab === 'replies' && repliesWaiting(props.detail).answer.length > 0)
+    return saysIt ? 'none' : 'why'
+  }
   return 'link'
 })
 
@@ -256,6 +265,10 @@ const tabs = computed(() =>
         {{ action.label }}
         <span aria-hidden="true">→</span>
       </NuxtLink>
+      <SignOffWhy
+        v-else-if="actionShape === 'why'"
+        class="no-action"
+      />
     </div>
 
     <nav
@@ -286,6 +299,10 @@ const tabs = computed(() =>
 </template>
 
 <style scoped>
+.no-action {
+  max-width: 36ch;
+}
+
 /*
  * **120px at 1,600, and measured.** Crumb 18, title 32, facts 24, a 4px gap, tabs 34 and
  * the rule under them: 113. `e2e/shell.spec.ts` fails a header that grows past 120.

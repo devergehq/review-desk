@@ -104,3 +104,23 @@ test('a page on a Mac that may not sign off can ask, and approves nothing', asyn
   expect(refused.status()).toBe(403)
   expect(await refused.text()).toContain('no_sign_off_right')
 })
+
+test('the reason stands where the sign-off was, and follows the right while the page is open', async ({ page }) => {
+  const signOff = page.getByRole('button', { name: 'Sign off and post' })
+  const reason = page.getByText('Laptop may not sign off. You can allow that in Millryte on the Mac with the records.')
+  await page.setExtraHTTPHeaders({ 'Millryte-Caller': FROM_LAPTOP })
+  await page.goto(`${serving.url}reviews/${reviewId}/draft`)
+  await expect(reason.first()).toBeVisible()
+  await expect(signOff).toHaveCount(0)
+  await picture(page, 'no-sign-off')
+
+  await page.setExtraHTTPHeaders({ 'Millryte-Caller': FROM_LAPTOP.replace('"sign_off":false', '"sign_off":true') })
+  await expect(signOff).toBeVisible({ timeout: 8_000 })
+  await expect(reason).toHaveCount(0)
+
+  /* Taken away again, and clicked before the page has asked. */
+  await page.setExtraHTTPHeaders({ 'Millryte-Caller': FROM_LAPTOP })
+  await signOff.click({ timeout: 2_000 }).catch(() => { /* It had just asked. */ })
+  await expect(reason.first()).toBeVisible()
+  await expect(signOff).toHaveCount(0, { timeout: 8_000 })
+})

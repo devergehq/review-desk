@@ -111,6 +111,7 @@ const note = ref('')
 const sendingBack = ref(false)
 const working = ref(false)
 const notice = ref<DeskNotice | null>(null)
+const mayNot = useNoSignOff()
 
 /*
  * Whether the developer is being asked why the rest is going to a ticket. Up here with the
@@ -624,6 +625,11 @@ function canSendBack(data: DraftDetail): boolean {
   return data.draft.status === 'ready' || data.draft.status === 'approved'
 }
 
+/** This Mac may not sign off, and there is something here that it otherwise could. */
+function refusedHere(data: DraftDetail): boolean {
+  return mayNot.value != null && data.draft.status !== 'posted'
+}
+
 function said(result: WriteResult): boolean {
   const done = noticeFor(result)
   notice.value = changedUnderneath
@@ -871,7 +877,7 @@ const signOffAct = computed<ActOnTab>(() => {
     press: approve,
     disabled: !data || decided(data) || dirty.value || working.value,
     working: working.value,
-    offered,
+    offered: offered && !mayNot.value,
     describedBy: dirty.value ? 'sign-off-why' : null,
   }
 })
@@ -1323,6 +1329,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                           id="draft-body"
                           v-model="editing"
                           class="rd-field"
+                          :readonly="mayNot != null"
                           rows="22"
                           spellcheck="false"
                         />
@@ -1343,7 +1350,9 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                             had nowhere to be drawn on a review nobody can sign off; that is
                             fixed in the aside, not here.
                           -->
+                          <SignOffWhy v-if="mayNot" />
                           <button
+                            v-else
                             type="button"
                             class="rd-btn rd-btn--primary"
                             :disabled="!dirty || working"
@@ -1432,7 +1441,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                     value the sign-off has always sent.
                   -->
                   <fieldset
-                    v-else
+                    v-else-if="!mayNot || decided(data)"
                     class="side-part verdict"
                     :disabled="decided(data)"
                   >
@@ -1591,8 +1600,10 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                       These stay on the record. There is no ticket to ask for: nothing will
                       act on this review.
                     </p>
+                    <!-- The foot of this column says why, unless the draft is posted and has none. -->
+                    <SignOffWhy v-else-if="mayNot && data.draft.status === 'posted' && data.nit_ticket.status === 'none'" />
                     <button
-                      v-else
+                      v-else-if="!mayNot || data.nit_ticket.status !== 'none'"
                       type="button"
                       class="rd-btn"
                       :disabled="data.nit_ticket.status !== 'none' || working"
@@ -1685,7 +1696,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                       </DeskNotice>
                     </div>
                     <DeskNotice
-                      v-if="dirty && !notForSigning(data)"
+                      v-if="dirty && !notForSigning(data) && !mayNot"
                       id="sign-off-why"
                       tone="problem"
                     >
@@ -1766,11 +1777,12 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                         :reread="reread"
                       />
                       <p
-                        v-if="signOffNote"
+                        v-if="signOffNote && (!mayNot || decided(data))"
                         class="rd-meta sign-off-note"
                       >
                         {{ signOffNote }}
                       </p>
+                      <SignOffWhy v-if="refusedHere(data)" />
                       <!--
                   **"Ticket what is left, and sign off" — one act, and a sign-off.**
 
@@ -1780,7 +1792,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                   is sometimes a refusal, and the two things it would do are already the two
                   buttons above it.
                 -->
-                      <template v-if="openFindings && !ticketingRest">
+                      <template v-if="openFindings && !ticketingRest && !refusedHere(data)">
                         <button
                           type="button"
                           class="link-act"
@@ -1814,6 +1826,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                         </p>
                         <div class="send-back-actions">
                           <button
+                            v-if="!mayNot"
                             type="button"
                             class="rd-btn rd-btn--primary"
                             :disabled="working"
@@ -1842,6 +1855,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                       -->
                       <template v-if="!sendingBack">
                         <button
+                          v-if="!refusedHere(data)"
                           type="button"
                           class="link-act"
                           :disabled="!canSendBack(data) || working"
@@ -1878,6 +1892,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                             buys the developer a refusal from the server.
                           -->
                           <button
+                            v-if="!mayNot"
                             type="button"
                             class="rd-btn rd-btn--primary"
                             :disabled="working || !canSendBack(data)"

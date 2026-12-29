@@ -41,6 +41,7 @@ const answer = computed(() => props.message.answer ?? null)
  * an `answer` that cites somewhere to put it; once taken, the line says which finding it is.
  */
 const desk = useReviewDesk()
+const mayNot = useNoSignOff()
 const turned = computed(() => turnedInto(props.message, props.source.findings))
 /*
  * Not offered once a suggestion on this answer has added a finding: the two would add the
@@ -159,7 +160,7 @@ const activity = computed(() => answer.value?.activity ?? [])
       </p>
 
       <p
-        v-if="turned || toFinding"
+        v-if="turned || (toFinding && !mayNot)"
         class="turn"
         data-testid="turn-into-a-finding"
       >

@@ -17,6 +17,7 @@ import type { Rule } from '~/types/desk'
 defineProps<{ rule: Rule, working?: boolean }>()
 
 const emit = defineEmits<{ retire: [], defer: [] }>()
+const mayNot = useNoSignOff()
 
 /*
  * The track in `act` mode: these are two things to do, not two states to be in. The board
@@ -42,6 +43,7 @@ function act(answer: string) {
       </p>
     </div>
     <DecisionTrack
+      v-if="!mayNot"
       mode="act"
       class="answers"
       :label="`What to do about ${rule.key}`"

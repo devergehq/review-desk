@@ -14,6 +14,9 @@ const props = defineProps<{ detail: ReviewDetail }>()
 
 const desk = useReviewDesk()
 const taken = computed(() => props.detail.taken ?? null)
+const mayNot = useNoSignOff()
+/* The desk's last answer, which is asked for more often than the review. */
+const refused = computed(() => (mayNot.value === undefined ? props.detail.release_refused : mayNot.value))
 
 /**
  * The taking the developer was asked about. When the page is read again and another one is
@@ -60,7 +63,7 @@ async function release() {
         title="The dispatcher that took it"
       >{{ dispatcher }}</span>
       <DeskButton
-        v-if="!asking && !detail.release_refused"
+        v-if="!asking && !refused"
         kind="secondary"
         @click="askedAbout = taken.id; said = null"
       >
@@ -69,14 +72,14 @@ async function release() {
     </div>
 
     <p
-      v-if="taken && detail.release_refused"
+      v-if="taken && refused"
       class="refused rd-note rd-measure"
     >
-      {{ detail.release_refused }}
+      {{ refused }}
     </p>
 
     <div
-      v-if="taken && asking && !detail.release_refused"
+      v-if="taken && asking && !refused"
       class="ask"
       role="group"
       aria-label="Release this review"

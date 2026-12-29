@@ -17,6 +17,9 @@ withDefaults(
 )
 const emit = defineEmits<{ confirm: [reason: string], cancel: [] }>()
 
+/* Every act it asks for needs the right to sign off. */
+const mayNot = useNoSignOff()
+
 const reason = ref('')
 const field = useTemplateRef<HTMLInputElement>('field')
 const problem = ref('')
@@ -24,6 +27,7 @@ const problem = ref('')
 onMounted(() => field.value?.focus())
 
 function confirm() {
+  if (mayNot.value) return
   /*
    * **Cleared first, because the last complaint is about the last press.** It was set on
    * a blank confirm and never cleared, so "A reason is required." survived the developer
@@ -60,6 +64,7 @@ function confirm() {
         @keyup.escape="emit('cancel')"
       >
       <button
+        v-if="!mayNot"
         type="button"
         class="rd-btn rd-btn--primary"
         :disabled="working"
@@ -76,6 +81,7 @@ function confirm() {
         Cancel
       </button>
     </div>
+    <SignOffWhy />
     <DeskNotice
       v-if="problem"
       :id="`${id}-problem`"

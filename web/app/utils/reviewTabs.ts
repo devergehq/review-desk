@@ -290,3 +290,12 @@ export function primaryAction(
       return null
   }
 }
+
+/**
+ * Whether the action above leads to something that needs the right to sign off -- DEV-2056. All
+ * do but reading a reply. A Mac without the right is shown the reason in its place.
+ */
+export function leadsToASignOff(state: ReviewState, waiting: RepliesWaiting): boolean {
+  return state === 'brief_ready' || state === 'draft_ready'
+    || (state === 'replies_in' && waiting.answer.length > 0)
+}

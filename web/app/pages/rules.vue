@@ -256,6 +256,8 @@ const defer = (id: number) => act(() => desk.deferRule(id, 60))
           </template>
         </template>
 
+        <!-- Once for the page: a list of rules does not say it on every rule. -->
+        <SignOffWhy v-if="data.proposed.length || data.stale.length" />
         <DeskSection
           v-if="data.proposed.length"
           heading="Proposed"

@@ -36,6 +36,7 @@ const props = defineProps<{
 }>()
 
 const desk = useReviewDesk()
+const mayNot = useNoSignOff()
 const router = useRouter()
 const reviewId = computed(() => props.source.review.id)
 const prompted = computed(() => ({ message: props.message.seq, suggestion: props.place }))
@@ -98,6 +99,10 @@ const filled = computed<string | null>(() => {
   return null
 })
 
+/* Accept that records nothing: it fills the question, or opens a page. The rest decide. */
+const acceptIsFree = props.suggestion.type === 'follow_up'
+  || (props.suggestion.type === 'add_to_draft' && !needsTheDraft)
+
 async function accept(): Promise<void> {
   if (working.value) return
   problem.value = null
@@ -154,7 +159,7 @@ function sayWhy(): void {
 }
 function sendWhy(): void {
   const said = why.value.trim()
-  if (said.length > 0) void dismiss(said)
+  if (said.length > 0 && !mayNot.value) void dismiss(said)
 }
 </script>
 
@@ -182,7 +187,7 @@ function sendWhy(): void {
         Open {{ added }}
       </NuxtLink>
       <button
-        v-else-if="answered.verdict === 'dismissed' && !answered.reason && !asking"
+        v-else-if="answered.verdict === 'dismissed' && !answered.reason && !asking && !mayNot"
         type="button"
         class="link say-why"
         @click="sayWhy"
@@ -207,6 +212,7 @@ function sendWhy(): void {
           @keydown.esc="asking = false"
         >
         <DeskButton
+          v-if="!mayNot"
           kind="quiet"
           :working="working"
           :disabled="why.trim().length === 0"
@@ -241,6 +247,7 @@ function sendWhy(): void {
       class="buttons"
     >
       <DeskButton
+        v-if="!mayNot || acceptIsFree"
         kind="primary"
         :working="working"
         working-label="Accepting"
@@ -250,6 +257,7 @@ function sendWhy(): void {
         {{ acceptLabel(suggestion, mode) }}
       </DeskButton>
       <DeskButton
+        v-if="!mayNot"
         kind="secondary"
         :disabled="working"
         :data-testid="`dismiss-${suggestion.type}`"

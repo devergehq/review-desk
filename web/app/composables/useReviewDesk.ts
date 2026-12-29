@@ -251,6 +251,9 @@ export type WriteResult
  * write's return value — and a screen that patched its own copy would drift from the
  * record it is a preview of.
  */
+/** How many changes were refused because this Mac may not sign off. The sign-in plugin asks then. */
+export const signOffsRefused = ref(0)
+
 async function write<T>(
   act: (to: DeskBackend) => Promise<T>,
   said: (made: T) => string,
@@ -271,7 +274,9 @@ async function write<T>(
     made = await act(await records())
   }
   catch (thrown) {
-    return { ok: false, error: asDeskError(thrown) }
+    const error = asDeskError(thrown)
+    if (error.code === 'no_sign_off_right') signOffsRefused.value += 1
+    return { ok: false, error }
   }
 
   if (refresh) await refreshEverything()
