@@ -299,8 +299,9 @@ const tabs = computed(() =>
 </template>
 
 <style scoped>
+/* Three lines, about as wide as the button: the title keeps its room and the header its height. */
 .no-action {
-  max-width: 36ch;
+  max-width: 23ch;
 }
 
 /*
