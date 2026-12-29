@@ -11,7 +11,7 @@ This repository is at the fourth slice: the store, the commands an agent session
 to record a review, the harvester that reads a posted review's outcomes back from GitHub,
 the dashboard's five screens, the local HTTP server that serves the JSON API and the
 dashboard from one binary, and **the dashboard reading and writing that API**. All
-thirty-nine of the contract's operations are answered, and the dashboard calls every one
+forty of the contract's operations are answered, and the dashboard calls every one
 it has a screen for — the two it does not are `GET /timings`, which no screen draws yet,
 and `GET /reviews/{id}/brief/problem-statement`, which a blind pass reads.
 
@@ -808,8 +808,8 @@ review-desk draft posted --review "$REVIEW" --github-review gh-review-3312
 
 **`review-desk post` is the one command that writes to GitHub** (DEV-1347), and the agent tool
 `review_post` is the same thing for a session with [the tools](#the-same-as-mcp-tools). It posts the
-approved draft itself, through the developer's existing `gh` login (Review Desk stores no
-GitHub token), and records the result:
+approved draft itself, or [a self-review](#a-self-review) that nobody has to approve, through the
+developer's existing `gh` login (Review Desk stores no GitHub token), and records the result:
 
 ```sh
 review-desk post "$REVIEW" --session "$SESSION_ID" --go-ahead-at 1763700000 \
@@ -843,6 +843,43 @@ may still be in flight. After that, the next `post` looks on the pull request fo
 carrying that attempt's tag. If it finds one, it records that review as posted and sends
 nothing. If not, it marks the attempt `failed` and posts afresh. Every attempt gets a new
 salt.
+
+##### A self-review
+
+**A review of the developer's own pull request goes out without a sign-off** (DEV-2124). It is
+feedback to themselves, GitHub takes nothing but a comment from the author, and somebody else
+still has to approve the pull request. For every other pull request nothing changes.
+
+- **GitHub alone says that it is one**: the account that `gh` posts as opened the pull request.
+  It is asked before the attempt and once more directly before the send. The two account ids
+  have to be there and be the same, and GitHub has to say so as well. No answer, a missing author
+  or another account means somebody else's, and then the sign-off is needed. No argument, tool or
+  stored field can say it.
+- **It is always sent as `COMMENT`**, also when the developer signed the draft off as something
+  else.
+- **It goes out only as it was written**, for the commit that the pull request is at, and with
+  the session's report that the review linter passed. Review Desk does not run the linter itself.
+  The session names the commit that it read (`commit` in `review_draft`, `--commit` in
+  `draft put`), and a draft for another commit is refused. The record keeps the commit and a hash of the text that a session last
+  wrote. After an edit, a decision or a new commit the session writes the draft once more. A draft
+  from before migration 36 has neither, so it has to be written once more as well.
+- **It is refused when its text or a comment on the code has something private in it**: a path
+  under `/Users`, `/home`, `/Volumes` or `C:\Users`, a link to a Claude Code session, a private IPv4
+  or IPv6 address, a computer's name ending in `.local`, or a secret as an evidence run is searched
+  for them. These are fixed shapes, so `~/…` and other names are not found. They do not replace a
+  person's look.
+- **Its screenshots go along, and nothing reads them.** The search above reads text only, so what a
+  picture shows is for the session to look at. They go to the `pr-assets` branch after the last look
+  at whose the pull request is. When the review does not go out, they are taken off again with one
+  more commit, so the branch's history still has them. When it is not known whether the review is
+  up, they stay.
+- **The record says that nobody signed it off**: `basis=self` in the tag, `self_review` on the
+  draft, and no approver and no time of approval. The database refuses anything else.
+
+The refusals are `whose_unknown`, `not_own_any_more` and `self_review_stopped`, which says what
+to repair.
+
+##### When the answer is lost
 
 **No earlier attempt can still send by then.** `gh` is killed after 60 seconds, by a small
 process of its own, so also when Review Desk itself was killed meanwhile, and at the latest 110
@@ -1323,10 +1360,11 @@ the commands take one thing at a time:
 A list is recorded whole or not at all, and the same call again records nothing twice. An
 argument a tool does not have is refused, however deep it is nested, and nothing is done.
 
-**`review_post` posts only the draft that the developer approved** (DEV-2072), through the same
+**`review_post` posts only the draft that the developer approved** (DEV-2072), or a review of
+their own pull request ([a self-review](#a-self-review)), through the same
 function as [`review-desk post`](#posting-through-review-desk), so everything the command refuses
 it refuses. The approval on the page is the go-ahead: the tool takes only the review and the
-session that posts, and its posts are `basis=desk`.
+session that posts, and its posts are `basis=desk`, or `basis=self` for a self-review.
 
 **No tool confirms, approves, decides or answers for the developer.** `crates/cli/tests/mcp.rs` holds
 that in two ways: it reads the tools' source for the functions that would, and it calls every
@@ -1562,7 +1600,8 @@ disagree are two writes that eventually will, and that is not hypothetical: DEV-
 a screen reading "2 Understand · waiting on you" under a brief the developer had just
 confirmed.
 
-**The one exception to the sign-off rule is named, not hidden.** An agent may record a
+**The two exceptions to the sign-off rule are named, not hidden.** A review of the developer's own
+pull request is posted without one, as a comment: see [a self-review](#a-self-review). And an agent may record a
 brief as needing no confirmation, which settles layer 2 without the developer — see
 [A brief that needs no confirmation](#a-brief-that-needs-no-confirmation). It can only be
 set on the first write, the reason is required, and `work list` marks it `waived`.
@@ -2336,7 +2375,7 @@ cargo test -p review-desk-server --lib link -- --ignored
 
 ### Which operations are answered
 
-**All thirty-nine**, and the dashboard calls every one it has a screen for. One GET per
+**All forty**, and the dashboard calls every one it has a screen for. One GET per
 screen, and every write the five screens make.
 
 **The three evidence reads (DEV-1550)** are `GET /reviews/{id}/evidence` (the runs, newest
@@ -2519,6 +2558,7 @@ the next change is a new entry.
 | 31 | `finding_evidence_ids`: the evidence items a finding cites, `E-12`, in order. A carry copies them |
 | 32 | `repository_settings`: what Review Desk is told about a repository, one row each. So far the `pr-assets` folder style, `pr` or `ticket`; no row is `pr` |
 | 35 | A third style for `repository_settings`, `link`: the repository takes no images, and a finding links the evidence page |
+| 36 | Self-reviews (DEV-2124): `drafts` and `posted_tags` are rebuilt, so that a posted draft may have no approver if it says that it is a self-review and is a comment, and a tag may have the basis `self`. New in `drafts`: `self_review`, `written_at_head` and `written_sha256` |
 
 A brief written before migration 5 requires confirmation, which is the only honest
 backfill: it was written under a rule that said the developer confirms, and defaulting it

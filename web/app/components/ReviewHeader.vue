@@ -70,6 +70,9 @@ const ticket = computed(() => ticketUrl(review.value.ticket_url))
  * that changes under the reader's eye is the disagreement this rule exists to stop.
  */
 const desk = useReviewDesk()
+/** Whether this is a review of the developer's own pull request. Nothing until GitHub says so. */
+const selfReview = desk.whose(props.detail.review.id)
+const isSelfReview = computed(() => selfReview.data.value?.whose === 'yours')
 const inbox = desk.inbox()
 const finished = desk.finishedReviews()
 const listed = computed(() =>
@@ -94,7 +97,7 @@ const action = computed(() =>
         review.value.id,
         state.value,
         repliesWaiting(props.detail),
-        { round: review.value.round, head: review.value.head_sha },
+        { round: review.value.round, head: review.value.head_sha, selfReview: isSelfReview.value },
       )
     : null)
 
@@ -130,7 +133,7 @@ const signingOff = computed(() => primaryAction(
   review.value.id,
   'draft_ready',
   [],
-  { round: review.value.round, head: review.value.head_sha },
+  { round: review.value.round, head: review.value.head_sha, selfReview: isSelfReview.value },
 ))
 
 /**
@@ -206,6 +209,13 @@ const tabs = computed(() =>
         </h1>
 
         <p class="facts rd-meta">
+          <DeskPill
+            v-if="isSelfReview"
+            tone="ink"
+            data-testid="self-review"
+          >
+            Self-review
+          </DeskPill>
           <DeskPill
             v-if="settled"
             :tone="waitsOnYou ? 'go-quiet' : 'quiet'"

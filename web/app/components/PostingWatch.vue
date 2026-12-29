@@ -19,6 +19,7 @@ import type { Draft, Instant, Review } from '~/types/desk'
  * | signed off | how long ago, when anything last wrote to the review, that an agent posts it |
  * | signed off, and {@link POSTED_WITHIN_SECONDS} gone | that the session may not be running, and what the developer can do |
  * | posted | when, as which event, how long it took, and where the review is on GitHub |
+ * | posted as a self-review | that too, and that nobody signed it off (DEV-2124) |
  * | sent back after a sign-off | that the sign-off is taken back and the draft is with the session |
  *
  * **It cannot say whether the session is alive, and it says so rather than guessing.**
@@ -707,6 +708,11 @@ const noAnchorSentence = computed(
       <FactRow
         label="Posted as"
         :value="postedAs"
+      />
+      <FactRow
+        v-if="draft.self_review"
+        label="Signed off"
+        value="No, a self-review"
       />
       <FactRow
         v-if="tookToPost"

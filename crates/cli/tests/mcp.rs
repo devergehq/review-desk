@@ -17,6 +17,32 @@ use review_desk_store::{
 };
 use serde_json::{json, Value};
 
+/// A `gh` that says somebody else opened every pull request, and does nothing else. **Never the
+/// `gh` of whoever runs the tests**: `review_post` asks GitHub whose a ready draft is (DEV-2124).
+fn somebody_elses(desk: &Desk) -> PathBuf {
+    let dir = desk.dir().join("gh-of-the-test");
+    std::fs::create_dir_all(&dir).unwrap();
+    let answer = json!({ "data": {
+        "viewer": { "login": "patrick", "databaseId": 11 },
+        "repository": { "pullRequest": {
+            "headRefOid": "aaaa111",
+            "viewerDidAuthor": false,
+            "author": { "login": "somebody", "databaseId": 22 },
+        } },
+    } });
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in 'api graphql'*) echo '{answer}'; exit 0;; esac\nexit 1\n"
+    );
+    std::fs::write(dir.join("gh"), script).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let runs = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(dir.join("gh"), runs).unwrap();
+    }
+    dir
+}
+
 /// Send these messages to one `review-desk mcp`, and hand back its answers.
 fn talk(desk: &Desk, rulebook: Option<&Path>, messages: &[String]) -> Vec<Value> {
     let mut command = desk.command();
@@ -24,6 +50,7 @@ fn talk(desk: &Desk, rulebook: Option<&Path>, messages: &[String]) -> Vec<Value>
         command.env("REVIEW_DESK_RULEBOOK", rulebook);
     }
     let output = command
+        .env("PATH", somebody_elses(desk))
         .arg("mcp")
         .write_stdin(messages.join("\n") + "\n")
         .assert()
@@ -1219,4 +1246,23 @@ fn a_long_answer_comes_in_parts_that_join_up() {
     }
     let whole: Value = serde_json::from_str(&whole).expect("the parts make one document");
     assert_eq!(whole["findings"].as_array().unwrap().len(), 5);
+}
+
+/// The session names the commit that it read. For another one than the round is at, nothing is
+/// written (DEV-2124).
+#[test]
+fn a_draft_for_another_commit_is_refused() {
+    let desk = Desk::new();
+    let id = a_review(&desk);
+    let draft = |text: &str, commit: &str| {
+        let blocks = json!([{ "kind": "prose", "text": text }]);
+        json!({ "review": id, "blocks": blocks, "commit": commit })
+    };
+    done(&desk, "review_draft", draft("Read at aaaa111.", "aaaa111"));
+    open_review(&desk, "acme/portal", "7", "bbbb222");
+    let held = desk.store().get_draft(id).unwrap();
+    let said = refused(&desk, "review_draft", draft("Another text.", "aaaa111"));
+    assert!(said.contains("bbbb222"), "{said}");
+    assert_eq!(desk.store().get_draft(id).unwrap(), held);
+    done(&desk, "review_draft", draft("Another text.", "bbbb222"));
 }

@@ -149,14 +149,19 @@ pub enum StoreError {
     /// be posted (DEV-2072).
     #[error(
         "review {review_id} is on GitHub as review {github_review_id}, sent before its approval \
-         ended, so nothing would come of {act}. Edit the review on GitHub, or wait for the next commit, \
-         which starts a new round"
+         ended, or its draft or commit changed, so nothing would come of {act}. Edit the review \
+         on GitHub, or wait for another commit, which starts a new round"
     )]
     OlderOnGithub {
         review_id: i64,
         github_review_id: String,
         act: &'static str,
     },
+
+    /// A review of the user's own pull request is not fit to go out without a sign-off
+    /// (DEV-2124). `why` says what the session can repair.
+    #[error("review {review_id} is a self-review and cannot go out without a sign-off: {why}")]
+    SelfReviewStopped { review_id: i64, why: String },
 
     /// A review that is not dismissed cannot be brought back.
     #[error("review {review_id} is not dismissed, so there is nothing to bring back")]
@@ -440,6 +445,7 @@ impl StoreError {
             StoreError::FinishedReview { .. } => "finished_review",
             StoreError::SupersededRound { .. } => "superseded_round",
             StoreError::OlderOnGithub { .. } => "older_on_github",
+            StoreError::SelfReviewStopped { .. } => "self_review_stopped",
             StoreError::NotDismissed { .. } => "not_dismissed",
             StoreError::ReviewStarted { .. } => "review_started",
             StoreError::ShownMoved { .. } => "changed_since_shown",
@@ -482,6 +488,7 @@ impl StoreError {
                 | StoreError::FinishedReview { .. }
                 | StoreError::SupersededRound { .. }
                 | StoreError::OlderOnGithub { .. }
+                | StoreError::SelfReviewStopped { .. }
                 | StoreError::NotDismissed { .. }
                 | StoreError::ReviewStarted { .. }
                 | StoreError::ShownMoved { .. }

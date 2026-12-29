@@ -165,6 +165,17 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('a posted self-review', () => {
+  it('says that nobody signed it off, and an ordinary one does not', async () => {
+    const posted = { status: 'posted' as const, event: 'comment' as const, posted_at: SIGNED_OFF_AT }
+    const own = await watching({ draft: draft({ ...posted, approved_at: null, self_review: true }) })
+    expect(own.text()).toContain('No, a self-review')
+    expect(own.text()).not.toContain('Taken to post')
+    const other = await watching({ draft: draft(posted) })
+    expect(other.text()).not.toContain('self-review')
+  })
+})
+
 describe('while a signed-off draft is waiting', () => {
   it('re-reads the review on a timer, with nothing reloaded', async () => {
     const page = await watching()

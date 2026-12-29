@@ -23,7 +23,7 @@ use crate::model::{
     NewDraft, NewDraftSection, OutcomeKind, Severity, Timestamp,
 };
 use crate::write::Write;
-use crate::Store;
+use crate::{same_commit, Store};
 
 /// One version of a draft.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -818,6 +818,45 @@ impl Store {
             came_back: let_through.came_back,
             not_in: let_through.not_in,
         })
+    }
+
+    /// [`Store::put_draft_from_session`], for a session that says which commit it read.
+    ///
+    /// Refused when the round is at another one: a harvest moves a round without telling the
+    /// session. **Without a commit the draft is kept, and cannot go out as a self-review**,
+    /// because the round's own commit would be a guess about what was read (DEV-2124).
+    pub fn put_draft_written_for(
+        &self,
+        review_id: i64,
+        new: NewDraft,
+        after_edit: Option<i64>,
+        commit: Option<&str>,
+    ) -> Result<WrittenDraft> {
+        let commit = commit.map(str::trim).filter(|commit| !commit.is_empty());
+        let write = Write::begin(&self.conn)?;
+        if let Some(commit) = commit {
+            let head = self.get_review(review_id)?.head_sha;
+            // One letter would match too much to say what was read.
+            if commit.len() < 7 || !same_commit(commit, &head) {
+                return Err(StoreError::InvalidValue {
+                    field: "commit",
+                    value: commit.to_string(),
+                    expected: format!(
+                        "{head}, the commit that the review is at now, or at least seven \
+                         characters of it. Look at it before you write the draft"
+                    ),
+                });
+            }
+        }
+        let written = self.put_draft_from_session(review_id, new, after_edit)?;
+        if commit.is_none() {
+            self.conn.execute(
+                "UPDATE drafts SET written_at_head = NULL WHERE review_id = ?1",
+                params![review_id],
+            )?;
+        }
+        write.commit()?;
+        Ok(written)
     }
 
     /// Refuse a draft that leaves out a finding the developer kept or replaces words they gave

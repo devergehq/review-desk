@@ -95,6 +95,11 @@ pub enum DraftCommand {
         /// rewrote.
         #[arg(long = "after-edit", value_name = "VERSION")]
         after_edit: Option<i64>,
+        /// The commit of the pull request that you read. Refused when the review is at another
+        /// one by now. A review of the developer's own pull request goes out without a sign-off
+        /// only when this was given.
+        #[arg(long, value_name = "SHA")]
+        commit: Option<String>,
     },
 
     /// Print the draft, its status, and the event chosen once it is approved.
@@ -178,6 +183,7 @@ pub fn run(command: &DraftCommand) -> Result<Report> {
             lint,
             drafting,
             after_edit,
+            commit,
         } => {
             if file.is_none() && sections.is_none() {
                 return Err(CliError::bad_input(
@@ -206,7 +212,7 @@ pub fn run(command: &DraftCommand) -> Result<Report> {
 
             let store = Store::open_default()?;
             let blocks = sections.is_some();
-            let written = store.put_draft_from_session(
+            let written = store.put_draft_written_for(
                 *review,
                 NewDraft {
                     body,
@@ -219,6 +225,7 @@ pub fn run(command: &DraftCommand) -> Result<Report> {
                     sections,
                 },
                 *after_edit,
+                commit.as_deref(),
             )?;
             let stored = written.draft;
             let held = store.draft_sections(*review)?;
@@ -391,6 +398,11 @@ fn show_lines(draft: &Draft) -> String {
 
     match (&draft.event, draft.approved_at) {
         (Some(event), Some(at)) => lines.push(format!("  post as: {event} (approved at {at})")),
+        (Some(event), None) if draft.self_review => {
+            lines.push(format!(
+                "  posted as: {event} (a self-review, without a sign-off)"
+            ));
+        }
         // The database refuses an approved draft with no event, so this says what is
         // true rather than unwrapping something that cannot be absent.
         _ => lines.push("  post as: not approved yet".to_string()),

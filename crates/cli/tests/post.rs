@@ -21,6 +21,9 @@ use tempfile::TempDir;
 ///
 /// Asked for the pull request itself, it answers from `head` and writes a line to `looks`, not
 /// to `calls`. A post or a look waits for as long as `hold-post` or `hold-look` exists.
+///
+/// Asked whose the pull request is, it answers from `whose`, and from the second question on
+/// from `whose-then` if that is there. Without either it fails, as a `gh` with no answer does.
 struct FakeGh {
     dir: TempDir,
 }
@@ -35,6 +38,10 @@ impl FakeGh {
             format!(
                 "#!/bin/sh\n\
                  hold() {{ n=0; while [ -f \"$1\" ] && [ $n -lt 300 ]; do /bin/sleep 0.1; n=$((n+1)); done; }}\n\
+                 case \"$*\" in 'api graphql'*)\n\
+                 echo asked >> '{here}/asks'; n=$(/usr/bin/wc -l < '{here}/asks')\n\
+                 if [ $n -gt 1 ] && [ -f '{here}/whose-then' ]; then /bin/cat '{here}/whose-then'; exit 0; fi\n\
+                 /bin/cat '{here}/whose' || exit 1; exit 0;; esac\n\
                  case \"$*\" in */reviews*) ;; 'api repos/'*/pulls/*)\n\
                  echo \"$@\" >> '{here}/looks'; hold '{here}/hold-look'\n\
                  if [ -f '{here}/look-fails' ]; then /bin/cat '{here}/look-fails' >&2; exit 1; fi\n\
@@ -57,6 +64,8 @@ impl FakeGh {
         let gh = FakeGh { dir };
         gh.answer(r#"{"id": 4140231301, "state": "CHANGES_REQUESTED"}"#);
         gh.head(Some("9535132"));
+        // Somebody else's, as in every test that does not say otherwise.
+        gh.whose(&whose_is(Some(SOMEBODY), PATRICK, false, "9535132"));
         gh
     }
 
@@ -70,6 +79,29 @@ impl FakeGh {
             }
             None => std::fs::remove_file(file).unwrap(),
         }
+    }
+
+    /// What GitHub says about whose the pull request is, from now on.
+    fn whose(&self, answer: &Value) {
+        std::fs::write(self.dir.path().join("whose"), answer.to_string()).unwrap();
+    }
+
+    /// GitHub does not answer that question any more.
+    fn whose_is_silent(&self) {
+        std::fs::remove_file(self.dir.path().join("whose")).unwrap();
+    }
+
+    /// What it says from the second question on: the one directly before the send.
+    fn whose_then(&self, answer: &Value) {
+        std::fs::write(self.dir.path().join("whose-then"), answer.to_string()).unwrap();
+    }
+
+    /// How often it was asked whose the pull request is.
+    fn asks(&self) -> usize {
+        std::fs::read_to_string(self.dir.path().join("asks"))
+            .unwrap_or_default()
+            .lines()
+            .count()
     }
 
     /// How often it was asked for the pull request.
@@ -1045,6 +1077,10 @@ fn nothing_said_after_the_send_is_untrue() {
     let _ = approve_again(&desk, review, "A NEW TEXT.");
     let said = tool_refuses(&desk, &gh, review);
     assert!(said.contains(ON_GITHUB), "{said}");
+    // Also when GitHub does not say whose the pull request is (DEV-2124).
+    gh.whose_is_silent();
+    let said = tool_refuses(&desk, &gh, review);
+    assert!(said.contains(ON_GITHUB), "{said}");
     let draft = desk.store().get_draft(review).unwrap();
     assert_ne!(draft.status, DraftStatus::Posted);
     assert!(!gh.payload()["body"]
@@ -1352,4 +1388,493 @@ mod allele {
         let done = document(&post(&desk, &gh, review, &Some(socket)).assert().success());
         assert_eq!(done["posted"]["basis"], "desk", "{done}");
     }
+}
+
+// -- a review of the user's own pull request (DEV-2124) -----------------------------
+
+const PATRICK: (i64, &str) = (11, "patrick");
+const SOMEBODY: (i64, &str) = (22, "somebody");
+
+/// What `gh` prints when asked whose the pull request is.
+fn whose_is(
+    author: Option<(i64, &str)>,
+    account: (i64, &str),
+    says_own: bool,
+    head: &str,
+) -> Value {
+    let person = |(id, login): (i64, &str)| serde_json::json!({ "login": login, "databaseId": id });
+    serde_json::json!({ "data": {
+        "viewer": person(account),
+        "repository": { "pullRequest": {
+            "headRefOid": head,
+            "viewerDidAuthor": says_own,
+            "author": author.map(person),
+        } },
+    } })
+}
+
+/// The user's own pull request, at `head`.
+fn own_at(head: &str) -> Value {
+    whose_is(Some(PATRICK), PATRICK, true, head)
+}
+
+fn linted(body: &str, passes: Option<bool>) -> NewDraft {
+    NewDraft {
+        lint: Some(review_desk_store::DraftLint {
+            passes,
+            ..Default::default()
+        }),
+        ..NewDraft::ready(body)
+    }
+}
+
+/// A review with a draft that is ready, passed the linter, and that nobody signed off.
+fn ready(desk: &Desk) -> i64 {
+    let review = approved(desk);
+    let store = desk.store();
+    let shown = store.draft_shown(review).unwrap();
+    store.send_back_draft(review, "again", &shown).unwrap();
+    store
+        .put_draft(review, linted("The approach fits the ticket.", Some(true)))
+        .unwrap();
+    review
+}
+
+fn nothing_went_out(desk: &Desk, gh: &FakeGh, review: i64) {
+    assert!(gh.calls().is_empty(), "sent: {:?}", gh.calls());
+    let store = desk.store();
+    assert_ne!(store.get_draft(review).unwrap().status, DraftStatus::Posted);
+    assert!(store
+        .posted_tags(review)
+        .unwrap()
+        .iter()
+        .all(|row| row.status == PostedTagStatus::Failed));
+}
+
+#[test]
+fn a_self_review_goes_out_as_a_comment_and_says_that_nobody_signed_it_off() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = ready(&desk);
+
+    let done = by_tool(&desk, &gh, review);
+    assert_eq!(done["posted"], true);
+    assert_eq!(done["event"], "comment");
+    assert!(done["self_review"].is_string(), "{done}");
+    let sent = gh.payload();
+    assert_eq!(sent["event"], "COMMENT");
+    assert_eq!(sent["commit_id"], "9535132");
+    assert!(sent["body"].as_str().unwrap().contains(" basis=self "));
+    assert_eq!(gh.asks(), 2, "asked again directly before the send");
+
+    let draft = desk.store().get_draft(review).unwrap();
+    assert_eq!(draft.status, DraftStatus::Posted);
+    assert!(draft.self_review);
+    assert_eq!(draft.event, Some(ReviewEvent::Comment));
+    assert_eq!((draft.approved_at, draft.approved_by), (None, None));
+    let row = &desk.store().posted_tags(review).unwrap()[0];
+    assert_eq!(row.basis, review_desk_store::PostBasis::SelfReview);
+    assert!(row.statement.contains("review-desk/self-review@1"));
+
+    // Sent twice.
+    let said = tool_refuses(&desk, &gh, review);
+    assert!(said.contains("already posted"), "{said}");
+    assert_eq!(gh.calls().len(), 1);
+}
+
+#[test]
+fn the_command_posts_a_self_review_without_a_go_ahead() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = ready(&desk);
+    let done = document(
+        &desk
+            .command()
+            .env("PATH", gh.dir.path())
+            .env("HOME", desk.dir())
+            .args([
+                "post",
+                &review.to_string(),
+                "--session",
+                "session-1",
+                "--json",
+            ])
+            .assert()
+            .success(),
+    );
+    assert_eq!(done["posted"]["basis"], "self", "{done}");
+}
+
+/// Whatever is not GitHub's plain "this is yours" needs the sign-off.
+#[test]
+fn any_doubt_about_whose_it_is_needs_the_sign_off() {
+    let mut no_id = own_at("9535132");
+    no_id["data"]["repository"]["pullRequest"]["author"] =
+        serde_json::json!({ "login": "patrick" });
+    let zero = (0, "patrick");
+    let cases = [
+        (
+            "somebody else's",
+            whose_is(Some(SOMEBODY), PATRICK, false, "9535132"),
+        ),
+        (
+            "gh is another account",
+            whose_is(Some(PATRICK), SOMEBODY, false, "9535132"),
+        ),
+        (
+            "the author is gone",
+            whose_is(None, PATRICK, true, "9535132"),
+        ),
+        ("the author has no id", no_id),
+        (
+            "the ids are empty",
+            whose_is(Some(zero), zero, true, "9535132"),
+        ),
+        (
+            "only GitHub's word",
+            whose_is(Some(SOMEBODY), PATRICK, true, "9535132"),
+        ),
+        (
+            "only the ids",
+            whose_is(Some(PATRICK), PATRICK, false, "9535132"),
+        ),
+    ];
+    for (what, answer) in cases {
+        let desk = Desk::new();
+        let gh = FakeGh::new();
+        gh.whose(&answer);
+        let review = ready(&desk);
+        let said = tool_refuses(&desk, &gh, review);
+        assert!(said.contains("has not approved"), "{what}: {said}");
+        nothing_went_out(&desk, &gh, review);
+    }
+
+    // No answer, and one that cannot be read.
+    for answer in [None, Some(serde_json::json!({ "data": null }))] {
+        let desk = Desk::new();
+        let gh = FakeGh::new();
+        match &answer {
+            Some(answer) => gh.whose(answer),
+            None => gh.whose_is_silent(),
+        }
+        let review = ready(&desk);
+        let said = tool_refuses(&desk, &gh, review);
+        assert!(said.contains("did not say whether"), "{answer:?}: {said}");
+        assert!(!said.contains("viewer {"), "the query is in it: {said}");
+        nothing_went_out(&desk, &gh, review);
+    }
+}
+
+#[test]
+fn a_self_review_that_is_not_one_any_more_before_the_send_stops() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    gh.whose_then(&whose_is(Some(PATRICK), SOMEBODY, false, "9535132"));
+    let review = ready(&desk);
+    let said = tool_refuses(&desk, &gh, review);
+    assert!(said.contains("no longer says"), "{said}");
+    nothing_went_out(&desk, &gh, review);
+}
+
+#[test]
+fn a_new_commit_stops_a_self_review_until_the_draft_is_written_again() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("aaaaaaa1"));
+    let review = ready(&desk);
+    let said = tool_refuses(&desk, &gh, review);
+    assert!(said.contains("new commit"), "{said}");
+    nothing_went_out(&desk, &gh, review);
+
+    // The round has moved to that commit, and the draft is still ready. It is not sent.
+    assert_eq!(
+        desk.store().get_draft(review).unwrap().status,
+        DraftStatus::Ready
+    );
+    let said = tool_refuses(&desk, &gh, review);
+    assert!(said.contains("was written for commit"), "{said}");
+    nothing_went_out(&desk, &gh, review);
+
+    desk.store()
+        .put_draft(review, linted("Read again.", Some(true)))
+        .unwrap();
+    assert_eq!(by_tool(&desk, &gh, review)["posted"], true);
+}
+
+#[test]
+fn a_self_review_needs_the_linter_and_no_private_text() {
+    let cases = [
+        (linted("Fine.", Some(false)), "did not pass"),
+        (linted("Fine.", None), "no result of the review linter"),
+        (NewDraft::ready("Fine."), "no result of the review linter"),
+        (
+            linted("Fine.\nSee /Users/someone/x.rs", Some(true)),
+            "line 2 of the review's text has a path on this computer",
+        ),
+        (
+            linted(
+                &format!("Fine.\nuse ghp_{}", "someone0".repeat(5)),
+                Some(true),
+            ),
+            "line 2 of the review's text has",
+        ),
+    ];
+    for (draft, says) in cases {
+        let desk = Desk::new();
+        let gh = FakeGh::new();
+        gh.whose(&own_at("9535132"));
+        let review = ready(&desk);
+        desk.store().put_draft(review, draft).unwrap();
+        let said = tool_refuses(&desk, &gh, review);
+        assert!(said.contains(says), "{says}: {said}");
+        assert!(!said.contains("someone"), "it repeats the text: {said}");
+        nothing_went_out(&desk, &gh, review);
+    }
+}
+
+/// A comment on the code goes out as well as the text, so it is searched as well.
+#[test]
+fn a_comment_on_the_code_is_searched_for_private_text() {
+    let token = format!("ghp_{}", "someone0".repeat(5));
+    for (text, stops) in [
+        ("See /Users/someone/x.rs", true),
+        (token.as_str(), true),
+        ("Fine.", false),
+    ] {
+        let desk = Desk::new();
+        let gh = FakeGh::new();
+        gh.whose(&own_at("a1b2c3d"));
+        let review = common::open_review(&desk, "acme/portal", "412", "a1b2c3d");
+        desk.command()
+            .args(["finding", "add", "--review", &review, "--file", "-"])
+            .write_stdin(
+                r#"{"lens":"error handling","severity":"should","claim":"finding 1",
+                    "title":"Finding 1","file":"app/Export.php","line":40,"line_sha":"a1b2c3d",
+                    "flagged_line":40,"hunk":{"file":"app/Export.php","start_line":39,"lines":[
+                    {"marker":"unchanged","text":"    {"},
+                    {"marker":"added","text":"        return $r;"}]}}"#,
+            )
+            .assert()
+            .success();
+        let review: i64 = review.parse().unwrap();
+        let store = desk.store();
+        let blocks = vec![
+            review_desk_store::NewDraftSection::prose("One finding."),
+            review_desk_store::NewDraftSection::finding(1, "Finding 1", text),
+        ];
+        let draft = NewDraft {
+            lint: linted("", Some(true)).lint,
+            ..NewDraft::composed(blocks)
+        };
+        store.put_draft(review, draft).unwrap();
+        assert_eq!(store.draft_threads(review).unwrap().len(), 1);
+
+        if !stops {
+            by_tool(&desk, &gh, review);
+            continue;
+        }
+        let said = tool_refuses(&desk, &gh, review);
+        assert!(said.contains("of the comment on F1 has"), "{said}");
+        assert!(!said.contains("someone"), "it repeats the text: {said}");
+        nothing_went_out(&desk, &gh, review);
+    }
+}
+
+/// What an agent hears about a draft that is not ready says nothing about whose it is, because
+/// GitHub was not asked.
+#[test]
+fn a_draft_that_is_not_ready_is_not_called_somebody_elses() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = ready(&desk);
+    desk.store()
+        .put_draft(review, NewDraft::drafting("Half of it."))
+        .unwrap();
+    let said = tool_refuses(&desk, &gh, review);
+    assert!(said.contains("is not finished"), "{said}");
+    assert!(!said.contains("not of their own"), "{said}");
+    assert_eq!(gh.asks(), 0);
+
+    // Signed off on the own pull request, and a new commit took that off.
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("aaaaaaa1"));
+    let review = approved(&desk);
+    for _ in 0..2 {
+        let said = tool_refuses(&desk, &gh, review);
+        assert!(said.contains("was taken off"), "{said}");
+        assert!(said.contains("write the draft again"), "{said}");
+        assert!(said.contains("If it is somebody else's"), "{said}");
+    }
+    nothing_went_out(&desk, &gh, review);
+}
+
+/// A commit during the send is told as a commit, at once and in every call after it.
+#[test]
+fn a_commit_during_the_send_of_a_self_review_is_told_as_one() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = ready(&desk);
+    let commit = || {
+        desk.store()
+            .open_review("devergehq/locus", 64, "bbbbbbb2")
+            .unwrap();
+    };
+    let said = gh.meanwhile("post", commit, || tool_refuses(&desk, &gh, review));
+    assert!(said.contains("is on GitHub"), "{said}");
+    assert!(said.contains("got a new commit"), "{said}");
+    assert!(!said.contains("sent back"), "{said}");
+    assert!(said.contains("wait for another commit"), "{said}");
+
+    desk.store()
+        .put_draft(review, linted("Again.", Some(true)))
+        .unwrap();
+    gh.whose(&own_at("bbbbbbb2"));
+    let said = tool_refuses(&desk, &gh, review);
+    assert!(said.contains("its draft or the commit changed"), "{said}");
+    assert_eq!(gh.calls().len(), 1, "{:?}", gh.calls());
+}
+
+/// Signed off while it is being sent: it is held to that sign-off, and the record and the answer
+/// say so. It still goes out as a comment.
+#[test]
+fn a_self_review_signed_off_during_the_send_keeps_the_sign_off() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = ready(&desk);
+    let sign = || {
+        let store = desk.store();
+        let shown = store.draft_shown(review).unwrap();
+        store
+            .approve_draft(
+                review,
+                ReviewEvent::RequestChanges,
+                Actor::Developer,
+                &shown,
+            )
+            .unwrap();
+    };
+    let done = gh.meanwhile("post", sign, || by_tool(&desk, &gh, review));
+    assert_eq!(done["event"], "comment", "{done}");
+    let said = done["self_review"].as_str().unwrap();
+    assert!(said.contains("They approved it"), "{done}");
+    let draft = desk.store().get_draft(review).unwrap();
+    assert_eq!(draft.status, DraftStatus::Posted);
+    assert_eq!(draft.approved_by, Some(Actor::Developer));
+    assert!(!draft.self_review);
+    assert_eq!(gh.payload()["event"], "COMMENT");
+}
+
+#[test]
+fn the_command_shows_that_nobody_signed_a_self_review_off() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = ready(&desk);
+    by_tool(&desk, &gh, review);
+    let shown = desk.run(&["draft", "show", "--review", &review.to_string()]);
+    assert!(
+        shown.contains("posted as: comment (a self-review, without a sign-off)"),
+        "{shown}"
+    );
+    assert!(!shown.contains("not approved yet"), "{shown}");
+}
+
+#[test]
+fn a_self_review_is_not_posted_in_safe_mode_or_after_a_send_back() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = ready(&desk);
+    let given = serde_json::json!({ "review": review, "session": "session-1" });
+    let (said, failed) = tool_with(mcp(&desk, &gh).env("MILLRYTE_SAFE_MODE", "1"), &given);
+    assert!(failed, "{said}");
+    assert_eq!(gh.asks(), 0);
+
+    send_back(&desk, review);
+    tool_refuses(&desk, &gh, review);
+    assert_eq!(gh.asks(), 0, "a draft that cannot go out asks nothing");
+    nothing_went_out(&desk, &gh, review);
+}
+
+/// Signed off as a request for changes or an approval, on the user's own pull request: GitHub
+/// takes neither from the author, so it goes out as a comment and keeps the sign-off.
+#[test]
+fn a_signed_off_draft_on_the_own_pull_request_goes_out_as_a_comment() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = approved(&desk);
+    by_tool(&desk, &gh, review);
+    assert_eq!(gh.payload()["event"], "COMMENT");
+    let draft = desk.store().get_draft(review).unwrap();
+    assert_eq!(draft.event, Some(ReviewEvent::Comment));
+    assert_eq!(draft.approved_by, Some(Actor::Developer));
+    assert!(!draft.self_review);
+}
+
+#[test]
+fn a_self_review_sent_back_during_the_send_is_told_as_it_is() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = ready(&desk);
+    let said = gh.meanwhile(
+        "post",
+        || send_back(&desk, review),
+        || tool_refuses(&desk, &gh, review),
+    );
+    assert!(said.contains("is on GitHub"), "{said}");
+    assert!(said.contains("changed or sent back"), "{said}");
+    assert!(!said.contains("approval"), "{said}");
+    let store = desk.store();
+    assert_eq!(
+        store.get_draft(review).unwrap().status,
+        DraftStatus::SentBack
+    );
+    assert!(store.get_review(review).unwrap().github_review_id.is_some());
+
+    // Written again, whatever is wrong with it: the first thing said is what is up.
+    for passes in [Some(false), Some(true)] {
+        store
+            .put_draft(review, linted("A NEW TEXT.", passes))
+            .unwrap();
+        let said = tool_refuses(&desk, &gh, review);
+        assert!(said.contains("is already on GitHub"), "{passes:?}: {said}");
+        assert!(!said.contains("approval"), "{passes:?}: {said}");
+    }
+    assert_eq!(gh.calls().len(), 1, "{:?}", gh.calls());
+}
+
+#[test]
+fn a_self_review_whose_answer_was_lost_is_found_and_not_sent_again() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = ready(&desk);
+    ended_while_posting(&desk, &gh, review);
+    let body = gh.payload()["body"].as_str().unwrap().to_string();
+    gh.reviews(&[(4_140_231_301, &body)]);
+    age_the_pending_attempt(&desk, review);
+    let sent = gh
+        .calls()
+        .iter()
+        .filter(|call| call.contains("POST"))
+        .count();
+
+    let done = by_tool(&desk, &gh, review);
+    assert_eq!(done["was_there_already"], true, "{done}");
+    let again = gh
+        .calls()
+        .iter()
+        .filter(|call| call.contains("POST"))
+        .count();
+    assert_eq!(again, sent);
+    assert!(desk.store().get_draft(review).unwrap().self_review);
 }

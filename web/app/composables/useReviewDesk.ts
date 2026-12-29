@@ -83,6 +83,7 @@ import type {
   ShownDraft,
   ReviewList,
   ReviewSession,
+  WhosePullRequest,
   MessageList,
   ReviewLayerName,
   Rule,
@@ -161,8 +162,17 @@ export interface DeskResource<T> {
  */
 const live = new Set<() => Promise<void>>()
 
-/** Refresh every resource a screen is currently showing. */
+/**
+ * The resources that a write reads again but does not wait for (DEV-2124).
+ *
+ * **For an answer that is GitHub's and that no write here changes.** A write's control stays busy
+ * until its refresh is done, and GitHub may take 15 seconds or not answer at all.
+ */
+const aside = new Set<() => Promise<void>>()
+
+/** Refresh every resource a screen is currently showing, and wait for the record's own. */
 async function refreshEverything(): Promise<void> {
+  for (const refresh of aside) void refresh()
   await Promise.all([...live].map(refresh => refresh()))
 }
 
@@ -190,7 +200,10 @@ const shared = new Map<string, { resource: DeskResource<unknown>, wanted: number
  * the previous answer, so a write does not blank the screen it just changed. A first load
  * has nothing to keep, which is the state `<DeskState>` draws as loading.
  */
-function resource<T>(read: (from: DeskBackend) => Promise<T>): DeskResource<T> {
+function resource<T>(
+  read: (from: DeskBackend) => Promise<T>,
+  among = live,
+): DeskResource<T> {
   const data = shallowRef<T | null>(null)
   const pending = ref(false)
   const error = ref<DeskError | null>(null)
@@ -228,9 +241,9 @@ function resource<T>(read: (from: DeskBackend) => Promise<T>): DeskResource<T> {
     }
   }
 
-  live.add(refresh)
+  among.add(refresh)
   onScopeDispose(() => {
-    live.delete(refresh)
+    among.delete(refresh)
   })
 
   void refresh()
@@ -544,6 +557,15 @@ export function useReviewDesk() {
    */
   function session(id: number): DeskResource<ReviewSession> {
     return sharing(`session:${id}`, () => resource(from => from.getReviewSession(id)))
+  }
+
+  /**
+   * `GET /reviews/{id}/whose` — whether this is a self-review (DEV-2124).
+   *
+   * **Shared**, because the header says it on every tab and the draft page offers less for one.
+   */
+  function whose(id: number): DeskResource<WhosePullRequest> {
+    return sharing(`whose:${id}`, () => resource(from => from.getWhosePullRequest(id), aside))
   }
 
   /**
@@ -988,6 +1010,7 @@ export function useReviewDesk() {
     evidenceRun,
     evidenceFile,
     session,
+    whose,
     messages,
     duplicateRounds,
     repos,
@@ -1039,6 +1062,7 @@ function sharing<T>(key: string, make: () => DeskResource<T>): DeskResource<T> {
     mine.wanted -= 1
     if (mine.wanted <= 0) {
       live.delete(mine.resource.refresh)
+      aside.delete(mine.resource.refresh)
       shared.delete(key)
     }
   })
@@ -1180,6 +1204,7 @@ export function useDeskSource(source: DeskSourceName | null): void {
 /** Drop every shared resource, so the next page makes fresh ones against the new records. */
 function forgetShared(): void {
   for (const held of shared.values()) live.delete(held.resource.refresh)
+  aside.clear()
   shared.clear()
   forgetHeld()
 }

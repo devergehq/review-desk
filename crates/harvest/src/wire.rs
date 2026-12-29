@@ -13,7 +13,8 @@ use review_desk_store::{PrState, Timestamp};
 
 use crate::error::{HarvestError, Result};
 use crate::github::{
-    BlobAt, ChangedFile, Commit, CommitFiles, Comparison, PullRequest, Reply, ReviewThread,
+    Account, BlobAt, ChangedFile, Commit, CommitFiles, Comparison, PullRequest, Reply,
+    ReviewThread, Whose,
 };
 use crate::patch::changed_lines;
 
@@ -196,6 +197,57 @@ pub fn review_body(json: &str) -> Result<(String, String)> {
     }
     let line = read::<Line>(json, "review")?;
     Ok((line.id.to_string(), line.body.unwrap_or_default()))
+}
+
+/// Read the answer to whose a pull request is (DEV-2124).
+///
+/// Strict where it matters: an answer with an error beside it, without the pull request or
+/// without its commit is no answer. An account without an id is left out, and then the pull
+/// request counts as somebody else's.
+pub fn whose(json: &str) -> Result<Whose> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Person {
+        login: Option<String>,
+        database_id: Option<i64>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Pull {
+        head_ref_oid: String,
+        viewer_did_author: bool,
+        author: Option<Person>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Repository {
+        pull_request: Pull,
+    }
+    #[derive(Deserialize)]
+    struct Data {
+        viewer: Option<Person>,
+        repository: Repository,
+    }
+    // An error beside the data makes `gh` fail, so there is none to read here.
+    #[derive(Deserialize)]
+    struct Answer {
+        data: Data,
+    }
+    let data = read::<Answer>(json, "pull request's author")?.data;
+    let account = |person: Option<Person>| {
+        let person = person?;
+        Some(Account {
+            id: person.database_id?,
+            login: person.login?,
+        })
+    };
+    let pull = data.repository.pull_request;
+    Ok(Whose {
+        head_sha: pull.head_ref_oid,
+        author: account(pull.author),
+        account: account(data.viewer),
+        viewer_did_author: pull.viewer_did_author,
+    })
 }
 
 /// The id of the review a `POST pulls/<n>/reviews` created — DEV-1347.

@@ -60,7 +60,7 @@ use rusqlite::{params, Connection};
 use crate::entities::composition;
 use crate::error::{Result, StoreError};
 use crate::model::{
-    DraftHandover, DraftSection, DraftSectionKind, DraftStatus, DraftThread, FindingAnchor,
+    Draft, DraftHandover, DraftSection, DraftSectionKind, DraftStatus, DraftThread, FindingAnchor,
     FindingHunk, HunkLine, HunkLineMarker, RoundStatus, Severity,
 };
 use crate::Store;
@@ -146,6 +146,13 @@ impl Store {
                          posted under their name",
             });
         }
+        self.handed_over(draft)
+    }
+
+    /// What `draft` posts, once the caller has settled that it may: signed off above, or a
+    /// self-review in [`Store::begin_post`].
+    pub(crate) fn handed_over(&self, draft: Draft) -> Result<DraftHandover> {
+        let review_id = draft.review_id;
         self.refuse_if_older_on_github(review_id, "posting this draft")?;
 
         // **An approved body the blocks no longer compose to is refused, loudly.** A draft
@@ -158,7 +165,7 @@ impl Store {
         // is allowed to move on — the harvest reads outcomes back and a finding's round
         // status changes with them — and the body that was posted is the stored one, which
         // is what a session retrying step 2's "is it already up" check has to match on.
-        if draft.status == DraftStatus::Approved && self.draft_body_is_stale(review_id)? {
+        if draft.status != DraftStatus::Posted && self.draft_body_is_stale(review_id)? {
             return Err(StoreError::DraftStatus {
                 review_id,
                 found: draft.status,

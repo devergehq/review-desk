@@ -460,7 +460,7 @@ describe('the draft page of a review that cannot be posted', () => {
     const page = await draftOf(61)
     expect(page.text()).toContain(
       'This review was sent to GitHub before its approval ended, so nothing more of this round '
-      + 'can be posted. Edit the review on GitHub, or wait for the next commit, which starts a '
+      + 'can be posted. Edit the review on GitHub, or wait for another commit, which starts a '
       + 'new round.',
     )
     const link = page.find('a[href="https://github.com/globex/portal/pull/2316#pullrequestreview-4140231301"]')

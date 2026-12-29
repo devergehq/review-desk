@@ -99,6 +99,20 @@ const NO_SOURCE: &[(&str, &str)] = &[
         "Allele: how long the session has been in that state",
     ),
     ("/reading/detail", "Allele, or the attempt to reach it"),
+    // `getWhosePullRequest`'s answer is GitHub's, asked when the page asks (DEV-2124).
+    // Named with their example: a bare `/author` would excuse `/author_replies` as well.
+    (
+        "getWhosePullRequest/whose",
+        "GitHub: whether the account that asks is the author",
+    ),
+    (
+        "getWhosePullRequest/author",
+        "GitHub: who opened the pull request",
+    ),
+    (
+        "getWhosePullRequest/why_unknown",
+        "the attempt to ask GitHub",
+    ),
     ("/reading/read_at", "the moment the server asked Allele"),
     (
         "/summary/replay_matched",
@@ -1652,6 +1666,7 @@ fn draft_document(draft: &Draft) -> Value {
         "sent_back_note": draft.sent_back_note,
         "sent_back_at": draft.sent_back_at,
         "posted_at": draft.posted_at,
+        "self_review": draft.self_review,
         "signoff_withdrawn_at": draft.signoff_withdrawn_at,
         "signoff_withdrawn_head": draft.signoff_withdrawn_head,
         "updated_at": draft.updated_at,
@@ -2467,14 +2482,15 @@ fn check(name: &str, built: &Value) -> usize {
         "{name} has no fields, so this check is vacuous"
     );
 
-    let no_source = |path: &str| NO_SOURCE.iter().any(|(listed, _)| *listed == path);
+    let no_source = |path: &str| {
+        let named = format!("{name}{path}");
+        NO_SOURCE
+            .iter()
+            .any(|(listed, _)| path.starts_with(listed) || named.starts_with(listed))
+    };
 
     for field in &wanted {
-        if no_source(field)
-            || NO_SOURCE
-                .iter()
-                .any(|(listed, _)| field.starts_with(listed))
-        {
+        if no_source(field) {
             // Listed, not faked: the store must not be inventing a value for it.
             if let Some(value) = at(built, field) {
                 assert!(
@@ -2849,6 +2865,11 @@ fn every_response_example_can_be_produced_from_the_store() {
             "reading": null,
         })
     });
+    // The record holds which review it is. Whose the pull request is, only GitHub says.
+    fields += check(
+        "getWhosePullRequest",
+        &json!({ "review_id": review, "whose": null, "author": null, "why_unknown": null }),
+    );
     fields += check(
         "setFindingDisposition",
         &finding_document(&store, &store.get_finding(review, 4).expect("the finding")),
@@ -3177,6 +3198,7 @@ fn every_response_example_is_checked() {
         "confirmBrief",
         "getProblemStatement",
         "getReviewSession",
+        "getWhosePullRequest",
         "listMessages",
         "askSession",
         "requestFreshSession",

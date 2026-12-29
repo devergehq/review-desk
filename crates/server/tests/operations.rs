@@ -1,4 +1,4 @@
-//! Every one of the contract's thirty-nine operations is routed and answers.
+//! Every one of the contract's forty operations is routed and answers.
 //!
 //! This walks `Operation::ALL` rather than listing routes by hand, so an operation added
 //! to the contract and not to the server fails here instead of 404ing in a browser.
@@ -10,13 +10,13 @@ use std::collections::BTreeSet;
 use review_desk_server::route::Operation;
 use serde_json::Value;
 
-/// The thirty-nine operations. DEV-1346 added the thirty-first, `signIn`; DEV-1334 the
+/// The forty operations. DEV-1346 added the thirty-first, `signIn`; DEV-1334 the
 /// thirty-second and thirty-third, `addFinding` and `dismissSuggestion`; DEV-1550 the
-/// three evidence reads; DEV-1682 the thirty-seventh, `getDeveloper`; DEV-1776 the last two,
-/// `getDraftVersions` and `bringBackDraft`.
+/// three evidence reads; DEV-1682 the thirty-seventh, `getDeveloper`; DEV-1776 the next two,
+/// `getDraftVersions` and `bringBackDraft`; DEV-2124 the last, `getWhosePullRequest`.
 #[test]
-fn the_contract_has_thirty_nine_operations() {
-    assert_eq!(Operation::ALL.len(), 39);
+fn the_contract_has_forty_operations() {
+    assert_eq!(Operation::ALL.len(), 40);
 }
 
 /// The contract's own `paths` and this crate's `Operation` name the same set.
@@ -135,6 +135,7 @@ fn an_unknown_review_is_not_found_on_every_operation_that_names_one() {
         ("POST", "/reviews/9001/brief/confirm", None),
         ("GET", "/reviews/9001/brief/problem-statement", None),
         ("GET", "/reviews/9001/session", None),
+        ("GET", "/reviews/9001/whose", None),
         ("GET", "/reviews/9001/messages", None),
         ("POST", "/reviews/9001/fresh-session", None),
         (
