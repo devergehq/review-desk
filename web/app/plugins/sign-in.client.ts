@@ -28,7 +28,7 @@
 import { getDeveloper, signIn } from '~/data/api'
 import { asDeskError } from '~/data/fault'
 import { sampleWanted } from '~/data/source'
-import { endedWords, failedWords, signInToken, type SignInNotice } from '~/utils/signInLink'
+import { endedWords, failedWords, millryteFailedWords, signInToken, type SignInNotice } from '~/utils/signInLink'
 
 /** How often the page asks whether a restart ended the sign-in. Drafting Desk asks as often. */
 const ASK_EVERY = 5_000
@@ -115,6 +115,16 @@ export default defineNuxtPlugin({
         const error = asDeskError(thrown)
         if (error.code === 'not_the_developer' && !again) {
           setTimeout(() => void trade(token, open, mine, true), 1_000)
+          return
+        }
+        if (error.code === 'millryte') {
+          /* The page does not wait for this one either. */
+          void getDeveloper().then(who => who.developer, () => null).then((signedIn) => {
+            const text = millryteFailedWords(error, signedIn)
+            say(text == null ? null : { text, problem: true })
+            trading -= 1
+            void ask()
+          })
           return
         }
         say({ text: failedWords(error), problem: true })

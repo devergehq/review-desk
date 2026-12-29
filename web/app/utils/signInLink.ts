@@ -36,12 +36,21 @@ export function howToSignIn(app: boolean): string {
 
 /** What the page says when a link did not sign anybody in. */
 export function failedWords(error: DeskError): string {
-  if (error.code === 'millryte') {
-    return 'You are not signed in. Open Review Desk from the Millryte menu again.'
-  }
   return error.code === 'unreachable'
     ? 'The sign-in did not reach Review Desk. Open a new link.'
     : sentence(error.message)
+}
+
+/**
+ * What the page says when Millryte answered in place of the desk, or null for nothing.
+ *
+ * The browser may be signed in already, from an earlier link. So the desk is asked, and
+ * `signedIn` is its answer. Null means that nobody could say: then neither does the page, and
+ * Millryte's own sentence stands.
+ */
+export function millryteFailedWords(error: DeskError, signedIn: boolean | null): string | null {
+  if (signedIn == null) return error.message
+  return signedIn ? null : 'You are not signed in. Open Review Desk from the Millryte menu again.'
 }
 
 /** What the page says while the sign-in is ended. Drafting Desk says the same of itself. */

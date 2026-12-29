@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { fault, millryteSays } from '../app/data/fault'
-import { endedWords, failedWords, howToSignIn } from '../app/utils/signInLink'
+import { endedWords, failedWords, howToSignIn, millryteFailedWords } from '../app/utils/signInLink'
 
 /* The words are agreed with Drafting Desk — DEV-1682. */
 describe('what the page says when the sign-in has ended', () => {
@@ -24,8 +24,11 @@ describe('how somebody who is not signed in gets to be', () => {
 
 describe('what the page says when a link did not sign anybody in', () => {
   it.each(['unreachable', 'not_done', 'done', 'unknown'])('Millryte answered: %s', (word) => {
-    expect(failedWords(millryteSays(word, 'Tower cannot be reached.', 503)))
+    const error = millryteSays(word, 'Tower cannot be reached.', 503)
+    expect(millryteFailedWords(error, false), 'the desk says so')
       .toBe('You are not signed in. Open Review Desk from the Millryte menu again.')
+    expect(millryteFailedWords(error, true), 'signed in from an earlier link').toBeNull()
+    expect(millryteFailedWords(error, null), 'nobody could say').toBe('Tower cannot be reached.')
   })
 
   it('says as before that nothing answered, or what the server said', () => {
