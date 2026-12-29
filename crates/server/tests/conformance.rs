@@ -1699,7 +1699,14 @@ fn a_finding_serves_the_evidence_it_cites() {
 fn a_named_file_is_served_and_nothing_else_is() {
     let harness = common::start_with_no_github();
     let seeded = common::seed(&harness.store);
-    let dir = common::put_evidence(&harness.store, seeded.review_id, "3f9c2ab");
+    drop(common::put_evidence(
+        &harness.store,
+        seeded.review_id,
+        "3f9c2ab",
+    ));
+    // The copies, which are what is served: the folder the run was made in is gone.
+    let run = harness.store.get_evidence_run(seeded.review_id, Some(2));
+    let dir = std::path::PathBuf::from(run.unwrap().dir);
     let base = format!("/reviews/{}/evidence/2/files", seeded.review_id);
 
     let shot = harness.api("GET", &format!("{base}/shots/f1-apply-code-01.png"), None);
@@ -1713,15 +1720,15 @@ fn a_named_file_is_served_and_nothing_else_is() {
     assert_eq!(shot.header("x-content-type-options"), Some("nosniff"));
 
     // A file in the directory the document does not name.
-    std::fs::write(dir.path().join("secret.txt"), "not evidence").unwrap();
+    std::fs::write(dir.join("secret.txt"), "not evidence").unwrap();
     // A named file replaced by a link that leads out of the directory.
     let outside = tempfile::TempDir::new().unwrap();
     std::fs::write(outside.path().join("passwd"), "root").unwrap();
-    std::fs::remove_file(dir.path().join("shots/f1-apply-code-01.png")).ok();
+    std::fs::remove_file(dir.join("shots/f1-apply-code-01.png")).unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(
         outside.path().join("passwd"),
-        dir.path().join("shots/f1-apply-code-01.png"),
+        dir.join("shots/f1-apply-code-01.png"),
     )
     .unwrap();
 

@@ -32,6 +32,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::entities::evidence_run::evidence_dir;
 use crate::error::{Result, StoreError, GIVE_THE_TICKET};
 use crate::evidence::find_secrets;
 use crate::Store;
@@ -192,6 +193,7 @@ pub(crate) fn shots_by_finding(
     else {
         return Ok(BTreeMap::new());
     };
+    let dir = evidence_dir(conn, &dir);
     let (repo, pr, ticket): (String, i64, Option<String>) = conn.query_row(
         "SELECT repo, pr, ticket_id FROM reviews WHERE id = ?1",
         params![review_id],
@@ -239,7 +241,7 @@ pub(crate) fn shots_by_finding(
         let run = item["run"].as_i64().unwrap_or(1);
         let caption = item["caption"].as_str().unwrap_or(&id).to_string();
         let asset_path = format!("{folder}/{id}-{}.png", slug(&caption));
-        let source = Path::new(&dir).join(file);
+        let source = dir.join(file);
         let page_url = match style {
             PrAssetsFolder::Link => page.as_deref().map(|page| item_on_page(page, &id)),
             PrAssetsFolder::Pr | PrAssetsFolder::Ticket => None,

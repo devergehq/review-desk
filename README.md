@@ -591,11 +591,14 @@ written by Locus's `evidence-run` skill, stored exactly as written (DEV-1549).
 review-desk evidence put --review "$REVIEW" --file "$EV/site/evidence.json"
 review-desk evidence show --review "$REVIEW" --json   # the document, byte for byte
 review-desk evidence show --review "$REVIEW" --run 1
+review-desk evidence gather                         # copy the files of older runs beside the store
 ```
 
 Give it the rendered `site/evidence.json`. `--artifact` names the published page when the
 document does not, and must start `https://`. `--dir` is where the document's files are, and
-defaults to the directory `--file` is in; they are read from there and never copied.
+defaults to the directory `--file` is in. They are copied beside the store, into a folder for this
+run, and any that is not there is named. `evidence gather` does the same for the runs recorded
+before `put` made copies, and also names files that may have changed since their run was recorded.
 
 Putting the same run again replaces it. **Refused, with nothing recorded:**
 
@@ -605,6 +608,7 @@ Putting the same run again replaces it. **Refused, with nothing recorded:**
 | `not_the_evidence_contract` | It does not validate against `contract/evidence-run.v1.schema.json` |
 | `evidence_off_head` | It was run on a commit that is not the round's head |
 | `older_evidence_run` | The round already holds a later run |
+| `evidence_only_in_copy` | The same run is recorded with files that are not in `--dir` any more. Its copy may be the only one, so the run and its files stay as they were |
 
 **A finding cites the run's items** with `--evidence`, repeatable, on `finding add`, and
 `finding edit` replaces what one cites (DEV-1550). Each id must be in the review's run, so
@@ -2534,7 +2538,7 @@ needs (version 4).
 | Brief option | One alternative considered: a key, a title, the argument each way, and whether it is what was built |
 | Draft | The review body, its status, the event chosen at approval, who approved it and when, the note it was sent back with, when it was posted, and what the lint said |
 | Rule exception | An accepted exception to a rule, with the reason. The rule stays in force |
-| Evidence run | What the change did when it was run: the `evidence-run/v1` document as written, the commit, the verdict, its counts, its page and where its files are. Migration 30 |
+| Evidence run | What the change did when it was run: the `evidence-run/v1` document as written, the commit, the verdict, its counts, its page and where its files are: copies in `evidence-files/`, beside the store. A backup needs that folder too. Migration 30 |
 | Message | What the developer and the review's session said on one step: who, which kind (`ask`, `send_back` or `reply`), the words, what it answers, and when and by which session it was read. Migration 22 |
 
 A review is unique on repository, pull request number and round. A review has one

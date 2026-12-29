@@ -6,7 +6,9 @@
 use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
-use review_desk_store::{EvidenceRun, NewEvidenceRun, Store};
+use review_desk_store::{
+    EvidenceFile, EvidenceFileState, EvidenceRun, GatherOutcome, GatheredRun, NewEvidenceRun, Store,
+};
 use serde::Serialize;
 use serde_json::json;
 use serde_json::value::RawValue;
@@ -25,7 +27,8 @@ pub enum EvidenceCommand {
     ///
     /// **Refused, with nothing recorded**, when it does not follow the contract, when it still
     /// holds a credential (the JSON path is named, never the value), when it was run on a
-    /// commit that is not the round's head, and when the round already holds a later run.
+    /// commit that is not the round's head, when the round already holds a later run, and when
+    /// the same run was recorded with files that are gone now: its copy may be the only one.
     Put {
         /// The review's id.
         #[arg(long, value_name = "ID")]
@@ -38,7 +41,8 @@ pub enum EvidenceCommand {
         #[arg(long, value_name = "URL")]
         artifact: Option<String>,
         /// The directory the document's file paths are relative to. Defaults to the one
-        /// `--file` is in. The files are served from there and never copied.
+        /// `--file` is in. The files it names are copied beside the store, into a folder for
+        /// this run. One that is not there is listed, and the run is recorded without it.
         #[arg(long, value_name = "DIR")]
         dir: Option<PathBuf>,
     },
@@ -54,6 +58,18 @@ pub enum EvidenceCommand {
         #[arg(long, value_name = "K")]
         run: Option<i64>,
     },
+
+    /// Copy the files of every recorded run beside the store, where the record keeps them.
+    ///
+    /// For runs from before `evidence put` did so itself. It lists each file that is not there,
+    /// and each whose time is later than the record of its run: a later run may have written
+    /// over it. Nothing is changed or deleted where the files are now. Run it as often as you
+    /// like: a run that has its copy is only listed, and a file that was missing then is not
+    /// looked for again.
+    ///
+    /// A run that fails does not stop the others. It is named at the end, the command ends with
+    /// 2, and the next call tries that run again.
+    Gather,
 }
 
 /// A run with its document in the characters it was written in. Through a `Value` the keys
@@ -96,10 +112,24 @@ pub fn run(command: &EvidenceCommand) -> Result<Report> {
                     dir,
                 },
             )?;
+            let files = store.evidence_files(*review, recorded.run_n)?;
+            let mut said = line(&recorded);
+            match &files {
+                Some(list) => said.push_str(&told(&list.files)),
+                None => {
+                    said.push_str("\n  no file was copied: the run names none, or none is there")
+                }
+            }
             Ok(Report::new(
-                json!({ "evidence": recorded }),
-                line(&recorded),
+                json!({ "evidence": recorded, "files": files }),
+                said,
             ))
+        }
+
+        EvidenceCommand::Gather => {
+            let runs = Store::open_default()?.gather_evidence()?;
+            let failed = runs.iter().any(|run| run.outcome == GatherOutcome::Failed);
+            Ok(Report::new(json!({ "runs": runs }), gathered(&runs)).incomplete(failed))
         }
 
         EvidenceCommand::Show { review, run } => {
@@ -117,6 +147,72 @@ pub fn run(command: &EvidenceCommand) -> Result<Report> {
             ))
         }
     }
+}
+
+/// How many files were copied, and every one that needs a look, one to a line.
+fn told(files: &[EvidenceFile]) -> String {
+    let of = |state| files.iter().filter(move |file| file.state == state);
+    let mut said = format!(
+        "\n  {} of {} files copied beside the store",
+        files.len() - of(EvidenceFileState::NotKept).count(),
+        files.len()
+    );
+    for file in of(EvidenceFileState::MayHaveChanged) {
+        said.push_str(&format!(
+            "\n  may have changed since the run was recorded: {}",
+            file.path
+        ));
+    }
+    for file in of(EvidenceFileState::NotKept) {
+        let why = file.why.as_deref().unwrap_or("no reason given");
+        said.push_str(&format!("\n  not copied: {} ({why})", file.path));
+    }
+    said
+}
+
+/// Every run, and at the end the numbers.
+fn gathered(runs: &[GatheredRun]) -> String {
+    let mut lines: Vec<String> = runs
+        .iter()
+        .map(|run| {
+            let what = match run.outcome {
+                GatherOutcome::Copied => "copied now",
+                GatherOutcome::AlreadyCopied => "copied before",
+                GatherOutcome::NoneThere => "none of its files is there",
+                GatherOutcome::NamesNoFile => "names no file",
+                GatherOutcome::Failed => "NOT COPIED, see the end",
+            };
+            let files = if run.files.is_empty() {
+                String::new()
+            } else {
+                told(&run.files)
+            };
+            format!(
+                "evidence run {} of review {}: {what}, from {}{files}",
+                run.run_n, run.review_id, run.from
+            )
+        })
+        .collect();
+    let of = |state| {
+        let files = runs.iter().flat_map(|run| &run.files);
+        files.filter(|file| file.state == state).count()
+    };
+    lines.push(format!(
+        "{} runs. Files: {} copied, {} copied that may have changed, {} not copied",
+        runs.len(),
+        of(EvidenceFileState::Kept),
+        of(EvidenceFileState::MayHaveChanged),
+        of(EvidenceFileState::NotKept)
+    ));
+    for run in runs {
+        if let Some(why) = &run.why {
+            lines.push(format!(
+                "failed, run it again: evidence run {} of review {}: {why}",
+                run.run_n, run.review_id
+            ));
+        }
+    }
+    lines.join("\n")
 }
 
 /// `evidence run 3 of review 7 at 1c94be7: ready_with_fixes`, its counts, and its page.
