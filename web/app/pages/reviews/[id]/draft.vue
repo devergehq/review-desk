@@ -81,7 +81,10 @@ const heading = computed(() => {
   if (status === 'approved') return 'Signed off.'
   if (status === 'sent_back') return 'Sent back.'
   if (status === 'drafting') return 'Still being written.'
-  if (isSelfReview.value) return 'Ready to post.'
+  if (isSelfReview.value) {
+    /* Without a sign-off it goes out only once the linter has passed. */
+    return detail.data.value?.lint.passes === true ? 'Ready to post.' : 'Waits for the linter.'
+  }
   return 'Read it, then sign it off.'
 })
 

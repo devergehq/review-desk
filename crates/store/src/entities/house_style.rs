@@ -60,7 +60,7 @@ use rusqlite::{params, Connection};
 use crate::entities::composition;
 use crate::error::{Result, StoreError};
 use crate::model::{
-    DraftHandover, DraftSection, DraftSectionKind, DraftStatus, DraftThread, FindingAnchor,
+    Draft, DraftHandover, DraftSection, DraftSectionKind, DraftStatus, DraftThread, FindingAnchor,
     FindingHunk, HunkLine, HunkLineMarker, RoundStatus, Severity,
 };
 use crate::Store;

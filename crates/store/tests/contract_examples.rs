@@ -100,7 +100,10 @@ const NO_SOURCE: &[(&str, &str)] = &[
     ),
     ("/reading/detail", "Allele, or the attempt to reach it"),
     // `getWhosePullRequest`'s answer is GitHub's, asked when the page asks (DEV-2124).
-    ("/whose", "GitHub: whether the account that asks is the author"),
+    (
+        "/whose",
+        "GitHub: whether the account that asks is the author",
+    ),
     ("/author", "GitHub: who opened the pull request"),
     ("/why_unknown", "the attempt to ask GitHub"),
     ("/reading/read_at", "the moment the server asked Allele"),

@@ -2347,7 +2347,9 @@ describe('the draft preview', () => {
     expect(events.map(one => one.attributes('value'))).toEqual(['comment'])
     expect(page.find('[data-testid="self-review"]').text()).toBe('Self-review')
     expect(page.find('.verdict').text()).toContain('GitHub takes only a comment')
-    expect(page.find('.action-under').text()).toContain('without your sign-off')
+    expect(page.find('.action-under').text()).toContain('needs no sign-off')
+    expect(page.text(), 'its lint fails').toContain('Waits for the linter.')
+    expect(page.text()).not.toContain('Ready to post.')
     expect(page.text()).not.toContain('Ticket what is left, and sign off')
 
     await signOff(page).trigger('click')
