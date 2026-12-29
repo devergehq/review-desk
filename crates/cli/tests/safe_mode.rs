@@ -152,6 +152,7 @@ const COMMANDS: &[&str] = &[
     "repo pr-assets --repo acme/portal",
     "evidence put --review 1 --file -",
     "evidence show --review 1",
+    "evidence gather",
     "finding add --review 1 --file -",
     "finding edit --review 1 --finding F1 --evidence E-1",
     "finding link --review 1 --finding F1 --github-comment 5",

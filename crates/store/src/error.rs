@@ -300,6 +300,24 @@ pub enum StoreError {
         newest: i64,
     },
 
+    /// An evidence file could not be copied beside the store, for a reason other than that it is
+    /// not there. The run is as it was before.
+    #[error("cannot keep a copy of the evidence file {path}: {source}")]
+    EvidenceNotKept {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+
+    /// The list in a folder of copied evidence files cannot be read, so nothing is known about
+    /// them.
+    #[error("cannot read the list of copied evidence files at {path}: {source}")]
+    EvidenceListUnreadable {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+
     /// A value read from the database is not one this version of the code knows.
     #[error("{field} holds {value:?}, which is not a valid {field}; expected one of: {expected}")]
     InvalidValue {
@@ -460,6 +478,8 @@ impl StoreError {
             StoreError::SecretInEvidence { .. } => "secret_in_evidence",
             StoreError::EvidenceOffHead { .. } => "evidence_off_head",
             StoreError::OlderEvidenceRun { .. } => "older_evidence_run",
+            StoreError::EvidenceNotKept { .. } => "evidence_not_kept",
+            StoreError::EvidenceListUnreadable { .. } => "evidence_list_unreadable",
             StoreError::Open { .. } => "cannot_open_database",
             StoreError::Migration { .. } => "migration_failed",
             StoreError::FromTheFuture { .. } => "database_from_the_future",

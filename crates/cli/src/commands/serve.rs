@@ -175,6 +175,7 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
         }
     }
     let store = Store::open_default()?;
+    store.remove_unfinished_copies()?;
     let database = store.path().display().to_string();
     let allele = args
         .allele_socket

@@ -2,6 +2,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 
+use crate::entities::evidence_run::remove_copies;
 use crate::error::{Result, StoreError};
 use crate::model::{
     DiffAtHead, Disposition, DraftStatus, HeadUpdate, HeadUpdateKind, HeadUpdates, NewReview,
@@ -1183,8 +1184,10 @@ impl Store {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let review = self.get_review(id)?;
         self.refuse_if_started(&review)?;
+        let copies = self.evidence_copies(id)?;
         self.remove_review(id)?;
         tx.commit()?;
+        remove_copies(&copies);
 
         Ok(review)
     }
