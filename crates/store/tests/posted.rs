@@ -45,6 +45,7 @@ fn request(basis: PostBasis) -> PostRequest {
         go_ahead_line: Some(LINE.to_string()),
         go_ahead_at: Some(1_763_700_000),
         basis,
+        own_pull_request: false,
     }
 }
 
@@ -136,6 +137,7 @@ fn the_statement_cannot_be_rebuilt_from_public_facts_without_the_salt() {
         body_sha256: shown.body_sha256,
         threads_sha256: shown.threads_sha256,
         draft_rev: shown.draft_rev,
+        own_pull_request: false,
     }
     .canonical();
     assert_eq!(guessed, row.statement, "the guess is perfect");
@@ -439,4 +441,163 @@ fn the_install_id_is_random_per_database_and_does_not_change() {
             .unwrap(),
         id
     );
+}
+
+// -- a review of the developer's own pull request (DEV-2124) ------------------------
+
+fn own_request() -> PostRequest {
+    PostRequest {
+        own_pull_request: true,
+        ..request(PostBasis::Typed)
+    }
+}
+
+/// A review with a draft that is ready and passed the linter.
+fn ready_review(store: &Store, pr: i64) -> i64 {
+    let review = store
+        .create_review(new_review("devergehq/locus", pr, "9535132", 1))
+        .unwrap()
+        .id;
+    let draft = NewDraft {
+        lint: Some(review_desk_store::DraftLint {
+            passes: Some(true),
+            ..Default::default()
+        }),
+        ..NewDraft::ready("The approach fits the ticket.")
+    };
+    store.put_draft(review, draft).unwrap();
+    review
+}
+
+/// The blocks no longer make up the text that would be sent. The store refuses it itself, and
+/// says what to do.
+#[test]
+fn a_self_review_whose_text_no_longer_matches_its_blocks_is_stopped() {
+    let (dir, store) = temp_store();
+    let review = ready_review(&store, 64);
+    Connection::open(common::db_path(&dir))
+        .unwrap()
+        .execute("UPDATE draft_sections SET text = 'other'", [])
+        .unwrap();
+    let refused = store.begin_post(review, &own_request()).unwrap_err();
+    assert_eq!(refused.code(), "self_review_stopped", "{refused}");
+    assert!(
+        refused.to_string().contains("no longer matches"),
+        "{refused}"
+    );
+    assert!(store.posted_tags(review).unwrap().is_empty());
+}
+
+/// What is up already, or may be, is told before anything that is wrong with the draft now.
+#[test]
+fn a_self_review_that_is_up_is_told_before_its_draft_is_looked_at() {
+    let (_dir, store) = temp_store();
+    let review = ready_review(&store, 64);
+    let pending = store.begin_post(review, &own_request()).unwrap();
+    let shown = store.draft_shown(review).unwrap();
+    store.send_back_draft(review, "Wait.", &shown).unwrap();
+    store
+        .put_draft(review, NewDraft::ready("No linter result."))
+        .unwrap();
+    // It may be up: nobody knows yet.
+    let refused = store.begin_post(review, &own_request()).unwrap_err();
+    assert_eq!(refused.code(), "post_in_flight", "{refused}");
+
+    store.finish_post(pending.tag_id, "4140231301").unwrap();
+    let refused = store.begin_post(review, &own_request()).unwrap_err();
+    assert_eq!(refused.code(), "older_on_github", "{refused}");
+}
+
+/// A harvest moves a round to a new commit and tells no session. What the session read is what
+/// it names, and without that nothing goes out unread.
+#[test]
+fn a_draft_is_for_the_commit_that_the_session_names() {
+    let (_dir, store) = temp_store();
+    let review = ready_review(&store, 64);
+    let write = |commit: Option<&str>| {
+        let draft = NewDraft {
+            lint: Some(review_desk_store::DraftLint {
+                passes: Some(true),
+                ..Default::default()
+            }),
+            ..NewDraft::ready("The approach fits the ticket.")
+        };
+        store.put_draft_written_for(review, draft, None, commit)
+    };
+    store
+        .open_review("devergehq/locus", 64, "bbbbbbb2")
+        .unwrap();
+    let held = store.get_draft(review).unwrap();
+
+    // The one before, and one that is too short to say which.
+    for other in ["9535132", "b"] {
+        let refused = write(Some(other)).unwrap_err();
+        assert_eq!(refused.code(), "invalid_value", "{refused}");
+        assert!(refused.to_string().contains("bbbbbbb2"), "{refused}");
+        assert_eq!(store.get_draft(review).unwrap(), held, "nothing is written");
+    }
+
+    for silent in [None, Some(" ")] {
+        write(silent).unwrap();
+        let refused = store.begin_post(review, &own_request()).unwrap_err();
+        assert_eq!(refused.code(), "self_review_stopped", "{refused}");
+        assert!(
+            refused.to_string().contains("for which commit"),
+            "{refused}"
+        );
+    }
+
+    write(Some("bbbbbbb2")).unwrap();
+    let pending = store.begin_post(review, &own_request()).unwrap();
+    assert_eq!(pending.review.head_sha, "bbbbbbb2");
+}
+
+/// The session's word for a go-ahead is not kept, because nobody gave one.
+#[test]
+fn a_self_review_is_recorded_without_an_approver_or_a_go_ahead() {
+    let (_dir, store) = temp_store();
+    let review = ready_review(&store, 64);
+    let pending = store.begin_post(review, &own_request()).unwrap();
+    assert_eq!(pending.event, ReviewEvent::Comment);
+    let row = store.finish_post(pending.tag_id, "4140231301").unwrap();
+    assert_eq!(row.basis, PostBasis::SelfReview);
+    assert_eq!((row.go_ahead_line, row.go_ahead_at), (None, None));
+    let draft = store.get_draft(review).unwrap();
+    assert!(draft.self_review);
+    assert_eq!((draft.approved_at, draft.approved_by), (None, None));
+}
+
+/// A caller cannot name the basis: a ready draft without `own_pull_request` stays refused, and
+/// a signed-off one is never kept as unsigned.
+#[test]
+fn asking_for_the_self_review_basis_gives_nothing() {
+    let (_dir, store) = temp_store();
+    let refused = store.begin_post(ready_review(&store, 64), &request(PostBasis::SelfReview));
+    assert!(matches!(refused, Err(StoreError::DraftStatus { .. })));
+
+    let review = approved_review(&store, 65);
+    let pending = store
+        .begin_post(review, &request(PostBasis::SelfReview))
+        .unwrap();
+    assert_eq!(pending.event, ReviewEvent::RequestChanges);
+    let row = store.get_posted_tag(pending.tag_id).unwrap();
+    assert_eq!(row.basis, PostBasis::Desk);
+}
+
+/// The developer edited the draft after the linter read it.
+#[test]
+fn a_self_review_goes_out_only_as_it_was_written() {
+    let (dir, store) = temp_store();
+    let review = ready_review(&store, 64);
+    Connection::open(common::db_path(&dir))
+        .unwrap()
+        .execute("UPDATE drafts SET written_sha256 = 'other'", [])
+        .unwrap();
+    let refused = store.begin_post(review, &own_request()).unwrap_err();
+    assert_eq!(refused.code(), "self_review_stopped", "{refused}");
+    assert!(
+        refused.to_string().contains("has changed since"),
+        "{refused}"
+    );
+    assert!(store.posted_tags(review).unwrap().is_empty());
 }

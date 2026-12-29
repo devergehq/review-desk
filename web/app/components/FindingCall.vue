@@ -103,7 +103,7 @@ const refusal = computed<string | null>(() => {
   if (props.draftStatus === 'approved') {
     return (
       'You have signed this draft off, so nothing more can be decided about it — it is '
-      + 'what the review session posts under your name. Send it back if it needs changing.'
+      + 'what an agent posts under your name. Send it back if it needs changing.'
     )
   }
   if (props.draftStatus === 'posted') {

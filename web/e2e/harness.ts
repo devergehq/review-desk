@@ -810,10 +810,15 @@ async function signOffAndPost(
   },
 ): Promise<void> {
   const serving = await serve(database)
+  let head: string
   try {
     const draft = `${serving.url}api/v1/reviews/${reviewId}/draft`
     const headers = { 'content-type': 'application/json', 'cookie': `rd_developer=${serving.cookie}` }
-    const { shown } = await (await fetch(draft, { headers })).json() as { shown: unknown }
+    const { shown, review } = await (await fetch(draft, { headers })).json() as {
+      shown: unknown
+      review: { head_sha: string }
+    }
+    head = review.head_sha
     const answer = await fetch(`${draft}/approve`, {
       method: 'POST',
       headers,
@@ -832,6 +837,11 @@ async function signOffAndPost(
   const gh = join(bin, 'gh')
   writeFileSync(gh, [
     '#!/bin/sh',
+    /* Before it posts, Review Desk asks whether the pull request has a new commit. */
+    `if [ "$*" = 'api repos/${repo}/pulls/${pr}' ]; then`,
+    `  echo '{"state": "open", "head": {"sha": "${head}"}}'`,
+    '  exit 0',
+    'fi',
     `if [ "$*" != 'api --method POST repos/${repo}/pulls/${pr}/reviews --input -' ]; then`,
     '  echo "the stand-in gh does not answer: $*" >&2',
     '  exit 1',

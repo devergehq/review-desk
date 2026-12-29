@@ -1,4 +1,4 @@
-//! The eight tools as a session sees them.
+//! The nine tools as a session sees them.
 //!
 //! Millryte passes on only the tools, arguments and values that are on its own list, and
 //! compares that list with this one before a release. It reads `type`, `description`,
@@ -163,7 +163,8 @@ pub(super) fn all() -> Vec<Value> {
         ),
         (
             "review_draft",
-            "Write the review as it would be posted, for the user to approve. Replaces the draft. \
+            "Write the review as it would be posted, for the user to approve, or for review_post \
+             if it is their own pull request. Replaces the draft. \
              Refused once it is approved. A finding the user kept has to stay in it, in their \
              words if they wrote some. If the user edited the draft, take their changes in first: \
              `user_edit` in the `draft` part of review_read.",
@@ -199,9 +200,26 @@ pub(super) fn all() -> Vec<Value> {
                     json!({ "type": "boolean", "description": "Save it, not ready to read" }),
                 ),
                 (
+                    "commit",
+                    said("The commit you read. Needed for the user's own pull request"),
+                ),
+                (
                     "after_edit",
                     counted("The `version` of the user's edit that this draft takes in"),
                 ),
+            ]),
+        ),
+        (
+            "review_post",
+            "Post the draft to GitHub, as the user's own review. On somebody else's pull request \
+             only after the user approved it on the page, and that is the go-ahead: do not ask \
+             again. On the user's own pull request without approval, always as a comment, if the \
+             review linter passed on this text and commit. GitHub says whose it is, not you. If \
+             GitHub's answer is lost, wait two minutes and call again: it first looks whether \
+             the review is there.",
+            object([
+                ("review*", review()),
+                ("session*", said("Your Allele session id")),
             ]),
         ),
         (

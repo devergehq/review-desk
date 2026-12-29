@@ -2290,6 +2290,186 @@ ALTER TABLE repository_settings_35 RENAME TO repository_settings;
     },
     Migration {
         version: 36,
+        name: "self-reviews",
+        sql: r#"
+-- **A self-review is posted without a sign-off, and the record says so** -- DEV-2124.
+--
+-- Until now a posted draft had to name who approved it and when, and a post rested on `typed`
+-- or `desk`. A self-review that nobody signed off could only be kept as if the developer had
+-- approved it. Now `drafts.self_review` is 1 on exactly those drafts, with no approver and no
+-- time, and their post has the basis `self`. **The record refuses such a draft with any event
+-- but `comment`**, whatever the code above it does.
+--
+-- `written_at_head` and `written_sha256` are the commit that a session last wrote the draft for
+-- and a hash of all it posts. The developer reads a draft again before they sign it off when its
+-- commit or its text has changed. Nobody does that for a self-review, so one goes out only as it
+-- was written, at that commit. Null in every draft that is there, because nobody recorded it:
+-- such a draft has to be written once more before it can go out without a sign-off.
+--
+-- SQLite cannot change a CHECK, so both tables are made again with every row as it was. Dropping
+-- `drafts` would take the blocks with it, so those are put aside first, and the triggers that
+-- count changes are off meanwhile: `rev` is what an approval is bound to and must not move.
+--
+-- **It checks itself before it is kept**: the last statements count every row again and look for
+-- rows whose parent is gone, in the three tables made or filled here. A difference fails a named
+-- CHECK, so the whole step is rolled back and the store stays as it was.
+--
+-- To undo it: make both tables again as they were, without the drafts whose `self_review` is 1.
+CREATE TABLE step_36 (
+    rows_of  TEXT    NOT NULL,
+    before   INTEGER NOT NULL,
+    after    INTEGER,
+    orphans  INTEGER NOT NULL DEFAULT 0,
+    CONSTRAINT step_36_keeps_every_row CHECK (after IS NULL OR after = before),
+    CONSTRAINT step_36_leaves_no_orphan CHECK (orphans = 0)
+);
+INSERT INTO step_36 (rows_of, before) VALUES
+    ('drafts',         (SELECT count(*) FROM drafts)),
+    ('draft_sections', (SELECT count(*) FROM draft_sections)),
+    ('posted_tags',    (SELECT count(*) FROM posted_tags));
+
+DROP TRIGGER drafts_rev_on_body;
+DROP TRIGGER drafts_rev_on_section_insert;
+DROP TRIGGER drafts_rev_on_section_update;
+DROP TRIGGER drafts_rev_on_section_delete;
+
+CREATE TABLE drafts_36 (
+    review_id                INTEGER PRIMARY KEY REFERENCES reviews (id) ON DELETE CASCADE,
+    body                     TEXT    NOT NULL,
+    status                   TEXT    NOT NULL,
+    event                    TEXT,
+    approved_at              INTEGER,
+    approved_by              TEXT,
+    sent_back_note           TEXT,
+    sent_back_at             INTEGER,
+    posted_at                INTEGER,
+    lint_passes              INTEGER,
+    lint_visible_words       INTEGER,
+    lint_word_budget         INTEGER,
+    lint_findings_in_body    INTEGER,
+    lint_findings_expected   INTEGER,
+    lint_raised_before_on_pr INTEGER,
+    lint_errors              TEXT,
+    lint_checked_at          INTEGER,
+    updated_at               INTEGER NOT NULL,
+    signoff_withdrawn_at     INTEGER,
+    signoff_withdrawn_head   TEXT,
+    rev                      INTEGER NOT NULL DEFAULT 1,
+    approved_body_sha256     TEXT,
+    approved_threads_sha256  TEXT,
+    approved_rev             INTEGER,
+    user_edit                TEXT,
+    self_review              INTEGER NOT NULL DEFAULT 0 CHECK (self_review IN (0, 1)),
+    written_at_head          TEXT,
+    written_sha256           TEXT,
+    CHECK (status IN ('drafting', 'ready', 'approved', 'sent_back', 'posted')),
+    CHECK (event IS NULL OR event IN ('comment', 'request_changes', 'approve')),
+    -- As before, for every draft that the developer signs off.
+    CHECK (
+        (status IN ('approved', 'posted') AND self_review = 0)
+        = (event IS NOT NULL AND approved_at IS NOT NULL AND approved_by IS NOT NULL)
+    ),
+    -- And the one that goes out without them: posted, as a comment, and approved by nobody.
+    CHECK (
+        self_review = 0
+        OR (status = 'posted' AND event IS 'comment'
+            AND approved_at IS NULL AND approved_by IS NULL)
+    ),
+    CHECK (status <> 'sent_back' OR (sent_back_at IS NOT NULL AND sent_back_note IS NOT NULL)),
+    CHECK ((status = 'posted') = (posted_at IS NOT NULL))
+);
+INSERT INTO drafts_36 (
+    review_id, body, status, event, approved_at, approved_by, sent_back_note, sent_back_at,
+    posted_at, lint_passes, lint_visible_words, lint_word_budget, lint_findings_in_body,
+    lint_findings_expected, lint_raised_before_on_pr, lint_errors, lint_checked_at, updated_at,
+    signoff_withdrawn_at, signoff_withdrawn_head, rev, approved_body_sha256,
+    approved_threads_sha256, approved_rev, user_edit)
+SELECT
+    d.review_id, d.body, d.status, d.event, d.approved_at, d.approved_by, d.sent_back_note,
+    d.sent_back_at, d.posted_at, d.lint_passes, d.lint_visible_words, d.lint_word_budget,
+    d.lint_findings_in_body, d.lint_findings_expected, d.lint_raised_before_on_pr, d.lint_errors,
+    d.lint_checked_at, d.updated_at, d.signoff_withdrawn_at, d.signoff_withdrawn_head, d.rev,
+    d.approved_body_sha256, d.approved_threads_sha256, d.approved_rev, d.user_edit
+  FROM drafts d;
+
+CREATE TABLE draft_sections_36 AS SELECT * FROM draft_sections;
+DROP TABLE drafts;
+ALTER TABLE drafts_36 RENAME TO drafts;
+INSERT INTO draft_sections (review_id, position, kind, finding_seq, title, text, agent_title, agent_text)
+SELECT review_id, position, kind, finding_seq, title, text, agent_title, agent_text
+  FROM draft_sections_36;
+DROP TABLE draft_sections_36;
+
+CREATE INDEX drafts_by_status ON drafts (status);
+CREATE TRIGGER drafts_rev_on_body AFTER UPDATE OF body ON drafts
+WHEN OLD.body IS NOT NEW.body
+BEGIN
+    UPDATE drafts SET rev = rev + 1 WHERE review_id = NEW.review_id;
+END;
+CREATE TRIGGER drafts_rev_on_section_insert AFTER INSERT ON draft_sections
+BEGIN
+    UPDATE drafts SET rev = rev + 1 WHERE review_id = NEW.review_id;
+END;
+CREATE TRIGGER drafts_rev_on_section_update AFTER UPDATE ON draft_sections
+WHEN OLD.position    IS NOT NEW.position
+  OR OLD.kind        IS NOT NEW.kind
+  OR OLD.finding_seq IS NOT NEW.finding_seq
+  OR OLD.title       IS NOT NEW.title
+  OR OLD.text        IS NOT NEW.text
+BEGIN
+    UPDATE drafts SET rev = rev + 1 WHERE review_id = NEW.review_id;
+END;
+CREATE TRIGGER drafts_rev_on_section_delete AFTER DELETE ON draft_sections
+BEGIN
+    UPDATE drafts SET rev = rev + 1 WHERE review_id = OLD.review_id;
+END;
+
+CREATE TABLE posted_tags_36 (
+    id               INTEGER PRIMARY KEY,
+    review_id        INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
+    github_review_id TEXT UNIQUE,
+    status           TEXT    NOT NULL CHECK (status IN ('pending', 'posted', 'failed')),
+    salt             BLOB    NOT NULL UNIQUE CHECK (length(salt) = 32),
+    statement        TEXT    NOT NULL,
+    statement_hmac   TEXT    NOT NULL CHECK (length(statement_hmac) = 64),
+    line_hmac        TEXT    CHECK (line_hmac IS NULL OR length(line_hmac) = 64),
+    go_ahead_line    TEXT,
+    go_ahead_at      INTEGER,
+    session_id       TEXT    NOT NULL,
+    basis            TEXT    NOT NULL CHECK (basis IN ('typed', 'desk', 'self')),
+    install_id       TEXT    NOT NULL,
+    created_at       INTEGER NOT NULL,
+    posted_at        INTEGER,
+    failure          TEXT,
+    CHECK ((status = 'posted') = (github_review_id IS NOT NULL)),
+    CHECK ((status = 'posted') = (posted_at IS NOT NULL)),
+    CHECK ((status = 'failed') = (failure IS NOT NULL)),
+    CHECK ((line_hmac IS NULL) = (go_ahead_line IS NULL)),
+    -- Nobody gave a go-ahead for a self-review, so none is kept beside one.
+    CHECK (basis <> 'self' OR (go_ahead_line IS NULL AND go_ahead_at IS NULL))
+);
+INSERT INTO posted_tags_36 (
+    id, review_id, github_review_id, status, salt, statement, statement_hmac, line_hmac,
+    go_ahead_line, go_ahead_at, session_id, basis, install_id, created_at, posted_at, failure)
+SELECT
+    id, review_id, github_review_id, status, salt, statement, statement_hmac, line_hmac,
+    go_ahead_line, go_ahead_at, session_id, basis, install_id, created_at, posted_at, failure
+  FROM posted_tags;
+DROP TABLE posted_tags;
+ALTER TABLE posted_tags_36 RENAME TO posted_tags;
+CREATE UNIQUE INDEX posted_tags_one_pending ON posted_tags (review_id) WHERE status = 'pending';
+CREATE UNIQUE INDEX posted_tags_one_posted  ON posted_tags (review_id) WHERE status = 'posted';
+CREATE INDEX posted_tags_by_statement ON posted_tags (statement_hmac);
+
+UPDATE step_36 SET after = (SELECT count(*) FROM drafts)         WHERE rows_of = 'drafts';
+UPDATE step_36 SET after = (SELECT count(*) FROM draft_sections) WHERE rows_of = 'draft_sections';
+UPDATE step_36 SET after = (SELECT count(*) FROM posted_tags)    WHERE rows_of = 'posted_tags';
+UPDATE step_36 SET orphans = (SELECT count(*) FROM pragma_foreign_key_check(step_36.rows_of));
+DROP TABLE step_36;
+"#,
+    },
+    Migration {
+        version: 37,
         name: "review-takings",
         sql: r#"
 -- **Which dispatcher has a review** -- DEV-2002. A dispatcher takes a review before it starts
@@ -2336,14 +2516,14 @@ CREATE UNIQUE INDEX macs_one_has_unnamed_rows ON macs (has_unnamed_rows)
 
 -- Two new tables: no row that is there changes. To undo it, which loses the takings and
 -- nothing else:
---   DROP TABLE review_takings; DROP TABLE macs; PRAGMA user_version = 35;
+--   DROP TABLE review_takings; DROP TABLE macs; PRAGMA user_version = 36;
 --
 -- When this step gets another number, the undo above and its test in `tests/taking.rs` name
 -- the one before it, and have to change too.
 "#,
     },
     Migration {
-        version: 37,
+        version: 38,
         name: "sessions-on-other-macs",
         sql: r#"
 -- **Which Mac a review's session is on** -- DEV-2001: the one that `review link --session` or
@@ -2382,7 +2562,7 @@ CREATE INDEX notices_of_a_message ON notices (review_id, message_seq);
 
 -- No row that is there changes. To undo it, which loses the Macs of sessions and messages and
 -- the notices, and nothing else:
---   DROP TABLE notices; ALTER TABLE reviews DROP COLUMN session_mac; ALTER TABLE review_messages DROP COLUMN mac; ALTER TABLE review_messages DROP COLUMN sign_off; PRAGMA user_version = 36;
+--   DROP TABLE notices; ALTER TABLE reviews DROP COLUMN session_mac; ALTER TABLE review_messages DROP COLUMN mac; ALTER TABLE review_messages DROP COLUMN sign_off; PRAGMA user_version = 37;
 "#,
     },
 ];
@@ -2394,10 +2574,23 @@ const WAIT_FOR_A_WRITE: Duration = Duration::from_secs(5);
 /// after its start.
 const WAIT_FOR_ALL_STEPS: Duration = Duration::from_secs(15);
 
-/// Steps 36 and 37 were 35 and 36 in builds of a branch that was never released, and 35 is
-/// another step now. **A store that ran one of those has the table that the next step makes**,
-/// and lacks today's 35.
-const FIRST_NUMBERED_ONE_LOWER: &[(i64, &str)] = &[(36, "review_takings"), (37, "notices")];
+/// Steps 37 and 38 had lower numbers in builds of a branch that was never released: first 35 and
+/// 36, then 36 and 37. **A store that ran them so lacks another step that has the number now**,
+/// and has a table that a later one makes.
+///
+/// Each step is saved by itself, so such a store has to be refused at the first step it would
+/// run, before anything changes. That is one entry for each version it can be at:
+///
+/// | It is at | It ran | The step that refuses it |
+/// |---|---|---|
+/// | 35 | the takings as 35 | 36 |
+/// | 36 | the takings as 35 or as 36 | 37 |
+/// | 37 | the takings as 36, the notices as 37 | 38 |
+const OF_A_TEST_BUILD: &[(i64, &str)] = &[
+    (36, "review_takings"),
+    (37, "review_takings"),
+    (38, "notices"),
+];
 
 /// The version a freshly created database lands on.
 pub fn newest_version() -> i64 {
@@ -2471,7 +2664,7 @@ fn apply(conn: &Connection, migration: &Migration) -> Result<()> {
             return Ok(false);
         }
 
-        for (_, table) in FIRST_NUMBERED_ONE_LOWER
+        for (_, table) in OF_A_TEST_BUILD
             .iter()
             .filter(|(version, _)| *version == migration.version)
         {

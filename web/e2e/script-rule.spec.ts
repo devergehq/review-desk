@@ -115,7 +115,7 @@ test('the page follows the record without a reload', async ({ page }) => {
   await draft(page)
   await page.locator('label.verdict-segment', { has: page.locator('input[value="comment"]') }).click()
   await page.getByRole('button', { name: 'Sign off and post' }).click()
-  await expect(page.getByText('— waiting for the session to post it.')).toBeVisible()
+  await expect(page.getByText('— waiting for an agent to post it.')).toBeVisible()
 
   cli(database, ['draft', 'posted', '--review', String(reviewId), '--github-review', '1842003517'])
   await expect(page.locator('.watch')).toContainText('Posted on GitHub.', { timeout: 20_000 })

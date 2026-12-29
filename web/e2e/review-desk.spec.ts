@@ -269,7 +269,7 @@ test.describe('the whole path, on a seeded database', () => {
     ).toBeVisible()
     const unstarted = page.locator('.queue-line').filter({ hasText: '#777' })
     await expect(unstarted).toHaveCount(1)
-    await expect(unstarted).toContainText('Waiting for a session')
+    await expect(unstarted).toContainText('Waiting for an agent')
     await expect(unstarted).toContainText('no session is working on it')
     await expect(unstarted.locator('.row')).toHaveAttribute(
       'href',
@@ -579,11 +579,11 @@ test.describe('the whole path, on a seeded database', () => {
 
     await expect(
       page.getByText(
-        'Signed off. Will be posted as "Request changes" — waiting for the session to post it.',
+        'Signed off. Will be posted as "Request changes" — waiting for an agent to post it.',
       ),
     ).toBeVisible()
     await expect(
-      page.getByText('The review session posts it under your name, with no bot banner.'),
+      page.getByText('An agent posts it under your name, with no bot banner, and does not ask you again.'),
     ).toBeVisible()
     /*
      * **Not twice.** Signed off, the review waits on the session and not on the developer,
@@ -727,7 +727,7 @@ test.describe('the whole path, on a seeded database', () => {
      */
     const waived = page.locator('.queue-line').filter({ hasText: '#418' })
     await expect(waived).toHaveCount(1)
-    await expect(waived).toContainText('Waiting for a session')
+    await expect(waived).toContainText('Waiting for an agent')
     await expect(
       page.locator('#panel-waiting .queue-line').filter({ hasText: '#418' }),
     ).toHaveCount(0)
@@ -3587,7 +3587,7 @@ test.describe('the draft page after a sign-off', () => {
      * the region is `rd-visually-hidden` — a one-pixel clipped box, which `toBeVisible()`
      * accepts. The whole waiting block could have been deleted and this would have passed.
      */
-    await expect(page.getByText('— waiting for the session to post it.')).toBeVisible()
+    await expect(page.getByText('— waiting for an agent to post it.')).toBeVisible()
   }
 
   test('while it waits, the page says what is known and keeps it current', async ({ page }) => {
@@ -3600,7 +3600,7 @@ test.describe('the draft page after a sign-off', () => {
     const panel = page.locator('.watch')
 
     /* Who is expected to act, which nothing on this page said before. */
-    await expect(panel).toContainText('This review’s own session posts it, not Review Desk')
+    await expect(panel).toContainText('An agent posts it, not Review Desk')
     /* And what it cannot say: Allele owns whether a session is running. */
     await expect(panel).toContainText('not something Review Desk is told')
     await expect(panel).toContainText('within about 40 seconds')
@@ -3683,12 +3683,12 @@ test.describe('the draft page after a sign-off', () => {
     await expect(page.locator('textarea#send-back-note')).toHaveCount(0)
 
     /*
-     * **And the sign-off's own notice is gone.** "Signed off. The review session posts it"
+     * **And the sign-off's own notice is gone.** "Signed off. An agent may post it now"
      * is what the write said, in the present tense, and it stood until the next write
      * because nothing on this page used to move underneath it. The panel flips now, so a
      * notice left in place would have the page saying two things about one draft.
      */
-    await expect(page.getByText('Signed off. The review session posts it')).toHaveCount(0)
+    await expect(page.getByText('Signed off. An agent may post it now')).toHaveCount(0)
 
     const stayed = await page.evaluate(
       () => (window as unknown as { postingWatchStayed?: boolean }).postingWatchStayed,
@@ -4269,7 +4269,7 @@ test.describe('a round whose head moved', () => {
       await page.goto(`${seeded}reviews/${reviewId}/draft`)
       await page.getByRole('button', { name: 'Sign off and post' }).click()
       /*
-       * The sign-off is recorded, and the page says the session posts it.
+       * The sign-off is recorded, and the page says that an agent may post it.
        *
        * **Named by the one element that says it**, which is the posting watch's live
        * region. The pattern this replaces — `/signed off|Signed off|posts it/` over the
@@ -4280,7 +4280,7 @@ test.describe('a round whose head moved', () => {
        * failed by timing rather than by what the page says.
        */
       await expect(
-        page.getByRole('status').filter({ hasText: 'The review session posts it' }),
+        page.getByRole('status').filter({ hasText: 'An agent may post it now' }),
       ).toBeVisible()
 
       /* And then the author pushes. */

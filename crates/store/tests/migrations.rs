@@ -1125,3 +1125,187 @@ fn a_repository_keeps_its_folder_style_when_links_become_a_style() {
         "a style nobody knows is still refused by the record itself"
     );
 }
+
+/// Step 36 rebuilds `drafts` and `posted_tags` (DEV-2124). Every row stays as it was, the
+/// revision still counts, and a draft from before it does not go out without a sign-off.
+#[test]
+fn drafts_and_posts_survive_the_step_for_self_reviews() {
+    let dir = TempDir::new().unwrap();
+    let path = db_path(&dir);
+    drop(Store::open_at_version(&path, 35).expect("open before the step"));
+    let rows = |what: &str| -> Vec<String> {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let mut statement = conn.prepare(what).unwrap();
+        let found = statement
+            .query_map([], |row| {
+                (0..row.as_ref().column_count())
+                    .map(|at| {
+                        row.get::<_, rusqlite::types::Value>(at)
+                            .map(|v| format!("{v:?}"))
+                    })
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .map(|cells| cells.join("|"))
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        found
+    };
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "PRAGMA foreign_keys = ON;
+             INSERT INTO reviews (id, repo, pr, head_sha, round, created_at) VALUES
+                 (1, 'acme/portal', 1, 'abc1234', 1, 1), (2, 'acme/portal', 2, 'abc1234', 1, 1),
+                 (3, 'acme/portal', 3, 'abc1234', 1, 1);
+             INSERT INTO findings (review_id, seq, claim, lens, severity, disposition, created_at)
+                 VALUES (3, 4, 'claim', 'lens', 'should', 'in_draft', 1);
+             INSERT INTO drafts (review_id, body, status, updated_at) VALUES (1, 'open', 'ready', 5);
+             -- Every old column is filled in the third, each with a value of its own.
+             INSERT INTO drafts (review_id, body, status, event, approved_at, approved_by,
+                 sent_back_note, sent_back_at, posted_at, lint_passes, lint_visible_words,
+                 lint_word_budget, lint_findings_in_body, lint_findings_expected,
+                 lint_raised_before_on_pr, lint_errors, lint_checked_at, updated_at,
+                 signoff_withdrawn_at, signoff_withdrawn_head, rev, approved_body_sha256,
+                 approved_threads_sha256, approved_rev, user_edit) VALUES
+                 (2, 'signed', 'approved', 'approve', 6, 'developer', NULL, NULL, NULL, 0, 21,
+                  22, 23, 24, 25, NULL, 26, 27, NULL, NULL, 28, 'body2', 'threads2', 29, NULL),
+                 (3, 'up', 'posted', 'request_changes', 31, 'developer', 'note', 32, 33, 1, 34,
+                  35, 36, 37, 38, 'errors', 39, 40, 41, 'head', 42, 'body3', 'threads3', 143,
+                  'edit');
+             INSERT INTO draft_sections (review_id, position, kind, finding_seq, title, text,
+                                         agent_title, agent_text) VALUES
+                 (1, 1, 'prose', NULL, NULL, 'open', NULL, 'open too'),
+                 (3, 5, 'finding', 4, 'title', 'up', 'title before', 'up before');
+             INSERT INTO posted_tags (id, review_id, github_review_id, status, salt, statement,
+                 statement_hmac, line_hmac, go_ahead_line, go_ahead_at, session_id, basis,
+                 install_id, created_at, posted_at, failure) VALUES
+                 (51, 3, '9', 'posted', zeroblob(32), '{}', printf('%064d', 1),
+                  printf('%064d', 2), 'go', 52, 's', 'typed', 'i', 53, 54, NULL),
+                 (55, 2, NULL, 'failed', randomblob(32), '{\"a\":1}', printf('%064d', 3), NULL,
+                  NULL, NULL, 's2', 'desk', 'i2', 56, NULL, 'refused');",
+        )
+        .expect("write rows under the old schema");
+
+    // **Every old column of every table**, from the schema before the step, by its name.
+    let columns: Vec<(String, String)> = {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let mut statement = conn
+            .prepare(
+                "SELECT m.name, c.name FROM sqlite_master m JOIN pragma_table_info(m.name) c
+                  WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' ORDER BY m.name, c.cid",
+            )
+            .unwrap();
+        let found = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        found
+    };
+    let every_value = || -> Vec<(String, Vec<String>)> {
+        let mut tables: Vec<&String> = columns.iter().map(|(table, _)| table).collect();
+        tables.dedup();
+        tables
+            .into_iter()
+            .map(|table| {
+                let of_it: Vec<String> = columns
+                    .iter()
+                    .filter(|(of, _)| of == table)
+                    .map(|(_, column)| format!("\"{column}\""))
+                    .collect();
+                let list = of_it.join(", ");
+                let read = format!("SELECT {list} FROM \"{table}\" ORDER BY {list}");
+                (table.clone(), rows(&read))
+            })
+            .collect()
+    };
+    // A column that is empty everywhere, or like its neighbour, would prove nothing.
+    for (table, but) in [
+        ("drafts", ""),
+        ("draft_sections", ""),
+        ("posted_tags", "failure"),
+    ] {
+        let names: Vec<&String> = columns
+            .iter()
+            .filter(|(of, column)| of == table && column != but)
+            .map(|(_, column)| column)
+            .collect();
+        assert!(names.len() > 7, "{table}: {names:?}");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        for name in &names {
+            let read = format!("SELECT quote({name}) FROM {table} WHERE review_id = 3");
+            let value: String = conn.query_row(&read, [], |row| row.get(0)).unwrap();
+            assert_ne!(value, "NULL", "{table}.{name} is empty");
+            assert!(seen.insert(value), "{table}.{name} is like another column");
+        }
+    }
+    let schema = "SELECT type, name FROM sqlite_master ORDER BY type, name";
+
+    // The step counts and checks its rows before it is kept. Every table that refers to one it
+    // makes again has to be among those, read from the schema and not from memory.
+    let step = review_desk_store::migrations::MIGRATIONS
+        .iter()
+        .find(|migration| migration.version == 36)
+        .unwrap();
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let mut referring = conn
+        .prepare(
+            "SELECT DISTINCT m.name FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f
+              WHERE m.type = 'table' AND f.\"table\" IN ('drafts', 'posted_tags')",
+        )
+        .unwrap();
+    let referring: Vec<String> = referring
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(!referring.is_empty(), "the look at the schema finds none");
+    for table in referring {
+        let counted = format!("WHERE rows_of = '{table}';");
+        assert!(step.sql.contains(&counted), "step 36 forgets {table}");
+    }
+
+    let before = (every_value(), rows(schema));
+
+    // This step alone: a later one adds tables.
+    drop(Store::open_at_version(&path, 36).expect("the step runs"));
+    assert_eq!((every_value(), rows(schema)), before);
+    let store = Store::open(&path).expect("and the later ones");
+    assert!(rows("PRAGMA foreign_key_check").is_empty());
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let rev = store.get_draft(1).unwrap().rev;
+    conn.execute("UPDATE drafts SET body = 'other' WHERE review_id = 1", [])
+        .unwrap();
+    assert!(
+        store.get_draft(1).unwrap().rev > rev,
+        "the triggers are back"
+    );
+
+    // The record itself refuses a self-review that is anything but a comment, and a posted
+    // draft that says neither who approved it nor that nobody did.
+    for set in [
+        "status = 'posted', event = 'approve', self_review = 1",
+        "status = 'posted', event = 'comment'",
+        "self_review = 1",
+    ] {
+        conn.execute(&format!("UPDATE drafts SET {set} WHERE review_id = 1"), [])
+            .expect_err(set);
+    }
+
+    let refused = store
+        .begin_post(
+            1,
+            &review_desk_store::PostRequest {
+                session_id: "s".to_string(),
+                go_ahead_line: None,
+                go_ahead_at: None,
+                basis: review_desk_store::PostBasis::Desk,
+                own_pull_request: true,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(refused.code(), "self_review_stopped", "{refused}");
+}

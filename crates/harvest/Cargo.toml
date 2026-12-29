@@ -16,5 +16,9 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
+# The time limit on a post, in `src/keeper.rs`. Already a dependency of the server.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tempfile.workspace = true

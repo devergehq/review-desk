@@ -358,9 +358,9 @@ impl Store {
         shown: &crate::model::DraftShown,
     ) -> Result<TicketedAndApproved> {
         only_the_developer(by, "approve a draft")?;
-        self.refuse_if_dismissed(review_id, "ticketing what is left and approving")?;
 
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        self.refuse_if_dismissed(review_id, "ticketing what is left and approving")?;
         let draft = self.get_draft(review_id)?;
         if draft.status != crate::model::DraftStatus::Ready {
             return Err(StoreError::DraftStatus {

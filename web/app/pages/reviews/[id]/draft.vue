@@ -33,6 +33,9 @@ const reviewId = computed(() => Number(route.params.id))
 const review = desk.review(reviewId)
 const detail = desk.draft(reviewId)
 const versions = desk.draftVersions(reviewId)
+/** Whose pull request it is, as GitHub says (DEV-2124). */
+const whose = desk.whose(reviewId.value)
+const isSelfReview = computed(() => whose.data.value?.whose === 'yours')
 
 /**
  * **The screenshots the posted findings carry** (DEV-1554, S25). The body links each at its
@@ -72,10 +75,16 @@ const heading = computed(() => {
    * DEV-957's screenshots showed the first of those over "Not posted — the pull request
    * merged". A posted draft is exempt and is answered above: it did post.
    */
-  if (detail.data.value && notForSigning(detail.data.value)) return 'Nothing left to do.'
+  const why = detail.data.value && notForSigning(detail.data.value)
+  if (why?.reason === 'older_on_github') return 'Already on GitHub.'
+  if (why) return 'Nothing left to do.'
   if (status === 'approved') return 'Signed off.'
   if (status === 'sent_back') return 'Sent back.'
   if (status === 'drafting') return 'Still being written.'
+  if (isSelfReview.value) {
+    /* Not that it can go out: an edit or a new commit stops it, and only the post looks. */
+    return detail.data.value?.lint?.passes === true ? 'Needs no sign-off.' : 'Waits for the linter.'
+  }
   return 'Read it, then sign it off.'
 })
 
@@ -98,7 +107,10 @@ const views = computed<Array<{ key: View, label: string }>>(() => {
   ]
 })
 
-/** The three verdicts, in S05's order: the segments under *Post as*. */
+/**
+ * The three verdicts, in S05's order: the segments under *Post as*. A self-review has only the
+ * comment, because GitHub takes nothing else from the pull request's author (DEV-2124).
+ */
 const EVENT_SEGMENTS: ReadonlyArray<{ value: ReviewEvent, label: string }> = [
   { value: 'request_changes', label: 'Request changes' },
   { value: 'comment', label: 'Comment' },
@@ -107,6 +119,10 @@ const EVENT_SEGMENTS: ReadonlyArray<{ value: ReviewEvent, label: string }> = [
 
 const editing = ref('')
 const event = ref<ReviewEvent>('request_changes')
+const segments = computed(() =>
+  isSelfReview.value ? EVENT_SEGMENTS.filter(one => one.value === 'comment') : EVENT_SEGMENTS)
+/** What the sign-off sends: what was chosen, and never more than a comment on your own. */
+const postAs = computed<ReviewEvent>(() => isSelfReview.value ? 'comment' : event.value)
 const note = ref('')
 const sendingBack = ref(false)
 const working = ref(false)
@@ -601,6 +617,13 @@ function offTheDesk(data: DraftDetail): boolean {
  * be invented — `dayLabel` returns null and the clause is left out.
  */
 function notForSigningLine(why: NotForSigning): string {
+  if (why.reason === 'older_on_github') {
+    // True whether or not the draft was written again since it was sent.
+    const since = isSelfReview.value ? 'its draft or the commit changed' : 'its approval ended'
+    return `This review was sent to GitHub before ${since}, so nothing more of this `
+      + 'round can be posted. Edit the review on GitHub, or wait for another commit, which '
+      + 'starts a new round.'
+  }
   if (why.reason === 'dismissed') {
     return 'Not posted — you dismissed this review. Bring it back from the Reviews list '
       + 'if it should be posted after all.'
@@ -614,6 +637,21 @@ function notForSigningLine(why: NotForSigning): string {
   const when = day ? ` on ${day}` : ''
   return `Not posted — the pull request ${why.how}${when}. No round of it can be posted `
     + 'now, so this draft stays as it is on the record.'
+}
+
+/** What the preview is, over the preview. */
+function previewLabel(data: DraftDetail): string {
+  if (data.draft.status === 'posted') return 'What GitHub shows'
+  return notForSigning(data)?.reason === 'older_on_github'
+    ? 'The draft in Review Desk'
+    : 'What GitHub will show'
+}
+
+/** The link to the review of this round that went to GitHub before its approval ended, or null. */
+function olderOnGithub(data: DraftDetail): { href: string, text: string } | null {
+  if (notForSigning(data)?.reason !== 'older_on_github') return null
+  const posted = postedReview(data.review)
+  return posted && { href: posted.href, text: 'Open it on GitHub' }
 }
 
 /**
@@ -705,7 +743,7 @@ async function approve() {
   if (!data) return
   if (!ofThisReview(data)) return stillReading()
   working.value = true
-  said(await moving(() => desk.approveDraft(data.draft.review_id, event.value, data.shown)))
+  said(await moving(() => desk.approveDraft(data.draft.review_id, postAs.value, data.shown)))
   working.value = false
 }
 
@@ -767,7 +805,7 @@ const recordIsCurrent = computed(
  * A notice says what a write did, and stops being true when the record moves on.
  *
  * **Nothing on this page could go stale under a notice until now.** The page read once, so
- * "Signed off. The review session posts it; Review Desk does not." stood until the next
+ * "Signed off. An agent may post it now." stood until the next
  * write. It re-reads on a timer now, so the panel flips to "Posted" underneath that
  * sentence and the page says two things about one draft — the second of them in the
  * present tense about something that has already happened.
@@ -893,7 +931,11 @@ const signOffAct = computed<ActOnTab>(() => {
 const signOffNote = computed(() => {
   const owner = review.data.value?.review
   if (!owner) return null
-  return primaryAction(owner.id, 'draft_ready', [], { round: owner.round, head: owner.head_sha })?.note ?? null
+  return primaryAction(owner.id, 'draft_ready', [], {
+    round: owner.round,
+    head: owner.head_sha,
+    selfReview: isSelfReview.value,
+  })?.note ?? null
 })
 
 /* ------------------------------- A later round ------------------------------- */
@@ -1009,10 +1051,13 @@ function statusLine(data: DraftDetail): string {
      * `toBeVisible()` of the region, and Playwright calls a one-pixel clipped element
      * visible. They assert on this line now.
      */
-    return `Signed off. Will be posted as "${eventLabel(draft.event)}" — waiting for the `
-      + 'session to post it.'
+    return `Signed off. Will be posted as "${eventLabel(draft.event)}" — waiting for an agent to `
+      + 'post it.'
   }
   if (draft.status === 'sent_back') return 'Sent back to the session with a note.'
+  if (draft.status === 'posted' && draft.self_review) {
+    return 'Posted as a self-review, without a sign-off. Layer 7 reads the replies.'
+  }
   if (draft.status === 'posted') return 'Posted. Layer 7 reads the author’s replies.'
   if (draft.status === 'drafting') return 'The session is still writing this.'
   return 'Nothing has been posted. This is what GitHub will show.'
@@ -1059,6 +1104,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
         tab="draft"
         :headline="heading"
         :sub="detail.data.value ? statusLine(detail.data.value) : null"
+        :sub-link="detail.data.value ? olderOnGithub(detail.data.value) : null"
         :act="signOffAct"
       >
         <!--
@@ -1196,7 +1242,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                 <div class="main">
                   <div class="view-bar">
                     <p class="rd-label view-label">
-                      {{ data.draft.status === 'posted' ? 'What GitHub shows' : 'What GitHub will show' }}
+                      {{ previewLabel(data) }}
                     </p>
                     <div
                       role="tablist"
@@ -1454,21 +1500,35 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                     </legend>
                     <div class="verdicts">
                       <label
-                        v-for="one in EVENT_SEGMENTS"
+                        v-for="one in segments"
                         :key="one.value"
                         class="verdict-segment"
-                        :class="{ 'verdict-segment--on': event === one.value }"
+                        :class="{ 'verdict-segment--on': postAs === one.value }"
                       >
                         <input
-                          v-model="event"
                           type="radio"
                           name="event"
                           class="rd-visually-hidden"
                           :value="one.value"
+                          :checked="postAs === one.value"
+                          @change="event = one.value"
                         >
                         {{ one.label }}
                       </label>
                     </div>
+                    <p
+                      v-if="isSelfReview"
+                      class="rd-meta"
+                    >
+                      Your own pull request: GitHub takes only a comment from its author.
+                    </p>
+                    <p
+                      v-else-if="whose.data.value?.whose === 'unknown'"
+                      class="rd-meta"
+                    >
+                      GitHub did not say whose pull request this is. Until it does, it counts as
+                      somebody else’s.
+                    </p>
                   </fieldset>
 
                   <section class="side-part">
@@ -1796,7 +1856,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                   is sometimes a refusal, and the two things it would do are already the two
                   buttons above it.
                 -->
-                      <template v-if="openFindings && !ticketingRest && !refusedHere(data)">
+                      <template v-if="openFindings && !ticketingRest && !refusedHere(data) && !isSelfReview">
                         <button
                           type="button"
                           class="link-act"
@@ -1807,7 +1867,7 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                         </button>
                       </template>
                       <div
-                        v-else-if="ticketingRest"
+                        v-else-if="ticketingRest && !isSelfReview"
                         class="send-back"
                       >
                         <label
@@ -1822,7 +1882,8 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                         />
                         <p class="rd-meta">
                           Every open finding is held back and recorded as ticketed this round,
-                          and the draft is signed off. The event is not yours to choose here —
+                          and the draft is signed off. An agent may post it as soon as you do.
+                          The event is not yours to choose here —
                           the control above is set to Approve, because a request for changes
                           that ticketed everything it asked for would contradict itself.
                           Review Desk files no ticket; an agent does, and the sign-off cannot

@@ -85,6 +85,7 @@ import type {
   ShownDraft,
   ReviewList,
   ReviewSession,
+  WhosePullRequest,
   MessageList,
   ReviewLayerName,
   Rule,
@@ -171,8 +172,17 @@ function answeredByTheRecord(error: DeskError): boolean {
   return error.code === 'not_found'
 }
 
-/** Refresh every resource a screen is currently showing. */
+/**
+ * The resources that a write reads again but does not wait for (DEV-2124).
+ *
+ * **For an answer that is GitHub's and that no write here changes.** A write's control stays busy
+ * until its refresh is done, and GitHub may take 15 seconds or not answer at all.
+ */
+const aside: typeof live = new Map()
+
+/** Refresh every resource a screen is currently showing, and wait for the record's own. */
 async function refreshEverything(): Promise<void> {
+  for (const refresh of aside.keys()) void refresh()
   await Promise.all([...live.keys()].map(refresh => refresh()))
 }
 
@@ -200,7 +210,10 @@ const shared = new Map<string, { resource: DeskResource<unknown>, scope: EffectS
  * the previous answer, so a write does not blank the screen it just changed. A first load
  * has nothing to keep, which is the state `<DeskState>` draws as loading.
  */
-function resource<T>(read: (from: DeskBackend) => Promise<T>): DeskResource<T> {
+function resource<T>(
+  read: (from: DeskBackend) => Promise<T>,
+  among = live,
+): DeskResource<T> {
   const data = shallowRef<T | null>(null)
   const pending = ref(false)
   const error = ref<DeskError | null>(null)
@@ -242,9 +255,9 @@ function resource<T>(read: (from: DeskBackend) => Promise<T>): DeskResource<T> {
     }
   }
 
-  live.set(refresh, () => readAt)
+  among.set(refresh, () => readAt)
   onScopeDispose(() => {
-    live.delete(refresh)
+    among.delete(refresh)
   })
 
   void refresh()
@@ -619,6 +632,15 @@ export function useReviewDesk() {
   }
 
   /**
+   * `GET /reviews/{id}/whose` — whether this is a self-review (DEV-2124).
+   *
+   * **Shared**, because the header says it on every tab and the draft page offers less for one.
+   */
+  function whose(id: number): DeskResource<WhosePullRequest> {
+    return sharing(`whose:${id}`, () => resource(from => from.getWhosePullRequest(id), aside))
+  }
+
+  /**
    * `GET /reviews/{id}/messages` — the review's conversation with its session.
    *
    * Shared for the reason `session` is: the conversation fold asks it again on a timer,
@@ -967,7 +989,7 @@ export function useReviewDesk() {
       `draft ${id}`,
       'draft',
       to => to.approveDraft(id, event, shown),
-      () => 'Signed off. The review session posts it; Review Desk does not.',
+      () => 'Signed off. An agent may post it now.',
     )
   }
 
@@ -1099,6 +1121,7 @@ export function useReviewDesk() {
     evidenceRun,
     evidenceFile,
     session,
+    whose,
     messages,
     duplicateRounds,
     repos,

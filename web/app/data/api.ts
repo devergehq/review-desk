@@ -61,6 +61,7 @@ import type {
   ReviewEvent,
   ReviewList,
   ReviewSession,
+  WhosePullRequest,
   MessageList,
   ReviewMessage,
   MessageAbout,
@@ -387,6 +388,11 @@ export function getDraftVersions(reviewId: number): Promise<DraftHistory> {
  */
 export function getReviewSession(reviewId: number): Promise<ReviewSession> {
   return send<ReviewSession>('GET', `/reviews/${reviewId}/session`)
+}
+
+/** `GET /reviews/{id}/whose` — whether it is of the developer's own pull request (DEV-2124). */
+export function getWhosePullRequest(reviewId: number): Promise<WhosePullRequest> {
+  return send<WhosePullRequest>('GET', `/reviews/${reviewId}/whose`)
 }
 
 /** `GET /reviews/{id}/messages` — the review's conversation, oldest first. */

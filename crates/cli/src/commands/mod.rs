@@ -13,7 +13,7 @@ mod harvest;
 pub(crate) mod layer;
 pub(crate) mod message;
 mod outcome;
-mod post;
+pub(crate) mod post;
 mod provenance;
 mod repo;
 pub(crate) mod review;

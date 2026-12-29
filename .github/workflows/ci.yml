@@ -23,42 +23,27 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Four jobs side by side, so that none waits for another.
   check:
-    name: Format, lint and test
+    name: Format, lint and the ordinary build
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     steps:
       - uses: actions/checkout@v7
 
-      - name: Show the toolchain
+      - uses: ./.github/actions/cargo
+
+      - name: Show the tools
         run: |
           rustup component add rustfmt clippy
-          rustc --version
-          cargo --version
           cargo fmt --version
           cargo clippy --version
-
-      # SQLite is compiled from source by rusqlite's bundled feature, so caching the
-      # build is worth more here than it would be otherwise.
-      - name: Cache cargo
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: cargo-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
 
       - name: Format
         run: cargo fmt --all --check
 
       - name: Lint
         run: cargo clippy --all-targets --all-features -- -D warnings
-
-      - name: Test
-        run: cargo test --workspace --all-features
 
       # **The build that ships, tested as it ships** — DEV-1346. `--all-features` turns on
       # `e2e`, which compiles out the tests that the environment cannot choose the sign-in
@@ -68,9 +53,9 @@ jobs:
           cargo test -p review-desk-server --lib developer
           cargo test -p review-desk --test serve
 
-      # The job above has no Node, so what it just built and tested is the no-front-end
-      # binary. This asserts that deliberately, rather than leaving it as a property of
-      # which tools the runner happens to have.
+      # This job has no Node, so what it just built and tested is the no-front-end binary.
+      # This asserts that deliberately, rather than leaving it as a property of which tools
+      # the runner happens to have.
       - name: The binary built without Node says so at /
         run: |
           cargo build
@@ -89,6 +74,44 @@ jobs:
         env:
           REVIEW_DESK_DB: ${{ runner.temp }}/ci-no-front-end.db
 
+  # **Every Rust test, on two machines.** The halves are the test files whose names begin with
+  # a to f, and everything else. One pattern is the other's opposite, so a new test file or a
+  # new crate is always in exactly one of them.
+  #
+  # Not split by crate: `--workspace` is what gives every crate the same features. With
+  # `-p review-desk` alone the store is built without `fixed-clock`, which is another build
+  # than the one these tests have always run against.
+  test:
+    name: Tests (${{ matrix.half }})
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - half: a to f
+            targets: --test [a-f]*
+          - half: the rest
+            targets: --lib --bins --examples --test [!a-f]*
+            doc: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/cargo
+
+      # Read into an array, because the pattern is for cargo and not for the shell.
+      - name: Test
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          read -ra targets <<< "$TARGETS"
+          cargo test --workspace --all-features "${targets[@]}"
+
+      # `cargo test` runs these by itself only when it is given no targets.
+      - name: Test the examples in the documentation
+        if: matrix.doc
+        run: cargo test --workspace --all-features --doc
+
   embedded:
     name: The binary with the dashboard in it
     runs-on: ubuntu-latest
@@ -103,19 +126,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
 
-      - name: Cache cargo
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: cargo-embedded-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: cargo-embedded-${{ runner.os }}-
+      - uses: ./.github/actions/cargo
 
       # The one command sequence the README documents, run as documented. If it stops
       # producing a binary with the dashboard in it, this is where that is found.

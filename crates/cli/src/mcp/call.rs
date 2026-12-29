@@ -2,15 +2,15 @@
 
 use review_desk_store::{
     Caller, DecidedBy, DiffAtHead, Disposition, DraftLint, DraftStatus, Finding, FindingCarry,
-    NewBrief, NewDraft, NewDraftSection, NewFinding, NewLayerFact, Review, ReviewFacts,
-    ReviewLayerName, ReviewLayerState, ReviewLinks, RoundStatus, SessionReply, Store, WorkFilter,
-    WorkItem,
+    NewBrief, NewDraft, NewDraftSection, NewFinding, NewLayerFact, PostBasis, Review, ReviewFacts,
+    ReviewLayerName, ReviewLayerState, ReviewLinks, RoundStatus, SessionReply, Store, StoreError,
+    WorkFilter, WorkItem,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use super::{check, tools};
-use crate::commands::{finding, layer, message, review, rules, work};
+use crate::commands::{finding, layer, message, post, review, rules, work};
 use crate::error::{CliError, Result};
 
 /// The most characters in one answer. Claude Code puts one above 50,000 in a file.
@@ -24,6 +24,10 @@ round of one pull request.";
 /// Do what a tool was called for. The error is the text the session reads.
 pub(super) fn call(name: &str, given: &Value) -> std::result::Result<String, String> {
     let given = check::fitting(name, given)?;
+    // Its own way out: what matters after a refusal is whether something is on GitHub.
+    if name == "review_post" {
+        return posted(&given);
+    }
     done(name, &given).map_err(|error| {
         let said = for_a_tool(&error);
         if error.is_refusal() {
@@ -52,7 +56,7 @@ fn done(name: &str, given: &Value) -> Result<String> {
         "review_findings" => findings(&store, given)?,
         "review_draft" => draft(&store, given)?,
         "review_message" => reply(&store, given)?,
-        _ => unreachable!("`check::fitting` knows every tool"),
+        _ => unreachable!("`check::fitting` knows every tool, and `call` posts"),
     };
     let start = given["from"].as_u64().unwrap_or(0) as usize;
     Ok(fitting(&answer.to_string(), start))
@@ -608,7 +612,7 @@ fn draft(store: &Store, given: &Value) -> Result<Value> {
         .get("lint")
         .map(|lint| read_as(lint.clone(), "lint"))
         .transpose()?;
-    let written = store.put_draft_from_session(
+    let written = store.put_draft_written_for(
         id,
         NewDraft {
             body: String::new(),
@@ -621,6 +625,7 @@ fn draft(store: &Store, given: &Value) -> Result<Value> {
             sections: Some(blocks),
         },
         given["after_edit"].as_i64(),
+        text(given, "commit").as_deref(),
     )?;
     let mut answer = json!({
         "review": id,
@@ -680,4 +685,228 @@ fn reply(store: &Store, given: &Value) -> Result<Value> {
         }
         Ok(done)
     })
+}
+
+// -- posting -----------------------------------------------------------------------
+
+const LOOK_AGAIN: &str = "Wait two minutes and call again: it first looks whether the review is \
+there. Do not post it in another way.";
+
+const NOT_AGAIN: &str = "This round cannot be posted again. They can edit the review on GitHub, \
+or wait for another commit, which starts a new round.";
+
+const NOT_IN_SAFE_MODE: &str = "Safe mode: nothing is posted to GitHub.";
+
+/// Post the draft that the user approved, or a self-review. Everything that protects it is in [`post::post`],
+/// which the command goes through as well. Nothing here says that anybody gave a go-ahead.
+fn posted(given: &Value) -> std::result::Result<String, String> {
+    // Before the store is opened.
+    if review_desk_store::safe_mode() {
+        return Err(NOT_IN_SAFE_MODE.to_string());
+    }
+    let nothing_yet = |error: CliError| format!("{}. Nothing was posted.", for_a_tool(&error));
+    let id = number(given, "review").map_err(nothing_yet)?;
+    let store = Store::open_default().map_err(|error| nothing_yet(error.into()))?;
+    let brought = post::Brought {
+        session: text(given, "session").unwrap_or_default(),
+        line: None,
+        at: None,
+    };
+    let done = post::post(&store, id, brought).map_err(|error| not_posted(&store, id, &error))?;
+
+    // It is on GitHub now, so a read that fails must not look like a post that failed.
+    let mut answer = json!({
+        "review": id,
+        "posted": true,
+        "github_review": done.posted.github_review_id,
+    });
+    if done.sent.is_none() {
+        answer["was_there_already"] = json!(true);
+    }
+    if done.posted.basis == PostBasis::SelfReview {
+        let signed = store.get_draft(id).is_ok_and(|draft| !draft.self_review);
+        answer["self_review"] = json!(match signed {
+            true => "the user's own pull request. They approved it while it was being sent",
+            false => "the user's own pull request, posted without their approval",
+        });
+    }
+    if let (Ok(review), Ok(draft), Ok(threads)) = (
+        store.get_review(id),
+        store.get_draft(id),
+        store.draft_threads(id),
+    ) {
+        answer["pull_request"] = json!(format!("{}#{}", review.repo, review.pr));
+        answer["event"] = json!(draft.event);
+        answer["comments"] = json!(threads.len());
+        answer["link"] = json!(post::review_link(
+            &review,
+            &done.posted.github_review_id.unwrap_or_default()
+        ));
+    }
+    Ok(answer.to_string())
+}
+
+/// Why review `id` was not posted, and what the session can do about it.
+fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
+    // A self-review has no approval that could stand.
+    let again = match store.find_draft(id) {
+        Ok(Some(draft)) if draft.status == DraftStatus::Ready => "You can call again",
+        _ => "The approval stands, so you can call again",
+    };
+    match error {
+        CliError::Store(StoreError::SelfReviewStopped { why, .. }) => format!(
+            "Review {id} is of the user's own pull request and needs no approval, but {why}. \
+             Nothing was posted."
+        ),
+        CliError::WhoseUnknown { why } => format!(
+            "GitHub did not say whether this is the user's own pull request: {}. So review {id} \
+             needs their approval. Nothing was posted. Call again when GitHub answers, or tell \
+             them that the draft waits.",
+            why.trim_end().trim_end_matches('.')
+        ),
+        CliError::NotSignedOff => format!(
+            "The user has not approved the draft of review {id}, and the Mac you are on may not \
+             sign off. From there nothing is posted without their approval, not even a review of \
+             their own pull request. Nothing was posted. Only they can approve it, on the page: \
+             tell them that it waits."
+        ),
+        CliError::NotOwnAnyMore => format!(
+            "GitHub no longer says that the account that posts opened this pull request. So \
+             review {id} is one of somebody else's and needs the user's approval. Nothing was \
+             posted. Tell them."
+        ),
+        CliError::ChangedMeanwhile { link, by_a_commit } => {
+            let changed = if *by_a_commit {
+                "The pull request got a new commit"
+            } else {
+                "Its draft was changed or sent back"
+            };
+            format!(
+                "Review {id} is on GitHub: {link}. {changed} while it was being sent, too late \
+                 to stop it. Tell the user. {NOT_AGAIN}"
+            )
+        }
+        CliError::Store(StoreError::DraftStatus { found, .. }) => match found {
+            DraftStatus::Posted => {
+                format!("Review {id} is already posted. Nothing was posted again.")
+            }
+            DraftStatus::SentBack => format!(
+                "The user sent the draft of review {id} back. Nothing was posted. Their note is \
+                 in the `draft` part of review_read."
+            ),
+            DraftStatus::Approved => format!(
+                "The approval of review {id} does not say what was approved, because it is from \
+                 an older Review Desk. Nothing was posted. The user has to send the draft back \
+                 and approve it again."
+            ),
+            // GitHub was not asked whose it is, or the sign-off has only just come off. So this
+            // says nothing about whose it is.
+            DraftStatus::Drafting => {
+                let taken_off = store
+                    .find_draft(id)
+                    .is_ok_and(|draft| draft.is_some_and(|d| d.signoff_withdrawn_at.is_some()));
+                let why = match taken_off {
+                    true => format!(
+                        "The approval of review {id} was taken off, because the pull request has \
+                         a new commit. Nothing was posted. Look at the commit and write the \
+                         draft again."
+                    ),
+                    false => format!(
+                        "The draft of review {id} is not finished. Nothing was posted. Finish it."
+                    ),
+                };
+                format!(
+                    "{why} If it is somebody else's pull request, the user has to approve it \
+                     after that."
+                )
+            }
+            DraftStatus::Ready => {
+                let taken_off = store
+                    .find_draft(id)
+                    .is_ok_and(|draft| draft.is_some_and(|d| d.signoff_withdrawn_at.is_some()));
+                if taken_off {
+                    format!(
+                        "The approval of review {id} was taken off, because the pull request has \
+                         a new commit. Nothing was posted. The user has to approve the draft \
+                         again."
+                    )
+                } else {
+                    format!(
+                        "The user has not approved the draft of review {id}, and it is not of \
+                         their own pull request. Nothing was posted. Only they can approve it, \
+                         on the page: tell them that it waits."
+                    )
+                }
+            }
+        },
+        CliError::Store(StoreError::NotFound {
+            entity: "draft", ..
+        }) => format!("Review {id} has no draft. Nothing was posted."),
+        CliError::Store(StoreError::ShownMoved { .. }) => format!(
+            "The draft of review {id} is not the one that the user approved. Nothing was posted. \
+             They have to send it back and approve it again."
+        ),
+        CliError::Store(StoreError::PostInFlight { .. }) => format!(
+            "An earlier call to post review {id} has no answer yet, and the review may be on \
+             GitHub. Nothing was posted now. Wait two minutes and call again. Do not post it in \
+             another way."
+        ),
+        CliError::Store(StoreError::OlderOnGithub {
+            github_review_id, ..
+        }) => {
+            let at = store.get_review(id).map_or_else(
+                |_| github_review_id.clone(),
+                |review| post::review_link(&review, github_review_id),
+            );
+            // A self-review never had an approval that could end.
+            let unsigned = store.posted_tags(id).is_ok_and(|tags| {
+                tags.iter().any(|tag| {
+                    tag.basis == PostBasis::SelfReview
+                        && tag.github_review_id.as_ref() == Some(github_review_id)
+                })
+            });
+            let since = match unsigned {
+                true => "its draft or the commit changed",
+                false => "its approval ended",
+            };
+            format!(
+                "Review {id} is already on GitHub: {at}. It was sent before {since}. \
+                 Nothing was posted now. Tell the user. {NOT_AGAIN}"
+            )
+        }
+        CliError::ApprovalEnded { link, by_a_commit } => {
+            let ended = if *by_a_commit {
+                "A new commit took the approval off"
+            } else {
+                "The user took the approval back"
+            };
+            format!(
+                "Review {id} is on GitHub: {link}. {ended} while it was being sent, too late to \
+                 stop it. Tell them. {NOT_AGAIN}"
+            )
+        }
+        CliError::NotRecorded { link, .. } => format!(
+            "Review {id} is on GitHub: {link}. Review Desk could not record that. Call again \
+             after two minutes, so that it is recorded. It is not sent twice."
+        ),
+        // It says itself that nothing was posted, and what to do.
+        CliError::Store(StoreError::ThreadOffHead { .. }) => format!("{}.", for_a_tool(error)),
+        error if error.is_refusal() => format!("{}. Nothing was posted.", for_a_tool(error)),
+        // Nothing has to be repaired first.
+        CliError::TooLate | CliError::HeadUnknown | CliError::ApprovedAnew => {
+            format!("Review {id} was not posted: {error}. {again}.")
+        }
+        // The record knows whether GitHub may have it: an attempt that certainly failed is
+        // not in flight any more.
+        error => {
+            let why = for_a_tool(error);
+            let why = why.trim_end().trim_end_matches('.');
+            match store.pending_post(id) {
+                Ok(None) => {
+                    format!("Review {id} was not posted: {why}. {again} when that is repaired.")
+                }
+                _ => format!("It is not known whether review {id} was posted: {why}. {LOOK_AGAIN}"),
+            }
+        }
+    }
 }

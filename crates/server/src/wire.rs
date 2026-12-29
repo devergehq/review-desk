@@ -15,6 +15,7 @@
 //! name is a validation failure in the conformance test rather than a field the
 //! dashboard silently never sees.
 
+use review_desk_harvest::Whose;
 use review_desk_store::{
     finding_heading, AcceptanceCriterion, BlindPassState, Brief, BriefBlindPass, BriefDisagreement,
     BriefFlowBox, BriefFlowRow, BriefOpenChoice, BriefOption, BriefOptionVerdict, BriefPart,
@@ -255,7 +256,7 @@ pub fn review_list_item(at: &ReviewAtStep, taken_on: Option<&String>) -> Value {
 /// The contract's `NotForSigning`: why a draft may not be signed off, or null.
 ///
 /// **The page's sentence and the API's refusal come off one value**, which is what stops
-/// a screen offering a sign-off the API refuses. The three reasons carry what the sentence
+/// a screen offering a sign-off the API refuses. The reasons carry what the sentence
 /// needs and nothing more: the merge needs the word GitHub used and the day, and a
 /// supersession needs the round that can still post.
 pub fn not_for_signing(why: Option<NotForSigning>) -> Value {
@@ -271,6 +272,7 @@ pub fn not_for_signing(why: Option<NotForSigning>) -> Value {
             "reason": "superseded",
             "by_round": by_round,
         }),
+        Some(NotForSigning::OlderOnGithub) => json!({ "reason": "older_on_github" }),
     }
 }
 
@@ -1038,6 +1040,8 @@ pub fn draft(draft: &Draft) -> Value {
         "sent_back_note": draft.sent_back_note,
         "sent_back_at": rfc3339_or_null(draft.sent_back_at),
         "posted_at": rfc3339_or_null(draft.posted_at),
+        // Posted without a sign-off, as a review of the developer's own pull request.
+        "self_review": draft.self_review,
         // **Why it is no longer signed off**, or null. A draft whose head moved under it
         // went back to `drafting` and lost its approval, and the page has to say why or
         // the sign-off looks as though it were never given: the developer approved the
@@ -1046,6 +1050,20 @@ pub fn draft(draft: &Draft) -> Value {
         "signoff_withdrawn_at": rfc3339_or_null(draft.signoff_withdrawn_at),
         "signoff_withdrawn_head": draft.signoff_withdrawn_head,
         "updated_at": rfc3339(draft.updated_at),
+    })
+}
+
+/// The contract's `WhosePullRequest`. Anything short of GitHub's plain yes is not `yours`.
+pub fn whose_pull_request(review_id: i64, whose: Result<&Whose, &String>) -> Value {
+    json!({
+        "review_id": review_id,
+        "whose": match whose {
+            Ok(whose) if whose.is_own() => "yours",
+            Ok(_) => "somebody_elses",
+            Err(_) => "unknown",
+        },
+        "author": whose.ok().and_then(|whose| whose.author.as_ref()).map(|author| &author.login),
+        "why_unknown": whose.err(),
     })
 }
 

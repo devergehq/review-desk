@@ -124,6 +124,8 @@ export function loadSource(): DeskSource {
     session_liveness: desk.session_liveness as Record<string, boolean | null>,
     // No Allele in sample data: no reading of any session, unless a test puts one here.
     session_readings: {},
+    // Nor a GitHub: every pull request is somebody else's, unless a test says otherwise.
+    whose: {},
     github_available: desk.github_available,
     // No rulebook in sample data, unless a test puts one here.
     rulebook: null,
@@ -456,6 +458,10 @@ function notForSigning(detail: ReviewDetail): NotForSigning | null {
     ?? detail.review.round
   if (newest > detail.review.round && !isPostedReview(detail)) {
     return { reason: 'superseded', by_round: newest }
+  }
+  const draft = draftById(detail.review.id)?.draft
+  if (draft && draft.posted_at == null && detail.review.github_review_id != null) {
+    return { reason: 'older_on_github' }
   }
   return null
 }
@@ -1432,7 +1438,7 @@ function refuseIfDismissed(id: number, act: string): void {
   if (!detail) throw notFound(`review ${id}`)
 
   /*
-   * **The three reasons, from the one value the draft page also draws.** DEV-957 adds the
+   * **The reasons, from the one value the draft page also draws.** DEV-957 adds the
    * second and third, and the reason generalises exactly: each of these four acts is an
    * item in `work list`, and a finished or superseded review is in no work list — so
    * performing one would be the developer signing something off that nothing will ever act
@@ -1459,6 +1465,12 @@ function refuseIfDismissed(id: number, act: string): void {
       `Review ${id} is round ${detail.review.round}, and round ${why.by_round} of the same `
       + `pull request is newer, so nothing would come of ${act}: this round was never `
       + `posted and the newest round is the one that can be.`,
+    )
+  }
+  if (why?.reason === 'older_on_github') {
+    throw conflict(
+      `Review ${id} is on GitHub, sent before its approval ended, or its draft or commit changed, so nothing would come of `
+      + `${act}. Edit the review on GitHub, or wait for another commit, which starts a new round.`,
     )
   }
 }
@@ -2812,6 +2824,16 @@ export function sampleBackend(): DeskBackend {
         // No watcher has ever checked a sample review, for the reason there is no reading.
         messages_checked_at: null,
         reading: source.session_readings?.[String(id)] ?? null,
+      })
+    },
+    /* Sample data has no GitHub, so a review is somebody else's unless the source says so. */
+    getWhosePullRequest: async (id) => {
+      if (!reviewById(id)) throw notFound(`review ${id}`)
+      return answered(source.whose?.[String(id)] ?? {
+        review_id: id,
+        whose: 'somebody_elses',
+        author: null,
+        why_unknown: null,
       })
     },
     /*
