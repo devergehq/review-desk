@@ -710,6 +710,7 @@ fn it_does_not_wait_past_three_seconds_for_an_answer_or_for_allele() {
         }
     });
     ask_a_question(&desk);
+    std::os::unix::fs::symlink(desk.dir(), home.path().join(".review-desk")).unwrap();
 
     let slow = slow_rulebook(&home, "30");
     let mut app = start_with(
@@ -1191,10 +1192,10 @@ fn it_asks_millryte_about_sessions_only_where_macs_are_joined() {
                 }
             });
         }
+        // The store in the home folder that the sockets are in.
+        std::os::unix::fs::symlink(desk.dir(), home.path().join(".review-desk")).unwrap();
         if mac.is_some() {
             mac_json(&home, &records(TOWER, "Tower"));
-            // The store in the home folder that the socket is in.
-            std::os::unix::fs::symlink(desk.dir(), home.path().join(".review-desk")).unwrap();
         }
         let said = mac.map_or(Value::Null, |id| json!({ "id": id, "name": "Tower" }));
         let app = start_with(
@@ -1224,20 +1225,26 @@ fn it_asks_millryte_about_sessions_only_where_macs_are_joined() {
     }
 }
 
-/// Where Macs are joined, Millryte is asked for the store in the user's own home folder alone,
-/// also when the socket is there.
+/// Millryte, or Allele where no Macs are joined, is asked for the store in the user's own home
+/// folder alone, also when the socket is there.
 #[cfg(feature = "fake-allele")]
 #[test]
-fn a_server_with_another_store_never_calls_millryte() {
-    for own_store in [false, true] {
+fn a_server_with_another_store_calls_neither_millryte_nor_allele() {
+    for (joined, own_store) in [(true, false), (true, true), (false, false), (false, true)] {
         let desk = Desk::new();
         ask_a_question(&desk);
         let home = home();
-        mac_json(&home, &records(TOWER, "Tower"));
+        if joined {
+            mac_json(&home, &records(TOWER, "Tower"));
+        }
         if own_store {
             std::os::unix::fs::symlink(desk.dir(), home.path().join(".review-desk")).unwrap();
         }
-        let socket = home.path().join(".millryte/sessions.sock");
+        let socket = home.path().join(match joined {
+            true => ".millryte/sessions.sock",
+            false => ".allele/control.sock",
+        });
+        std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
         let listener = UnixListener::bind(&socket).unwrap();
         std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
         let (heard, asked) = std::sync::mpsc::channel();
@@ -1248,10 +1255,14 @@ fn a_server_with_another_store_never_calls_millryte() {
             }
         });
 
-        let app = start_on(&desk, &home, json!({ "id": TOWER, "name": "Tower" }), true);
+        let mac = match joined {
+            true => json!({ "id": TOWER, "name": "Tower" }),
+            false => Value::Null,
+        };
+        let app = start_on(&desk, &home, mac, joined);
         // The page's answer comes after the server has asked, if it asks anybody.
         let shown = body(&app.ask(0, "GET", "/api/v1/reviews/1/session", ""));
-        assert_eq!(asked.try_recv().is_ok(), own_store, "{shown}");
+        assert_eq!(asked.try_recv().is_ok(), own_store, "{joined}: {shown}");
         assert_eq!(shown["reading"].is_null(), !own_store, "{shown}");
     }
 }

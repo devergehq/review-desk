@@ -2239,6 +2239,9 @@ review-desk serve --hostname app.review-desk.local   # also answer to that name
 review-desk serve --allele-socket /path/to/control.sock  # ask another Allele
 ```
 
+**Notices are sent for the default store alone.** With another store, `serve` asks no session
+anything and says so at the start, unless `--allele-socket` names an Allele to ask.
+
 It prints where it is and then serves. The API is under `/api/v1`, matching the
 contract's `servers` entry; everything else is the dashboard.
 

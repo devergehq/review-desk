@@ -217,6 +217,17 @@ pub fn serve(desk: &Desk, json: bool) -> Served {
 
 /// [`serve`], with these variables in the child's environment and nobody else's.
 pub fn serve_with(desk: &Desk, json: bool, environment: &[(&str, &str)]) -> Served {
+    serve_and(desk, json, environment, &[])
+}
+
+/// [`serve_with`], and these arguments as well.
+#[allow(dead_code)]
+pub fn serve_and(
+    desk: &Desk,
+    json: bool,
+    environment: &[(&str, &str)],
+    arguments: &[&str],
+) -> Served {
     let output = TempDir::new().expect("a directory for the child's output");
     let path = output.path().join("serve.out");
     let file = std::fs::File::create(&path).expect("the child's output file");
@@ -230,6 +241,7 @@ pub fn serve_with(desk: &Desk, json: bool, environment: &[(&str, &str)]) -> Serv
         .env("REVIEW_DESK_ENDS_WITH", std::process::id().to_string())
         // Port 0 so two runs of the test suite cannot collide on a port.
         .args(["serve", "--port", "0"])
+        .args(arguments)
         .stdout(Stdio::from(file))
         .stderr(Stdio::piped());
     if json {
