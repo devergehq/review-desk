@@ -17,6 +17,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ bringBack: [version: number] }>()
+const mayNot = useNoSignOff()
 
 const earlier = computed(() => props.history.versions.slice(0, -1).reverse())
 /* Drawn once opened, and kept: twenty versions are twenty bodies to render otherwise. */
@@ -52,6 +53,7 @@ defineExpose({ show })
     >
       The draft is signed off, so no earlier version can be brought back.
     </p>
+    <SignOffWhy v-else-if="mayNot" />
     <p
       v-else-if="unsaved"
       class="rd-meta help"
@@ -112,7 +114,7 @@ defineExpose({ show })
           </template>
         </div>
         <button
-          v-if="!settled"
+          v-if="!settled && !mayNot"
           type="button"
           class="rd-btn"
           :disabled="unsaved || working"

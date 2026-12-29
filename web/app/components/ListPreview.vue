@@ -36,6 +36,7 @@ const props = defineProps<{
 }>()
 
 const desk = useReviewDesk()
+const mayNot = useNoSignOff()
 const held = desk.heldReview(computed(() => props.row.reviewId ?? null))
 
 /* A read once the row has rested: quietly, behind whatever is held for it. */
@@ -71,6 +72,10 @@ const action = computed(() => {
   if (!data || state.value == null) return null
   return primaryAction(data.review.id, state.value, repliesWaiting(data))
 })
+
+/** The reason stands in place of an action that this Mac may not do. */
+const refused = computed(() => mayNot.value != null && held.data.value != null && state.value != null
+  && leadsToASignOff(state.value, repliesWaiting(held.data.value)))
 
 const waitsOnYou = computed(() =>
   state.value === 'brief_ready' || state.value === 'draft_ready' || state.value === 'replies_in')
@@ -193,8 +198,9 @@ const facts = computed(() => {
       </div>
     </dl>
 
+    <SignOffWhy v-if="refused" />
     <NuxtLink
-      v-if="action"
+      v-else-if="action"
       class="next"
       :to="action.to"
       data-testid="preview-action"

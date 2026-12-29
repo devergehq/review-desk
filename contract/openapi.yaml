@@ -5455,7 +5455,7 @@ components:
     WhoIsAsking:
       type: object
       additionalProperties: false
-      required: [developer, ended, app]
+      required: [developer, ended, app, no_sign_off]
       properties:
         developer:
           type: boolean
@@ -5468,6 +5468,12 @@ components:
         app:
           type: boolean
           description: The Millryte app runs this server, so a new link comes from its menu.
+        no_sign_off:
+          type: [string, 'null']
+          description: |
+            Why nothing can be signed off from the Mac this page is open on, in the words of
+            the `no_sign_off_right` refusal, or null. The page shows it in place of every
+            button for a change that needs the right.
 
     SignedIn:
       type: object

@@ -225,7 +225,7 @@ impl Api {
                     (status, doc)
                 })
             }
-            Target::Operation(Operation::GetDeveloper) => Ok((200, self.who(cookie))),
+            Target::Operation(Operation::GetDeveloper) => Ok((200, self.who(cookie, &caller))),
             Target::Operation(operation)
                 if operation.is_developer_act() && !self.shared.changes() =>
             {
@@ -316,12 +316,17 @@ impl Api {
     ///
     /// Sign-ins are kept in memory, so a cookie this run does not know is one that a restart
     /// ended. No cookie at all is somebody who never signed in, and nothing has ended.
-    fn who(&self, cookie: Option<&str>) -> Value {
+    ///
+    /// `no_sign_off` is the sentence a change would be refused with, so that the page can show
+    /// it in place of the buttons.
+    fn who(&self, cookie: Option<&str>, caller: &Caller) -> Value {
         let developer = self.developer.recognises(cookie);
         json!({
             "developer": developer,
             "ended": cookie.is_some() && !developer,
             "app": self.from_app,
+            "no_sign_off": (!caller.may_sign_off())
+                .then(|| ApiError::no_sign_off_right(caller).message),
         })
     }
 

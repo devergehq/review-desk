@@ -11,6 +11,7 @@ import { loadSource } from '../app/data/sample'
 import drafts from '../app/data/drafts.json'
 import { NO_REPLY_SHOWN } from '../app/utils/replies'
 
+import { useNoSignOff } from '../app/composables/useSignInNotice'
 import WhatHappened from '../app/pages/reviews/[id]/replies.vue'
 
 import type {
@@ -1423,6 +1424,29 @@ describe('answering a reply', () => {
     const page = await shown(REVIEW)
     const buttons = page.find('#reply-F3').findAll('.answers button')
     expect(buttons.map(one => one.text())).toEqual(['Raise it againR', 'Accept their reasonA', 'WithdrawW'])
+  })
+
+  it('gives the reason in place of the answers where this Mac may not sign off', async () => {
+    await withAnswerable()
+    const page = await shown(REVIEW)
+    press('a')
+    await settle(page)
+    const words = page.find('#reason-3')
+    await words.setValue('Their own words.')
+    useNoSignOff().value = 'Laptop may not sign off.'
+    try {
+      await settle(page)
+      const answers = page.find('#reply-F3 .answers')
+      expect(page.text().split('Laptop may not sign off.')).toHaveLength(2)
+      expect(answers.findAll('button').map(one => one.text())).toEqual(['Cancel'])
+      expect((words.element as HTMLTextAreaElement).value).toBe('Their own words.')
+      press('w')
+      await settle(page)
+      expect(keysIn(page, '.reply-row--contested')).toEqual(['F3'])
+    }
+    finally {
+      useNoSignOff().value = undefined
+    }
   })
 
   it('sends the decision a key names, and the record moves the reply to Settled', async () => {

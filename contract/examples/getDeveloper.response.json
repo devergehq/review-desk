@@ -1,5 +1,6 @@
 {
   "developer": false,
   "ended": true,
-  "app": true
+  "app": true,
+  "no_sign_off": null
 }

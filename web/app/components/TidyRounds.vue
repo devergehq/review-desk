@@ -34,6 +34,7 @@ import type { DuplicateRoundsPage, ExtraRound } from '~/types/desk'
 const props = defineProps<{ page: DuplicateRoundsPage }>()
 
 const desk = useReviewDesk()
+const mayNot = useNoSignOff()
 
 /** Which round is being confirmed, by review id, and which act. */
 const asking = ref<{ id: number, act: 'fold' | 'dismiss' } | null>(null)
@@ -98,6 +99,8 @@ function confirming(extra: ExtraRound, act: 'fold' | 'dismiss'): boolean {
       everything on it.
     </p>
 
+    <SignOffWhy v-if="asking?.act !== 'dismiss'" />
+
     <DeskNotice
       v-if="said"
       :tone="said.tone"
@@ -157,7 +160,7 @@ function confirming(extra: ExtraRound, act: 'fold' | 'dismiss'): boolean {
             land on the wrong act.
           -->
           <div
-            v-if="asking === null"
+            v-if="asking === null && !mayNot"
             class="controls"
           >
             <DeskButton
@@ -192,6 +195,7 @@ function confirming(extra: ExtraRound, act: 'fold' | 'dismiss'): boolean {
               cannot be undone.
             </p>
             <DeskButton
+              v-if="!mayNot"
               kind="ink"
               :working="working"
               working-label="Folding it"

@@ -39,6 +39,7 @@
 
 import {
   computed,
+  effectScope,
   isRef,
   onScopeDispose,
   ref,
@@ -46,6 +47,7 @@ import {
   shallowRef,
   watch,
   type ComputedRef,
+  type EffectScope,
   type Ref,
 } from 'vue'
 
@@ -189,7 +191,7 @@ async function refreshEverything(): Promise<void> {
  * Counted rather than kept forever: the last component to go takes the resource with it, so
  * a long-lived page does not hold a refresher nothing is watching.
  */
-const shared = new Map<string, { resource: DeskResource<unknown>, wanted: number }>()
+const shared = new Map<string, { resource: DeskResource<unknown>, scope: EffectScope, wanted: number }>()
 
 /**
  * One read, as a resource.
@@ -253,6 +255,9 @@ function resource<T>(read: (from: DeskBackend) => Promise<T>): DeskResource<T> {
 export type WriteResult
   = | { ok: true, message: string }
     | { ok: false, error: DeskError }
+
+/** How many changes were refused because this Mac may not sign off. The sign-in plugin asks then. */
+export const signOffsRefused = ref(0)
 
 /** A change whose outcome is not known, with what the page said about it. */
 interface NotKnown {
@@ -331,6 +336,7 @@ async function write<T>(
   }
   catch (thrown) {
     const error = asDeskError(thrown)
+    if (error.code === 'no_sign_off_right') signOffsRefused.value += 1
     const unknown = mayHaveBeenMade(error)
     if (unknown) notKnown.set(change, { at: ++clock, error, shownBy: shownBy ?? null })
     if (readAgainAfter(error)) await refreshEverything()
@@ -1128,14 +1134,15 @@ export function useReviewDesk() {
  * One resource for every component that asks for it, made once.
  *
  * The caller's scope decides when it is done with it; the resource goes when the last one
- * does. `resource()` registers its own refresher and disposes with the scope that made it,
- * so the shared one is made outside any scope — which is why the clean-up is counted here
- * rather than left to Vue.
+ * does. `resource()` registers its own refresher and disposes with the scope that made it, so
+ * the shared one is made in a scope of its own, and not in that of whoever asked first — which
+ * is why the clean-up is counted here rather than left to Vue.
  */
 function sharing<T>(key: string, make: () => DeskResource<T>): DeskResource<T> {
   let held = shared.get(key)
   if (!held) {
-    held = { resource: make() as DeskResource<unknown>, wanted: 0 }
+    const scope = effectScope(true)
+    held = { resource: scope.run(make) as DeskResource<unknown>, scope, wanted: 0 }
     shared.set(key, held)
   }
 
@@ -1144,7 +1151,7 @@ function sharing<T>(key: string, make: () => DeskResource<T>): DeskResource<T> {
   onScopeDispose(() => {
     mine.wanted -= 1
     if (mine.wanted <= 0) {
-      live.delete(mine.resource.refresh)
+      mine.scope.stop()
       shared.delete(key)
     }
   })
@@ -1292,7 +1299,7 @@ export function useDeskSource(source: DeskSourceName | null): void {
 
 /** Drop every shared resource, so the next page makes fresh ones against the new records. */
 function forgetShared(): void {
-  for (const held of shared.values()) live.delete(held.resource.refresh)
+  for (const held of shared.values()) held.scope.stop()
   shared.clear()
   forgetHeld()
   notKnown.clear()

@@ -99,6 +99,10 @@ fn a_mac_that_may_not_sign_off_releases_nothing_and_an_unreadable_one_is_refused
         );
         let shown = ask("GET", &path, &[caller]).json();
         assert_eq!(shown["release_refused"], refused.json()["message"]);
+        // The page is told before any click, in the same words.
+        let who = ask("GET", "/api/v1/developer", &[caller]).json();
+        assert_eq!(who["no_sign_off"], refused.json()["message"]);
+        assert_eq!(who["developer"], true, "it is signed in all the same");
     }
     for callers in [&["{"][..], &[""], &["{}"], &[may, may]] {
         for (method, path) in [("POST", &release), ("GET", &path)] {
@@ -106,6 +110,12 @@ fn a_mac_that_may_not_sign_off_releases_nothing_and_an_unreadable_one_is_refused
         }
     }
     assert!(harness.store.taken(id, &laptop()).unwrap().is_some());
+
+    // A Mac on its own names no caller.
+    for callers in [&[may][..], &[]] {
+        let who = ask("GET", "/api/v1/developer", callers).json();
+        assert_eq!(who["no_sign_off"], Value::Null, "{callers:?}");
+    }
 
     // The right alone gives nothing, and with the sign-in it is enough.
     assert_eq!(

@@ -339,6 +339,9 @@ const headingId = useId()
       >
         Nothing has been asked about this review.
       </p>
+
+      <!-- Once under the answers, whose suggestions have no buttons then. -->
+      <SignOffWhy v-if="thread.some(message => message.answer?.kind === 'answer')" />
     </div>
 
     <form

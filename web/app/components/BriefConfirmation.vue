@@ -57,6 +57,7 @@ const props = defineProps<{
 }>()
 
 const desk = useReviewDesk()
+const mayNot = useNoSignOff()
 
 const working = ref(false)
 const notice = ref<DeskNotice | null>(null)
@@ -122,7 +123,9 @@ async function confirm() {
           solving, confirm it and the draft becomes yours to sign off.
         </p>
       </div>
+      <SignOffWhy v-if="mayNot" />
       <DeskButton
+        v-else
         kind="primary"
         :working="working"
         working-label="Confirming"

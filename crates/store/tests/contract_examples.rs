@@ -2570,7 +2570,7 @@ fn every_response_example_can_be_produced_from_the_store() {
     fields += check("signIn", &json!({ "developer": true, "already": false }));
     fields += check(
         "getDeveloper",
-        &json!({ "developer": false, "ended": true, "app": true }),
+        &json!({ "developer": false, "ended": true, "app": true, "no_sign_off": null }),
     );
     fields += check("getDraft", &draft_detail(&store, review));
     fields += check("saveDraft", &draft_detail(&store, review));

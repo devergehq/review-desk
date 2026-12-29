@@ -294,16 +294,16 @@ fn a_cookie_from_another_run_has_ended_and_no_cookie_has_not() {
 
     assert_eq!(
         harness.api("GET", "/developer", None).json(),
-        json!({ "developer": true, "ended": false, "app": false })
+        json!({ "developer": true, "ended": false, "app": false, "no_sign_off": null })
     );
     assert_eq!(
         who(Some(&format!("rd_developer={}", "0".repeat(64)))),
-        json!({ "developer": false, "ended": true, "app": false })
+        json!({ "developer": false, "ended": true, "app": false, "no_sign_off": null })
     );
     for nobody in [None, Some("another=1")] {
         assert_eq!(
             who(nobody),
-            json!({ "developer": false, "ended": false, "app": false })
+            json!({ "developer": false, "ended": false, "app": false, "no_sign_off": null })
         );
     }
 }
