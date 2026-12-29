@@ -111,7 +111,9 @@ fn a_refusal_that_says_nothing_was_done_comes_before_any_write() {
     let free: Vec<String> = Operation::ALL
         .iter()
         .filter(|operation| !operation.needs_sign_off_right())
-        .map(|operation| with_names(&operation.route()).replacen(' ', &format!(" {API_PREFIX}"), 1))
+        .map(|operation| operation.route())
+        .filter(|route| !route.starts_with("GET "))
+        .map(|route| with_names(&route).replacen(' ', &format!(" {API_PREFIX}"), 1))
         .collect();
     let (mut unsigned, mut without_right, mut too_large) = (0, 0, 0);
     for line in FILE.lines() {
