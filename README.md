@@ -1186,6 +1186,14 @@ gives a Mac in Millryte; without it the answer is `403` `no_sign_off_right`. A m
 Mac is marked on the page and for the agent, with `"mac_name": "Laptop", "approval": false`.
 **It is no approval, whatever its words are.**
 
+**When Millryte cannot pass a page's request on**, it answers itself, with `Millryte-Says` in the
+head. The page shows that sentence as it is, and adds nothing about what became of a change. After
+`done`, `unknown` or a word it does not know, it does not offer to send the same again.
+
+**`docs/page-changes.txt` names every change a page can ask for**, so that Millryte can compare
+it with the changes that it passes on. A new route needs a line there: a test makes the lines from
+the routes. Millryte takes `401`, `403` and `413` for "nothing was done", so none of them may come after a write.
+
 **`post` counts a go-ahead as typed** only when the session is on the Mac that posts, that Mac may
 sign off, and its Allele confirms the line. Otherwise the basis is `desk`.
 

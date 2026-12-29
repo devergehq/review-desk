@@ -27,7 +27,7 @@
 
 import type { DraftEditToRecord } from './backend'
 
-import { DeskRequestError, NOT_LISTENING, NOT_RUNNING, fault } from './fault'
+import { DeskRequestError, NOT_LISTENING, NOT_RUNNING, fault, millryteSays } from './fault'
 
 import type {
   AddFindingRequest,
@@ -94,6 +94,7 @@ const CONTRACT_CODES = new Set([
   'no_sign_off_right',
   'updating',
   'wrong_mac',
+  'too_large',
   'github_unavailable',
   'store_unavailable',
 ])
@@ -227,6 +228,16 @@ async function send<T>(
   }
   finally {
     limit.done()
+  }
+
+  /*
+   * Before anything else is read out of it. On a Mac without the records, Millryte answers here
+   * when it cannot pass the request on, or lost the answer. Its text is for the reader, and is
+   * not the contract's JSON.
+   */
+  const word = response.headers.get('Millryte-Says')
+  if (word != null) {
+    throw new DeskRequestError(millryteSays(word, text, response.status))
   }
 
   if (response.ok) {

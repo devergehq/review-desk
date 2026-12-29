@@ -31,6 +31,8 @@ let redrawnId: number
 let ticketedId: number
 /* A fifth, which the developer edits while a session writes it. */
 let editedId: number
+/* A sixth, whose sign-off is recorded while its answer is lost. */
+let lostId: number
 
 function putDraft(text: string, review: number = reviewId) {
   const path = join(directory, `shown-body-${review}-${Date.now()}.json`)
@@ -74,6 +76,8 @@ test.beforeAll(async () => {
   putDraft('The draft before the nit ticket was asked for.', ticketedId)
   editedId = openReview('738', 'e1f2a34')
   putDraft('The first line.\n\nThe second line.', editedId)
+  lostId = openReview('739', 'f2a3b45')
+  putDraft('A draft whose sign-off gets no answer.', lostId)
   serving = await serve(database)
 })
 
@@ -108,6 +112,52 @@ test('a draft rewritten while it was being read is not signed off', async ({ pag
   /* The next press is on what the developer now sees, and goes through. */
   await page.getByRole('button', { name: 'Sign off and post' }).click()
   await expect(page.getByText(/Signed off\./).first()).toBeVisible()
+})
+
+test('a sign-off that was recorded without an answer is neither denied nor sent again', async ({ page }) => {
+  const notKnown = 'It is not known whether this was recorded. Load the page again and look.'
+  const signOff = page.getByRole('button', { name: 'Sign off and post' })
+  await page.goto(`${serving.url}reviews/${lostId}/draft`)
+  await expect(signOff).toBeEnabled()
+
+  /*
+   * The server records the first press. Its answer never reaches the page, and then the other
+   * Mac cannot be reached: Millryte answers every read, and would answer a second press.
+   */
+  let presses = 0
+  const millryte = (body: string) => ({
+    status: 503,
+    headers: { 'Millryte-Says': 'not_done' },
+    contentType: 'text/plain; charset=utf-8',
+    body,
+  })
+  await page.route('**/api/v1/**', async (route) => {
+    if (!route.request().url().endsWith('/draft/approve')) {
+      return route.fulfill(millryte('Tower cannot be reached.\n'))
+    }
+    presses += 1
+    if (presses > 1) return route.fulfill(millryte('Tower cannot be reached. Nothing was done.\n'))
+    await route.fetch()
+    return route.abort()
+  })
+  await signOff.click()
+  await expect(page.getByText(notKnown)).toBeVisible()
+  await signOff.click()
+  await expect(signOff).toBeEnabled()
+  await page.waitForTimeout(500)
+  await expect(page.getByText(notKnown)).toBeVisible()
+  await expect(page.getByText('Nothing was done.')).toHaveCount(0)
+  expect(presses).toBe(1)
+
+  /* Loaded again, the page shows that the first press was recorded. */
+  await page.unroute('**/api/v1/**')
+  await page.reload()
+  await expect(page.getByText('A draft whose sign-off gets no answer.')).toBeVisible()
+  await expect(signOff).toHaveCount(0)
+  const record = JSON.parse(
+    cli(database, ['draft', 'show', '--review', String(lostId), '--json']),
+  ) as { draft: { status: string } }
+  expect(record.draft.status).toBe('approved')
 })
 
 test('a browser that never signed in cannot sign off', async ({ page, context }) => {

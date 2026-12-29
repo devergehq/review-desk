@@ -232,6 +232,8 @@ paths:
           $ref: '#/components/responses/NotTheDeveloper'
         '403':
           $ref: '#/components/responses/WrongAddress'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '502':
@@ -320,6 +322,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -382,6 +386,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -510,6 +516,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -549,6 +557,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -607,6 +617,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -655,6 +667,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -797,6 +811,8 @@ paths:
           $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -850,6 +866,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -894,6 +912,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -941,6 +961,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -998,6 +1020,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1060,6 +1084,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1132,6 +1158,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1189,6 +1217,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1262,6 +1292,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1323,6 +1355,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1390,6 +1424,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1553,6 +1589,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '403':
           $ref: '#/components/responses/WrongAddress'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
 
@@ -1602,6 +1640,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1727,6 +1767,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1764,6 +1806,8 @@ paths:
           $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1797,6 +1841,8 @@ paths:
           $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1833,6 +1879,8 @@ paths:
           $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1894,6 +1942,12 @@ components:
         Retry-After:
           description: Seconds to wait, always `5`.
           schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooLarge:
+      description: |
+        `too_large`: the request body is over 4 MB. Nothing was recorded.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -2054,6 +2108,9 @@ components:
         `wrong_mac` (`503`) is the answer to every request, `GET` too, when the Mac the server
         runs on does not have the records any more, or what says so cannot be read. The page has
         to be opened again from the Millryte menu.
+
+        `too_large` (`413`) is a request body over 4 MB. `401`, `403` and `413` are only ever given
+        before anything is recorded.
       enum:
         - bad_request
         - invalid_value
@@ -2065,6 +2122,7 @@ components:
         - no_sign_off_right
         - updating
         - wrong_mac
+        - too_large
         - github_unavailable
         - store_unavailable
 

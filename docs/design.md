@@ -638,3 +638,4 @@ Neither of these is a decision against; both are waiting on real use.
 | 15 Nov 2026 | Review Desk never starts, resumes or drives Claude itself; without Allele the conversation is one way | *The application shell*; S11 |
 | 23 Nov 2026 | With Allele, an asked question is handed to the session through Allele, and its line says when | *The application shell*; S11; `deliveryLine` |
 | 28 Dec 2026 | A session on a Mac that is away is "Cannot reach Laptop", never gone; a message from a Mac that may not sign off says so beside *You* | `sessionLine`, `deliveryLine`; *Ask this review* |
+| 29 Dec 2026 | "Nothing was recorded" only where that is known: a change without an answer says that it is not known, and Millryte's own sentence stands alone | `refusal`, `mayBeSentAgain`; `DeskState.vue` |

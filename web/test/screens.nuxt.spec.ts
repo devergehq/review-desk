@@ -2848,6 +2848,7 @@ describe('every error code in the contract has its own state on screen', () => {
       Promise.resolve({
         ok: false,
         status,
+        headers: new Headers(),
         text: () => Promise.resolve(JSON.stringify({ code, message })),
       } as Response)))
 
@@ -2863,12 +2864,133 @@ describe('every error code in the contract has its own state on screen', () => {
       Promise.resolve({
         ok: false,
         status: 418,
+        headers: new Headers(),
         text: () => Promise.resolve(JSON.stringify({ code: 'teapot', message: 'I am a teapot' })),
       } as Response)))
 
     const page = await shown(Inbox)
     expect(page.text()).toContain('Something else is answering')
     expect(page.text()).not.toContain('teapot')
+  })
+})
+
+describe('a page on a Mac without the records', () => {
+  /*
+   * Millryte answers there when it cannot pass a request on, or lost the answer. Its sentences
+   * say what became of the request, so the page adds nothing to them. This one begins with a
+   * Mac's name, which must not be written another way.
+   */
+  const SAID = 'studio-mac says: <b>It is asleep.</b>'
+  const NOT_KNOWN = 'It is not known whether this was recorded. Load the page again and look.'
+  const LINK = 'https://github.com/acme/portal/pull/412'
+
+  /** Every read answers with an empty desk, and every change with this. */
+  function changesAnswer(change: () => Promise<Response>) {
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => init?.method === 'POST'
+      ? change()
+      : Promise.resolve(new Response(JSON.stringify({
+          totals: { items: 0, repos: 0 },
+          briefs_to_confirm: [],
+          drafts_to_approve: [],
+          author_replies: [],
+          own_prs_without_reviewer: [],
+          proposed_rules: [],
+          in_progress: [],
+          awaiting_session: [],
+          posted_awaiting_author: [],
+          handled_without_you: { window_days: 7 },
+          reviews: [],
+        })))))
+  }
+  const says = (word: string, status = 502) =>
+    Promise.resolve(new Response(`${SAID}\n`, { status, headers: { 'Millryte-Says': word } }))
+
+  /** Ask for a review of this link, and read what the field says. */
+  async function askForAReview() {
+    const page = await shown(Inbox)
+    await page.find('input#start-empty').setValue(LINK)
+    await click(page, 'Start')
+    return {
+      text: page.find('#start-empty-refusal').text(),
+      link: (page.find('input#start-empty').element as HTMLInputElement).value,
+      again: button(page, 'Start')!.attributes('disabled') === undefined,
+    }
+  }
+
+  beforeEach(() => {
+    useDeskSource('api')
+  })
+
+  afterEach(async () => {
+    vi.unstubAllGlobals()
+    await resetDesk()
+  })
+
+  it.each(['unreachable', 'not_done', 'done', 'unknown', 'a_later_word'])(
+    'a read answered with %s says so in Millryte’s words, without a command', async (word) => {
+      vi.stubGlobal('fetch', vi.fn(() => says(word, 503)))
+      const page = await shown(Inbox)
+      const notice = page.find('.notice--blocked')
+      expect(notice.find('.problem-heading').text()).toBe('This page cannot be loaded right now')
+      expect(notice.text()).toContain(SAID)
+      expect(notice.find('code').exists()).toBe(false)
+      expect(page.text()).not.toContain('Review Desk is not answering')
+      expect(button(page, 'Retry')).toBeDefined()
+    })
+
+  it('a read answered with no_right shows Millryte’s words', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => says('no_right', 403)))
+    expect((await shown(Inbox)).text()).toContain('<b>It is asleep.</b>')
+  })
+
+  it.each([
+    ['unreachable', true],
+    ['not_done', true],
+    ['done', false],
+    ['unknown', false],
+    ['a_later_word', false],
+  ])('a change answered with %s shows only that, keeps the link, and may go again: %s',
+    async (word, again) => {
+      changesAnswer(() => says(word))
+      expect(await askForAReview()).toEqual({ text: SAID, link: LINK, again })
+    })
+
+  it('a change answered with no_right shows only that', async () => {
+    const text = 'This Mac may not sign off. You can allow that in Millryte on Tower. Nothing was done.'
+    changesAnswer(() => Promise.resolve(
+      new Response(text, { status: 403, headers: { 'Millryte-Says': 'no_right' } })))
+    expect(await askForAReview()).toMatchObject({ text, link: LINK })
+  })
+
+  it('a change without an answer is not known, on one Mac too', async () => {
+    changesAnswer(() => Promise.reject(new TypeError('Failed to fetch')))
+    expect(await askForAReview())
+      .toEqual({ text: `Review Desk did not answer. ${NOT_KNOWN}`, link: LINK, again: false })
+  })
+
+  it('a change with an answer nobody can read is not known either', async () => {
+    changesAnswer(() => Promise.resolve(new Response('<html>Bad Gateway</html>', { status: 502 })))
+    const { text, again } = await askForAReview()
+    expect(text).toBe('Review Desk answered 502 in a shape this dashboard does not know. Something '
+      + `other than Review Desk may be answering on this address. ${NOT_KNOWN}`)
+    expect(again).toBe(false)
+  })
+
+  it('a read that nobody can read does not speak of recording', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('<html></html>', { status: 502 }))))
+    const text = (await shown(Inbox)).text()
+    expect(text).toContain('Something else is answering')
+    expect(text).not.toContain('recorded')
+  })
+
+  it('where the app says that no server runs, nothing was recorded', async () => {
+    changesAnswer(() => Promise.resolve(new Response(
+      'Review Desk is not running. Start it from the Millryte menu.\n', { status: 503 })))
+    expect(await askForAReview()).toEqual({
+      text: 'Review Desk is not running. Start it from the Millryte menu. Nothing was recorded.',
+      link: LINK,
+      again: true,
+    })
   })
 })
 
@@ -2893,7 +3015,7 @@ describe('a read that is still in flight', () => {
     waiting = []
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => {
       waiting.push((body: string) =>
-        resolve({ ok: true, status: 200, text: () => Promise.resolve(body) } as Response))
+        resolve({ ok: true, status: 200, headers: new Headers(), text: () => Promise.resolve(body) } as Response))
     })))
   })
 
@@ -2947,6 +3069,7 @@ describe('the server stops while a page is open', () => {
       return Promise.resolve({
         ok: true,
         status: 200,
+        headers: new Headers(),
         text: () =>
           Promise.resolve(
             JSON.stringify({

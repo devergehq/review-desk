@@ -77,9 +77,10 @@ describe('who has a review', () => {
   })
 
   it('says where to switch signing off on, in place of the button', async () => {
-    const detail = { ...await now(), release_refused: 'Laptop may not sign off. Switch that on' }
+    const MAY_NOT = 'Laptop may not sign off. You can allow that in Millryte on the Mac with the records.'
+    const detail = { ...await now(), release_refused: MAY_NOT }
     const page = await mountSuspended(TakenBy, { props: { detail } })
-    expect(page.text()).toContain('Laptop may not sign off. Switch that on.')
+    expect(page.find('.refused').text()).toBe(MAY_NOT)
     expect(page.findAll('button')).toHaveLength(0)
   })
 

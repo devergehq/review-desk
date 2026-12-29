@@ -882,6 +882,9 @@ export function sentence(text: string): string {
   return /[.!?:]$/.test(opened) ? opened : `${opened}.`
 }
 
+/** Of a change whose answer did not come, or could not be read. */
+const NOT_KNOWN = 'It is not known whether this was recorded. Load the page again and look.'
+
 /**
  * A refused write, as the one sentence a screen shows about it.
  *
@@ -891,18 +894,20 @@ export function sentence(text: string): string {
  * same refusal read four ways.
  */
 export function refusal(error: DeskError): string {
-  const said = sentence(error.message)
+  /* It says itself what became of the change. As it is: it can begin with a Mac's name. */
+  if (error.code === 'millryte') return error.message
+  /*
+   * The page only stopped waiting, or the connection broke. Either can happen after the
+   * change was made.
+   */
   if (error.code === 'unreachable') {
-    /*
-     * The command, because a notice has nowhere else to put it — unlike the screen-filling
-     * state, which shows it beside the message as something to copy.
-     */
-    return `${said} Nothing was recorded. Open Review Desk from the Millryte menu, or start it `
-      + 'with review-desk serve, then try again.'
+    return `Review Desk did not answer. ${NOT_KNOWN}`
   }
-  if (error.code === 'unreadable' || error.code === 'not_running') {
-    return `${said} Nothing was recorded.`
-  }
+  const said = sentence(error.message)
+  /* Something answered, and it does not say what became of the change. */
+  if (error.code === 'unreadable') return `${said} ${NOT_KNOWN}`
+  /* Said only where it is known: the Millryte app answered, and no server was running. */
+  if (error.code === 'not_running') return `${said} Nothing was recorded.`
   return error.expected ? `${said} Accepted: ${error.expected}.` : said
 }
 
@@ -921,15 +926,25 @@ export function refusalTone(error: DeskError): 'problem' | 'blocked' {
     || error.code === 'unreachable'
     || error.code === 'unreadable'
     || error.code === 'not_running'
+    || error.code === 'millryte'
     ? 'blocked'
     : 'problem'
 }
 
+/** Whether the change was made, or may have been: there is no answer from Review Desk itself. */
+export function mayHaveBeenMade(error: DeskError): boolean {
+  return error.code === 'unreachable'
+    || error.code === 'unreadable'
+    || error.says === 'done'
+    || error.says === 'unknown'
+}
+
 /**
  * Whether the same request may be sent again unchanged: the refusal was about who was asking,
- * or about the machine, and not about what was typed.
+ * or about the machine, and not about what was typed. Never while the first may have been made.
  */
 export function mayBeSentAgain(error: DeskError): boolean {
+  if (mayHaveBeenMade(error)) return false
   return error.code === 'not_the_developer' || refusalTone(error) === 'blocked'
 }
 

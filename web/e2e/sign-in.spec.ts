@@ -161,6 +161,46 @@ test('a desk that never answers the link is said, not waited for', async ({ page
   }
 })
 
+/** Millryte answers in place of the desk: for this path, or for all of them. */
+const millryteAnswers = (page: Page, path: string) =>
+  page.route(path, route => route.fulfill({
+    status: 503,
+    headers: { 'Millryte-Says': 'not_done' },
+    contentType: 'text/plain; charset=utf-8',
+    body: 'Tower cannot be reached. Nothing was done.\n',
+  }))
+const notSignedIn = 'You are not signed in. Open Review Desk from the Millryte menu again.'
+
+test('a link that Millryte answers for says so only to somebody who is not signed in', async ({ page }) => {
+  await page.goto(desk.url)
+  await millryteAnswers(page, '**/developer/sign-in')
+  await follow(page, link)
+  await expect(page.getByText(notSignedIn)).toBeVisible()
+
+  /* The same link works once Millryte passes it on, and the next one it does not. */
+  await page.unroute('**/developer/sign-in')
+  await follow(page, link)
+  await expect(page.getByText('You are signed in.')).toBeVisible()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await millryteAnswers(page, '**/developer/sign-in')
+  const asked = page.waitForResponse(answer => answer.url().endsWith('/api/v1/developer'))
+  await follow(page, 'a'.repeat(64))
+  await asked
+  await page.waitForTimeout(500)
+  await expect(page.getByText('You are not signed in.')).toHaveCount(0)
+  await expect(page.getByText('Tower cannot be reached')).toHaveCount(0)
+})
+
+test('a link is answered in Millryte’s words while nobody can say who is signed in', async ({ page }) => {
+  await page.goto(desk.url)
+  await start(page).fill(pasted)
+  await millryteAnswers(page, '**/api/v1/**')
+  await follow(page, link)
+  await expect(page.getByText('Tower cannot be reached. Nothing was done.').first()).toBeVisible()
+  await expect(page.getByText('You are not signed in.')).toHaveCount(0)
+  await expect(start(page)).toHaveValue(pasted)
+})
+
 test('an older link that gets no answer does not replace the word of a newer one', async ({ page }) => {
   await page.goto(desk.url)
   const older = 'a'.repeat(64)
