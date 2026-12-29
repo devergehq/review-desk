@@ -529,10 +529,13 @@ fn a_draft_is_for_the_commit_that_the_session_names() {
         .unwrap();
     let held = store.get_draft(review).unwrap();
 
-    let refused = write(Some("9535132")).unwrap_err();
-    assert_eq!(refused.code(), "invalid_value", "{refused}");
-    assert!(refused.to_string().contains("bbbbbbb2"), "{refused}");
-    assert_eq!(store.get_draft(review).unwrap(), held, "nothing is written");
+    // The one before, and one that is too short to say which.
+    for other in ["9535132", "b"] {
+        let refused = write(Some(other)).unwrap_err();
+        assert_eq!(refused.code(), "invalid_value", "{refused}");
+        assert!(refused.to_string().contains("bbbbbbb2"), "{refused}");
+        assert_eq!(store.get_draft(review).unwrap(), held, "nothing is written");
+    }
 
     for silent in [None, Some(" ")] {
         write(silent).unwrap();

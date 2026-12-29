@@ -638,7 +638,7 @@ fn the_upload_takes_a_minute(by_tool: bool) {
 
 /// A review of the user's own pull request with one screenshot, ready to go out, and a `gh` that
 /// says whose it is: `own` at each question in turn, the last one from then on. With a file
-/// `refuses` beside it, GitHub refuses the review.
+/// `refuses` beside it, GitHub answers the review with what that says.
 #[cfg(unix)]
 fn self_review(desk: &Desk, own: &[bool]) -> (String, PathBuf) {
     let (review, _) = cited(desk, None);
@@ -674,7 +674,7 @@ fn self_review(desk: &Desk, own: &[bool]) -> (String, PathBuf) {
     let here = bin.display();
     let last = own.len();
     let first = format!(
-        "#!/bin/sh\ncase \"$*\" in 'api graphql'*)\necho asked >> '{here}/asks'\nn=0; while read -r _; do n=$((n+1)); done < '{here}/asks'\n[ $n -gt {last} ] && n={last}\n/bin/cat \"{here}/whose-$n\"; exit 0;; esac\nif [ -f '{here}/refuses' ]; then case \"$*\" in *reviews*) echo 'gh: Unprocessable Entity (HTTP 422)' >&2; exit 1;; esac; fi\n"
+        "#!/bin/sh\ncase \"$*\" in 'api graphql'*)\necho asked >> '{here}/asks'\nn=0; while read -r _; do n=$((n+1)); done < '{here}/asks'\n[ $n -gt {last} ] && n={last}\n/bin/cat \"{here}/whose-$n\"; exit 0;; esac\nif [ -f '{here}/refuses' ]; then case \"$*\" in *reviews*) /bin/cat '{here}/refuses' >&2; exit 1;; esac; fi\n"
     );
     let script = std::fs::read_to_string(bin.join("gh")).unwrap();
     std::fs::write(bin.join("gh"), script.replacen("#!/bin/sh\n", &first, 1)).unwrap();
@@ -686,6 +686,21 @@ fn post_it(desk: &Desk, review: &str, bin: &Path, remote: &Path) -> assert_cmd::
     as_reviewer(desk, bin, remote)
         .args(["post", review, "--session", "s", "--json"])
         .assert()
+}
+
+/// What `gh` says when GitHub certainly did not take a review.
+#[cfg(unix)]
+const REFUSED: &str = "gh: Unprocessable Entity (HTTP 422)";
+
+/// Run `script` in the repository at each push, before it is taken.
+#[cfg(unix)]
+fn at_each_push(remote: &Path, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let hook = remote.join("hooks/pre-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 /// Every file on the branch, or nothing when there is no branch.
@@ -743,7 +758,7 @@ fn a_self_review_that_does_not_go_out_leaves_no_screenshot() {
     let desk = Desk::new();
     let remote = bare(&desk);
     let (review, bin) = self_review(&desk, &[true]);
-    std::fs::write(bin.join("refuses"), "").unwrap();
+    std::fs::write(bin.join("refuses"), REFUSED).unwrap();
     post_it(&desk, &review, &bin, &remote).failure();
     assert_eq!(pictures(&remote), "");
     std::fs::remove_file(bin.join("refuses")).unwrap();
@@ -766,8 +781,121 @@ fn a_self_review_that_does_not_go_out_leaves_no_screenshot() {
              DELETE FROM posted_tags;",
         )
         .unwrap();
-    std::fs::write(bin.join("refuses"), "").unwrap();
+    std::fs::write(bin.join("refuses"), REFUSED).unwrap();
     post_it(&desk, &review, &bin, &remote).failure();
     let after = git(&remote, &["rev-parse", &shown]);
     assert_eq!(after, before, "the first round's picture is back");
+}
+
+/// GitHub may have taken it, so its picture stays, for the review that may be up.
+#[cfg(unix)]
+#[test]
+fn a_self_review_that_may_be_up_keeps_its_screenshot() {
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, bin) = self_review(&desk, &[true]);
+    std::fs::write(bin.join("refuses"), "gh: Bad Gateway (HTTP 502)").unwrap();
+    post_it(&desk, &review, &bin, &remote).failure();
+    assert_eq!(pictures(&remote), ASSET);
+    let id = review.parse().unwrap();
+    assert!(desk.store().pending_post(id).unwrap().is_some());
+}
+
+/// The user signed this one off with its picture, so a refusal leaves it for the next try.
+#[cfg(unix)]
+#[test]
+fn a_signed_off_review_that_is_refused_keeps_its_screenshot() {
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, bin) = self_review(&desk, &[false]);
+    approve(&desk, &review).unwrap();
+    std::fs::write(bin.join("refuses"), REFUSED).unwrap();
+    post_it(&desk, &review, &bin, &remote).failure();
+    assert_eq!(pictures(&remote), ASSET);
+}
+
+/// While the first agent takes its picture back, its attempt is still open. So a second one
+/// cannot post a review that shows the picture and then loses it.
+#[cfg(unix)]
+#[test]
+fn nobody_posts_while_a_screenshot_is_taken_back() {
+    use std::time::{Duration, Instant};
+
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, bin) = self_review(&desk, &[true]);
+    std::fs::write(bin.join("refuses"), REFUSED).unwrap();
+    let (waits, go) = (bin.join("push-waits"), bin.join("push-goes-on"));
+    // The first push puts the picture up. The second takes it back, and waits.
+    let script = format!(
+        "[ -f '{up}' ] || {{ : > '{up}'; exit 0; }}\n: > '{}'\nn=0\nwhile [ ! -f '{}' ] && [ $n -lt 200 ]; do /bin/sleep 0.1; n=$((n+1)); done",
+        waits.display(),
+        go.display(),
+        up = bin.join("is-up").display(),
+    );
+    at_each_push(&remote, &script);
+    std::thread::scope(|both| {
+        let first = both.spawn(|| post_it(&desk, &review, &bin, &remote).failure());
+        let began = Instant::now();
+        while !waits.exists() && began.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::fs::remove_file(bin.join("refuses")).unwrap();
+        let second = as_reviewer(&desk, &bin, &remote)
+            .args(["post", &review, "--session", "s2", "--json"])
+            .output();
+        std::fs::write(&go, "").unwrap();
+        first.join().unwrap();
+        let second: Value = serde_json::from_slice(&second.unwrap().stdout).unwrap();
+        assert_eq!(second["error"]["code"], "post_in_flight", "{second}");
+    });
+    assert_eq!(pictures(&remote), "");
+    post_it(&desk, &review, &bin, &remote).success();
+    assert_eq!(pictures(&remote), ASSET);
+}
+
+/// When the picture cannot be taken off again, the answer says that it is still there.
+#[cfg(unix)]
+#[test]
+fn a_screenshot_that_cannot_be_taken_back_is_told() {
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, bin) = self_review(&desk, &[true]);
+    std::fs::write(bin.join("refuses"), REFUSED).unwrap();
+    let up = bin.join("is-up");
+    let script = format!("[ -f '{0}' ] && exit 1; : > '{0}'", up.display());
+    at_each_push(&remote, &script);
+    let said = post_it(&desk, &review, &bin, &remote).failure();
+    let said: Value = serde_json::from_slice(&said.get_output().stdout).unwrap();
+    assert_eq!(said["error"]["code"], "pictures_left", "{said}");
+    let message = said["error"]["message"].as_str().unwrap();
+    assert!(message.contains("still on the pr-assets branch"), "{said}");
+    assert!(!message.contains("were not committed"), "{said}");
+    assert_eq!(pictures(&remote), ASSET);
+    // The attempt is over all the same, so it can be posted again.
+    let id = review.parse().unwrap();
+    assert!(desk.store().pending_post(id).unwrap().is_none());
+}
+
+/// Somebody has put another picture at the address meanwhile: that one is left alone.
+#[cfg(unix)]
+#[test]
+fn a_screenshot_that_was_changed_meanwhile_is_left_alone() {
+    let desk = Desk::new();
+    let remote = bare(&desk);
+    let (review, bin) = self_review(&desk, &[true]);
+    std::fs::write(bin.join("refuses"), REFUSED).unwrap();
+    // Between the upload and the answer, in `gh` itself.
+    let theirs = desk.dir().join("theirs");
+    let change = format!(
+        "#!/bin/sh\ncase \"$*\" in *reviews*) PATH='{git}':/bin:/usr/bin; git clone -q -b pr-assets '{remote}' '{theirs}' && echo theirs > '{theirs}/{ASSET}' && git -C '{theirs}' commit -q -a -m theirs && git -C '{theirs}' push -q origin pr-assets;; esac >&2\n",
+        git = git_path().display(),
+        remote = remote.display(),
+        theirs = theirs.display(),
+    );
+    let script = std::fs::read_to_string(bin.join("gh")).unwrap();
+    std::fs::write(bin.join("gh"), script.replacen("#!/bin/sh\n", &change, 1)).unwrap();
+    post_it(&desk, &review, &bin, &remote).failure();
+    let held = git(&remote, &["show", &format!("pr-assets:{ASSET}")]);
+    assert_eq!(held.trim(), "theirs");
 }

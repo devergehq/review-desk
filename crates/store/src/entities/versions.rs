@@ -836,13 +836,14 @@ impl Store {
         let write = Write::begin(&self.conn)?;
         if let Some(commit) = commit {
             let head = self.get_review(review_id)?.head_sha;
-            if !same_commit(commit, &head) {
+            // One letter would match too much to say what was read.
+            if commit.len() < 7 || !same_commit(commit, &head) {
                 return Err(StoreError::InvalidValue {
                     field: "commit",
                     value: commit.to_string(),
                     expected: format!(
-                        "{head}, the commit that the review is at now. Look at it before you \
-                         write the draft"
+                        "{head}, the commit that the review is at now, or at least seven \
+                         characters of it. Look at it before you write the draft"
                     ),
                 });
             }

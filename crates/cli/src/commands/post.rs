@@ -47,7 +47,7 @@ use review_desk_server::allele::GoAhead;
 use review_desk_server::Allele;
 use review_desk_store::{
     same_commit, tag, DraftStatus, HeadUpdateKind, PendingPost, PostBasis, PostRequest, PostedTag,
-    PostedTagStatus, Review, Store, StoreError,
+    Review, Store, StoreError,
 };
 use serde_json::json;
 
@@ -285,7 +285,8 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
     let self_review = store.get_posted_tag(pending.tag_id)?.basis == PostBasis::SelfReview;
     if self_review && !shots.is_empty() {
         // Nobody signed these off, so none goes up before everything else has been looked at.
-        last_look(store, &gh, id, &pending, own)?;
+        last_look(store, &gh, id, &pending, own)
+            .map_err(|stopped| settle(store, &pending, None, stopped))?;
     }
     let screenshots = match crate::assets::commit(&pending.review.repo, pending.review.pr, &shots) {
         Ok(screenshots) => screenshots,
@@ -295,15 +296,10 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
         }
     };
 
-    let sent = last_look(store, &gh, id, &pending, own)
-        .and_then(|made| send(store, &gh, id, &pending, self_review, made));
-    let posted = match sent {
-        Ok(posted) => posted,
-        Err(error) if self_review => {
-            return Err(without_its_pictures(store, &pending, &screenshots, error))
-        }
-        Err(error) => return Err(error),
-    };
+    let to_take_back = self_review.then_some(&screenshots);
+    let posted = last_look(store, &gh, id, &pending, own)
+        .and_then(|made| send(store, &gh, id, &pending, self_review, made))
+        .map_err(|stopped| settle(store, &pending, to_take_back, stopped))?;
 
     let basis_because = match self_review {
         true => "the user's own pull request, posted without a sign-off".to_string(),
@@ -319,19 +315,23 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
     })
 }
 
-/// The last look before anything goes out, and when the attempt was made. What stops it here is
-/// written on the attempt, and nothing was sent then.
-fn last_look(store: &Store, gh: &Gh, id: i64, pending: &PendingPost, own: bool) -> Result<i64> {
+/// The last look before anything goes out, and when the attempt was made. When it stops
+/// here, nothing was sent.
+fn last_look(
+    store: &Store,
+    gh: &Gh,
+    id: i64,
+    pending: &PendingPost,
+    own: bool,
+) -> std::result::Result<i64, Stopped> {
     // Asked of the record: another post may have taken this attempt for dead meanwhile.
     let attempt = store
         .pending_post(id)?
         .filter(|attempt| attempt.id == pending.tag_id)
-        .ok_or(CliError::TooLate)?;
+        .ok_or(CliError::TooLate)
+        .map_err(Stopped::as_it_is)?;
     let made = attempt.created_at;
-    let stopped = |error: CliError| -> Result<i64> {
-        store.fail_post(attempt.id, &error.to_string())?;
-        Err(error)
-    };
+    let stopped = |error: CliError| Err(Stopped::nothing_sent(error));
     if review_desk_store::now() - made > START_UNTIL {
         return stopped(CliError::TooLate);
     }
@@ -357,19 +357,26 @@ fn last_look(store: &Store, gh: &Gh, id: i64, pending: &PendingPost, own: bool) 
         }
         Err(error) => {
             let why = format!("{}: {error}", CliError::HeadUnknown);
-            store.fail_post(attempt.id, &why)?;
-            return Err(CliError::HeadUnknown);
+            return Err(Stopped {
+                error: CliError::HeadUnknown,
+                failure: Some(why),
+            });
         }
     };
     match is_the_approved_commit(store, &pending.review, &head) {
         Ok(true) => {}
         Ok(false) => {
-            store.fail_post(attempt.id, "the pull request is at another commit")?;
+            let elsewhere = |error: CliError| {
+                Err(Stopped {
+                    error,
+                    failure: Some("the pull request is at another commit".to_string()),
+                })
+            };
             // What a harvest does with a new commit, and the page has promised it: the round
             // moves on and its sign-off is taken off.
             store.open_review(&pending.review.repo, pending.review.pr, &head)?;
             if self_review {
-                return Err(StoreError::SelfReviewStopped {
+                return elsewhere(StoreError::SelfReviewStopped {
                     review_id: id,
                     why:
                         "the pull request has a new commit. Look at it, then write the draft again"
@@ -377,7 +384,7 @@ fn last_look(store: &Store, gh: &Gh, id: i64, pending: &PendingPost, own: bool) 
                 }
                 .into());
             }
-            return Err(match store.get_draft(id)?.status {
+            return elsewhere(match store.get_draft(id)?.status {
                 DraftStatus::Approved => CliError::ApprovedAnew,
                 found => StoreError::DraftStatus {
                     review_id: id,
@@ -400,7 +407,8 @@ fn last_look(store: &Store, gh: &Gh, id: i64, pending: &PendingPost, own: bool) 
     let made = store
         .pending_post(id)?
         .filter(|still| still.id == attempt.id)
-        .ok_or(CliError::HeadUnknown)?
+        .ok_or(CliError::HeadUnknown)
+        .map_err(Stopped::as_it_is)?
         .created_at;
     if review_desk_store::now() - made > START_UNTIL {
         return stopped(CliError::HeadUnknown);
@@ -416,7 +424,7 @@ fn send(
     pending: &PendingPost,
     self_review: bool,
     made: i64,
-) -> Result<PostedTag> {
+) -> std::result::Result<PostedTag, Stopped> {
     let payload = json!({
         "commit_id": pending.review.head_sha,
         "event": pending.event.as_str().to_ascii_uppercase(),
@@ -440,61 +448,101 @@ fn send(
         made + SEND_UNTIL,
     ) {
         Ok(github_review_id) => {
-            let posted = record(store, &pending.review, pending.tag_id, &github_review_id)?;
+            let posted = record(store, &pending.review, pending.tag_id, &github_review_id)
+                .map_err(Stopped::as_it_is)?;
             // GitHub has it, so no failure below may say that nothing was posted.
             let link = review_link(&pending.review, &github_review_id);
-            let draft = store.get_draft(id).map_err(|error| CliError::NotRecorded {
-                link: link.clone(),
-                detail: error.to_string(),
+            let draft = store.get_draft(id).map_err(|error| {
+                Stopped::as_it_is(CliError::NotRecorded {
+                    link: link.clone(),
+                    detail: error.to_string(),
+                })
             })?;
             if draft.status != DraftStatus::Posted && self_review {
-                return Err(CliError::ChangedMeanwhile {
+                return Err(Stopped::as_it_is(CliError::ChangedMeanwhile {
                     link,
                     by_a_commit: store.get_review(id).is_ok_and(|review| {
                         !same_commit(&review.head_sha, &pending.review.head_sha)
                     }),
-                });
+                }));
             }
             if draft.status != DraftStatus::Posted {
-                return Err(CliError::ApprovalEnded {
+                return Err(Stopped::as_it_is(CliError::ApprovalEnded {
                     link,
                     by_a_commit: draft.signoff_withdrawn_at.is_some_and(|at| at >= made),
-                });
+                }));
             }
             Ok(posted)
         }
         // **Only a call GitHub certainly refused is `failed`.** A 4xx, or `gh` missing or
         // logged out: nothing was created, and a retry is safe.
-        Err(error) if error.certainly_not_sent() => {
-            store.fail_post(pending.tag_id, &error.to_string())?;
-            Err(error.into())
-        }
+        Err(error) if error.certainly_not_sent() => Err(Stopped::nothing_sent(error.into())),
         // **Anything else may have created the review** — a 5xx, a timeout, an answer that
         // could not be read. The attempt stays `pending`, and the next post looks for it on
         // the pull request before it sends anything.
-        Err(error) => Err(error.into()),
+        Err(error) => Err(Stopped::as_it_is(error.into())),
     }
 }
 
-/// A self-review stopped with `error`: take its screenshots off the branch again, unless the
-/// review is on GitHub or may be, and so may need them.
-fn without_its_pictures(
+/// Why an attempt ended without a review that is up and recorded.
+struct Stopped {
+    error: CliError,
+    /// What the record says of the attempt, when GitHub certainly has nothing of it. `None` when
+    /// the review is up or may be, and when the attempt is not ours to end.
+    failure: Option<String>,
+}
+
+impl Stopped {
+    fn nothing_sent(error: CliError) -> Self {
+        Stopped {
+            failure: Some(error.to_string()),
+            error,
+        }
+    }
+
+    fn as_it_is(error: CliError) -> Self {
+        Stopped {
+            error,
+            failure: None,
+        }
+    }
+}
+
+impl From<StoreError> for Stopped {
+    fn from(error: StoreError) -> Self {
+        Stopped::as_it_is(error.into())
+    }
+}
+
+/// End a stopped attempt: take the screenshots off the branch again, if they are of a
+/// self-review, and only then mark it failed.
+///
+/// **In that order**, because a failed attempt lets another agent post. It would find the
+/// screenshots up, send its review, and then lose them here.
+fn settle(
     store: &Store,
     pending: &PendingPost,
-    screenshots: &Committed,
-    error: CliError,
+    to_take_back: Option<&Committed>,
+    Stopped { error, failure }: Stopped,
 ) -> CliError {
-    let not_up = store
-        .posted_tags(pending.review.id)
-        .is_ok_and(|tags| tags.iter().all(|tag| tag.status == PostedTagStatus::Failed));
-    if !not_up {
+    // The review is on GitHub or may be, and needs its screenshots.
+    let Some(failure) = failure else {
         return error;
+    };
+    let left = to_take_back.and_then(|screenshots| {
+        crate::assets::take_back(&pending.review.repo, pending.review.pr, screenshots).err()
+    });
+    if let Err(error) = store.fail_post(pending.tag_id, &failure) {
+        return error.into();
     }
-    match crate::assets::take_back(&pending.review.repo, pending.review.pr, screenshots) {
-        Ok(()) => error,
-        Err(left) => CliError::PicturesLeft {
+    match left {
+        None => error,
+        Some(left) => CliError::PicturesLeft {
             why: error.to_string(),
-            detail: left.to_string(),
+            detail: match left {
+                CliError::Assets { detail } => detail,
+                other => other.to_string(),
+            },
         },
     }
 }
