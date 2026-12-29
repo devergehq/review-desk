@@ -26,9 +26,10 @@ describe('what the page says when a link did not sign anybody in', () => {
   it.each(['unreachable', 'not_done', 'done', 'unknown'])('Millryte answered: %s', (word) => {
     const error = millryteSays(word, 'Tower cannot be reached.', 503)
     expect(millryteFailedWords(error, false), 'the desk says so')
-      .toBe('You are not signed in. Open Review Desk from the Millryte menu again.')
+      .toEqual({ text: 'You are not signed in. Open Review Desk from the Millryte menu again.', problem: true })
     expect(millryteFailedWords(error, true), 'signed in from an earlier link').toBeNull()
-    expect(millryteFailedWords(error, null), 'nobody could say').toBe('Tower cannot be reached.')
+    expect(millryteFailedWords(error, null), 'nobody could say')
+      .toEqual({ text: 'Tower cannot be reached.', problem: true, untilKnown: true })
   })
 
   it('says as before that nothing answered, or what the server said', () => {

@@ -254,23 +254,50 @@ export type WriteResult
   = | { ok: true, message: string }
     | { ok: false, error: DeskError }
 
+/** A change whose outcome is not known, with what the page said about it. */
+interface NotKnown {
+  at: number
+  error: DeskError
+  /** The shared read that shows whether it was made. Without one, all that is on screen. */
+  shownBy: string | null
+}
+
 /**
- * **Changes whose outcome is not known, each with what the page said about it.**
- *
- * A refusal speaks only about its own press. After a press that may have been recorded, a
- * second one that says "Nothing was recorded" would take the first sentence away while it still
- * holds. So the first stays until a press succeeds, or until everything on screen has been read
- * from the record again: a read that was only tried does not count.
+ * **Changes whose outcome is not known.** The record may hold them already, and sending one again
+ * can record it twice. A second answer would also take the first sentence away while it still
+ * holds. So the same change is not sent again before the page has read the record since: a read
+ * that was only tried does not count.
  */
-const notKnown = new Map<string, { at: number, error: DeskError }>()
+const notKnown = new Map<string, NotKnown>()
 
 /** What was said about this change, while the page has not read the record since. */
 function stillNotKnown(change: string): DeskError | null {
   const first = notKnown.get(change)
   if (!first) return null
-  if (live.size === 0 || [...live.values()].some(readAt => readAt() < first.at)) return first.error
+  const one = first.shownBy == null ? null : shared.get(first.shownBy)
+  const reads = one ? [live.get(one.resource.refresh)!] : [...live.values()]
+  if (reads.length === 0 || reads.some(readAt => readAt() < first.at)) return first.error
   notKnown.delete(change)
   return null
+}
+
+/** What differs from the plain write. */
+interface WriteOptions {
+  /**
+   * Whether to read every open screen again afterwards. True for every write but one.
+   *
+   * **The exception is the write whose subject is gone when it returns.** A refresh after
+   * a delete re-reads `GET /reviews/{id}` for the review that has just been removed, and
+   * the screen that asked for it is still mounted — so it draws "no review with id N. It
+   * may have been opened on another database" over the page, for the half-second before
+   * the navigation. The caller leaves for the Reviews list instead, which reads on mount,
+   * so nothing is left stale by not refreshing here.
+   */
+  refresh?: boolean
+  /** The refusals after which the screen is read again before the page says anything. */
+  readAgainAfter?: (error: DeskError) => boolean
+  /** See `NotKnown`. */
+  shownBy?: string
 }
 
 /**
@@ -290,32 +317,28 @@ async function write<T>(
   change: string,
   act: (to: DeskBackend) => Promise<T>,
   said: (made: T) => string,
-  /**
-   * Whether to read every open screen again afterwards. True for every write but one.
-   *
-   * **The exception is the write whose subject is gone when it returns.** A refresh after
-   * a delete re-reads `GET /reviews/{id}` for the review that has just been removed, and
-   * the screen that asked for it is still mounted — so it draws "no review with id N. It
-   * may have been opened on another database" over the page, for the half-second before
-   * the navigation. The caller leaves for the Reviews list instead, which reads on mount,
-   * so nothing is left stale by not refreshing here.
-   */
-  refresh = true,
-  /** The refusals after which the screen is read again as well. */
-  readAgainAfter: (error: DeskError) => boolean = () => false,
+  { refresh = true, readAgainAfter = () => false, shownBy }: WriteOptions = {},
 ): Promise<WriteResult> {
+  const first = stillNotKnown(change)
+  if (first) {
+    void refreshEverything()
+    return { ok: false, error: first }
+  }
+
   let made: T
   try {
     made = await act(await records())
   }
   catch (thrown) {
     const error = asDeskError(thrown)
-    if (mayHaveBeenMade(error)) notKnown.set(change, { at: ++clock, error })
+    const unknown = mayHaveBeenMade(error)
+    if (unknown) notKnown.set(change, { at: ++clock, error, shownBy: shownBy ?? null })
     if (readAgainAfter(error)) await refreshEverything()
-    return { ok: false, error: stillNotKnown(change) ?? error }
+    /* Not waited for: the page says at once that it does not know. */
+    else if (unknown) void refreshEverything()
+    return { ok: false, error }
   }
 
-  notKnown.delete(change)
   if (refresh) await refreshEverything()
   return { ok: true, message: said(made) }
 }
@@ -335,7 +358,7 @@ async function signOff<T>(
   said: (made: T) => string,
 ): Promise<WriteResult> {
   const changed = (error: DeskError) => error.code === 'changed_since_shown'
-  const result = await write(change, act, said, true, changed)
+  const result = await write(change, act, said, { readAgainAfter: changed })
   if (result.ok || !changed(result.error)) return result
 
   return {
@@ -709,8 +732,7 @@ export function useReviewDesk() {
       `release ${id}`,
       to => to.releaseReview(id, takingId),
       () => 'Released. Any dispatcher can take this review now.',
-      true,
-      () => true,
+      { readAgainAfter: () => true },
     )
   }
 
@@ -730,22 +752,24 @@ export function useReviewDesk() {
       (review: Review) =>
         `Review ${review.id} — ${review.repo}#${review.pr} — is deleted. It held no `
         + 'brief, no findings and no draft, and nothing of it is left.',
-      /*
-       * **No refresh**: the review this page is reading is the one that has just gone, so
-       * reading it again answers 404 and draws "not on the desk" over the page for as
-       * long as it takes to leave it. The caller leaves for the Reviews list, which reads
-       * on mount.
-       */
-      false,
-      /*
-       * **A refusal does read again**, and it is the one write where that matters. The
-       * card hides the delete by reading the review's own four facts, so the only way to
-       * be refused is for one of them to have changed since the page read it — a finding
-       * written between the read and the `DELETE`. Without this the refusal is drawn
-       * directly under "This review never started. No brief, no findings, no draft", with
-       * the button still offered, until the developer reloads.
-       */
-      () => true,
+      {
+        /*
+         * **No refresh**: the review this page is reading is the one that has just gone, so
+         * reading it again answers 404 and draws "not on the desk" over the page for as
+         * long as it takes to leave it. The caller leaves for the Reviews list, which reads
+         * on mount.
+         */
+        refresh: false,
+        /*
+         * **A refusal does read again**, and it is the one write where that matters. The
+         * card hides the delete by reading the review's own four facts, so the only way to
+         * be refused is for one of them to have changed since the page read it — a finding
+         * written between the read and the `DELETE`. Without this the refusal is drawn
+         * directly under "This review never started. No brief, no findings, no draft", with
+         * the button still offered, until the developer reloads.
+         */
+        readAgainAfter: () => true,
+      },
     )
 
     /* Gone from the record, so gone from what the list's preview holds. */
@@ -980,6 +1004,7 @@ export function useReviewDesk() {
       `ask ${id} ${body}`,
       to => to.askSession(id, step, body, about),
       () => 'Asked. It is with the review until the session reads it.',
+      { shownBy: `messages:${id}` },
     )
   }
 

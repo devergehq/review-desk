@@ -114,36 +114,43 @@ test('a draft rewritten while it was being read is not signed off', async ({ pag
   await expect(page.getByText(/Signed off\./).first()).toBeVisible()
 })
 
-test('a sign-off that was recorded without an answer is not denied by a second press', async ({ page }) => {
-  const approve = `**/reviews/${lostId}/draft/approve`
+test('a sign-off that was recorded without an answer is neither denied nor sent again', async ({ page }) => {
   const notKnown = 'It is not known whether this was recorded. Load the page again and look.'
   const signOff = page.getByRole('button', { name: 'Sign off and post' })
   await page.goto(`${serving.url}reviews/${lostId}/draft`)
+  await expect(signOff).toBeEnabled()
 
-  /* The server records the first press. Its answer never reaches the page. */
-  await page.route(approve, async (route) => {
-    await route.fetch()
-    await route.abort()
-  })
-  await signOff.click()
-  await expect(page.getByText(notKnown)).toBeVisible()
-
-  /* Millryte passes the second one on to nobody, and says so. */
-  await page.unroute(approve)
-  await page.route(approve, route => route.fulfill({
+  /*
+   * The server records the first press. Its answer never reaches the page, and then the other
+   * Mac cannot be reached: Millryte answers every read, and would answer a second press.
+   */
+  let presses = 0
+  const millryte = (body: string) => ({
     status: 503,
     headers: { 'Millryte-Says': 'not_done' },
     contentType: 'text/plain; charset=utf-8',
-    body: 'Tower cannot be reached. Nothing was done.\n',
-  }))
-  const second = page.waitForResponse(approve)
+    body,
+  })
+  await page.route('**/api/v1/**', async (route) => {
+    if (!route.request().url().endsWith('/draft/approve')) {
+      return route.fulfill(millryte('Tower cannot be reached.\n'))
+    }
+    presses += 1
+    if (presses > 1) return route.fulfill(millryte('Tower cannot be reached. Nothing was done.\n'))
+    await route.fetch()
+    return route.abort()
+  })
   await signOff.click()
-  await second
+  await expect(page.getByText(notKnown)).toBeVisible()
+  await signOff.click()
   await expect(signOff).toBeEnabled()
+  await page.waitForTimeout(500)
   await expect(page.getByText(notKnown)).toBeVisible()
   await expect(page.getByText('Nothing was done.')).toHaveCount(0)
+  expect(presses).toBe(1)
 
   /* Loaded again, the page shows that the first press was recorded. */
+  await page.unroute('**/api/v1/**')
   await page.reload()
   await expect(page.getByText('A draft whose sign-off gets no answer.')).toBeVisible()
   await expect(signOff).toHaveCount(0)

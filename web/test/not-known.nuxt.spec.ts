@@ -1,16 +1,22 @@
+// @vitest-environment nuxt
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { readFileSync } from 'node:fs'
 import { effectScope, type EffectScope } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import BriefConfirmation from '../app/components/BriefConfirmation.vue'
+import ConversationPanel from '../app/components/ConversationPanel.vue'
 import { resetDesk, useDeskSource, useReviewDesk, type WriteResult } from '../app/composables/useReviewDesk'
+import { useSignInNotice } from '../app/composables/useSignInNotice'
+import reviews from '../app/data/reviews.json'
+import Draft from '../app/pages/reviews/[id]/draft.vue'
+import type { ReviewDetail } from '../app/types/desk'
 import { refusal } from '../app/utils/format'
 
 /*
- * **A refusal speaks only about its own press.** Where an earlier press of the same form ended
- * without a known outcome, "Nothing was recorded" about the second must not take the first
- * sentence away, until the page has really read the record again or a press succeeds.
+ * **A press whose outcome is not known is not sent again before the page has read the record.**
+ * The record may hold it already, so a second one can be recorded twice, and a refusal of the
+ * second would say "Nothing was recorded" where that is not known of the first.
  */
 
 const NOT_KNOWN = 'Review Desk did not answer. It is not known whether this was recorded. '
@@ -31,7 +37,9 @@ const gone = json(
 
 /** What the next change is answered, in turn, and what every read is answered. */
 let changes: Answer[] = []
-let reads: Answer = json([])
+let reads: (url: string) => Promise<Response> = json([])
+/** How many changes were sent. */
+let sent = 0
 
 let scope: EffectScope
 let desk: ReturnType<typeof useReviewDesk>
@@ -41,8 +49,14 @@ const words = (result: WriteResult) => (result.ok ? 'done' : refusal(result.erro
 beforeEach(async () => {
   changes = []
   reads = json([])
-  vi.stubGlobal('fetch', vi.fn((_: unknown, init?: RequestInit) =>
-    (init?.method ?? 'GET') === 'GET' ? reads() : changes.shift()!()))
+  sent = 0
+  vi.stubGlobal('fetch', vi.fn((url: unknown, init?: RequestInit) => {
+    if ((init?.method ?? 'GET') === 'GET') return reads(String(url))
+    /* The page's own word that somebody uses it is no change. */
+    if (String(url).endsWith('/use')) return Promise.resolve(new Response(null, { status: 204 }))
+    sent += 1
+    return changes.shift()!()
+  }))
   useDeskSource('api')
   scope = effectScope()
   desk = useReviewDesk()
@@ -98,12 +112,13 @@ describe('a second press, after one whose outcome is not known', () => {
     expect(Object.keys(CHANGES).sort()).toEqual(all.sort())
   })
 
-  it.each(Object.keys(CHANGES))('%s: the refusal does not take the first sentence away', async (name) => {
+  it.each(Object.keys(CHANGES))('%s: is not sent, and the first sentence stays', async (name) => {
     await open()
     reads = refused
     changes = [lost, refused]
     expect(words(await CHANGES[name]!())).toBe(NOT_KNOWN)
     expect(words(await CHANGES[name]!())).toBe(NOT_KNOWN)
+    expect(sent).toBe(1)
   })
 
   it.each(Object.keys(CHANGES))('%s: a refusal alone says what it says', async (name) => {
@@ -115,44 +130,41 @@ describe('a second press, after one whose outcome is not known', () => {
   it('keeps Millryte’s own sentence as well', async () => {
     const first = 'Tower did not answer in time. It is not known whether this was done.'
     await open()
+    reads = refused
     changes = [says('unknown', first), refused]
     await confirm()
     expect(words(await confirm())).toBe(first)
   })
 
-  it('succeeds, and nothing is unknown any more', async () => {
+  it('is sent once the page has read the record, which it does at once', async () => {
     await open()
     changes = [lost, done, refused]
     await confirm()
-    reads = refused
+    await flush()
     expect(await confirm()).toMatchObject({ ok: true })
-    expect(words(await confirm())).toBe(NOTHING_DONE)
-  })
-
-  it('says its own sentence once the record has been read again', async () => {
-    const page = await open()
-    changes = [lost, refused]
-    await confirm()
-    await page.refresh()
-    expect(words(await confirm())).toBe(NOTHING_DONE)
+    expect(words(await confirm()), 'nothing is unknown any more').toBe(NOTHING_DONE)
   })
 
   it('a review that is no longer there was read as well', async () => {
-    const page = await open()
+    await open()
+    reads = gone
     changes = [lost, refused]
     await confirm()
-    reads = gone
-    await page.refresh()
+    await flush()
     expect(words(await confirm())).toBe(NOTHING_DONE)
   })
 
-  it('a read that was only tried does not count', async () => {
-    const page = await open()
+  it('a read that was only tried does not count, and each press tries again', async () => {
+    await open()
+    reads = refused
     changes = [lost, refused]
     await confirm()
-    reads = refused
-    await page.refresh()
+    await flush()
+    reads = json([])
     expect(words(await confirm())).toBe(NOT_KNOWN)
+    await flush()
+    expect(words(await confirm())).toBe(NOTHING_DONE)
+    expect(sent).toBe(2)
   })
 
   it('a read that began before does not count, though it ends after', async () => {
@@ -163,31 +175,46 @@ describe('a second press, after one whose outcome is not known', () => {
     })
     const slow = page.refresh()
     await flush()
+    const before = answer
+    reads = refused
     changes = [lost, refused]
     await confirm()
-    answer(new Response('[]'))
+    before(new Response('[]'))
     await slow
     expect(words(await confirm())).toBe(NOT_KNOWN)
   })
 
   it('one part of the page read again is not the page', async () => {
-    const page = await open()
+    await open()
     scope.run(() => desk.inbox())
     await flush()
+    reads = url => (url.endsWith('/inbox') ? refused() : json([])())
     changes = [lost, refused]
     await confirm()
-    await page.refresh()
+    await flush()
     expect(words(await confirm())).toBe(NOT_KNOWN)
+  })
+
+  it('a question may go again once its conversation was read, whatever else was not', async () => {
+    await open()
+    scope.run(() => desk.messages(17))
+    await flush()
+    reads = url => (url.endsWith('/messages') ? json({ messages: [] })() : refused())
+    changes = [lost, refused]
+    await CHANGES.askSession!()
+    await flush()
+    expect(words(await CHANGES.askSession!())).toBe(NOTHING_DONE)
   })
 
   it('says nothing about another review', async () => {
     await open()
+    reads = refused
     changes = [lost, refused]
     await confirm()
     expect(words(await desk.confirmBrief(18, 'a'.repeat(64)))).toBe(NOTHING_DONE)
   })
 
-  it('shows on the page: Confirm the brief, pressed twice, then once more', async () => {
+  it('shows on the page: Confirm the brief, pressed three times', async () => {
     await open()
     const page = await mountSuspended(BriefConfirmation, { props: {
       reviewId: 17,
@@ -197,14 +224,132 @@ describe('a second press, after one whose outcome is not known', () => {
       await page.findAll('button').find(one => one.text().includes('Confirm'))!.trigger('click')
       await flush()
     }
-    changes = [lost, refused, done]
+    reads = refused
+    changes = [lost, done]
     await press()
     expect(page.text()).toContain(NOT_KNOWN)
+    reads = json([])
     await press()
     expect(page.text()).toContain(NOT_KNOWN)
-    expect(page.text()).not.toContain('Nothing was done')
     await press()
     expect(page.text()).not.toContain('not known')
     page.unmount()
+  })
+
+  it('Ask stays off until the conversation has been read, and the words stay', async () => {
+    const detail = (reviews as unknown as ReviewDetail[]).find(one => one.review.id === 41)!
+    const reading = { status: 'finished', allele_state: 'idle', state_age_secs: 30, detail: null, read_at: '2026-11-21T06:00:00Z' }
+    let conversation: Answer = json({ messages: [] })
+    reads = url => (url.endsWith('/messages') ? conversation() : json({ review_id: 41, reading, session_mac: null })())
+    const page = await mountSuspended(ConversationPanel, {
+      props: { detail, step: 'code_review', tab: 'findings' }, attachTo: document.body,
+    })
+    await flush()
+    const box = page.find('textarea')
+    const ask = () => page.findAll('button').find(one => one.text() === 'Ask')!
+    await box.setValue('Only once?')
+    conversation = refused
+    changes = [lost, done]
+    await ask().trigger('click')
+    await flush()
+    expect(page.find('.refused').text()).toBe(NOT_KNOWN)
+    expect(ask().attributes('disabled')).toBeDefined()
+    await box.trigger('keydown', { key: 'Enter' })
+    await flush()
+    await box.setValue('Something else?')
+    await box.trigger('keydown', { key: 'Enter' })
+    await flush()
+    expect(sent).toBe(1)
+    await box.setValue('Only once?')
+    expect((box.element as HTMLTextAreaElement).value).toBe('Only once?')
+
+    conversation = json({ messages: [] })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flush()
+    expect(ask().attributes('disabled')).toBeUndefined()
+    await ask().trigger('click')
+    await flush()
+    expect(sent).toBe(2)
+    page.unmount()
+  })
+
+  it('a draft that the re-read brings changed does not take the sentence away', async () => {
+    const example = (name: string) =>
+      JSON.parse(readFileSync(`../contract/examples/${name}.response.json`, 'utf8'))
+    let draft = example('getDraft')
+    const id = draft.draft.review_id
+    const review = example('getReview')
+    review.review.id = id
+    reads = (url) => {
+      if (url.endsWith(`/reviews/${id}/draft`)) return json(draft)()
+      return url.endsWith(`/reviews/${id}`) ? json(review)() : gone()
+    }
+    const page = await mountSuspended(Draft, { route: `/reviews/${id}/draft` })
+    await flush()
+    await flush()
+    changes = [() => {
+      draft = structuredClone(draft)
+      draft.draft.body += '\n\nMore.'
+      draft.shown = { ...draft.shown, body_sha256: 'b'.repeat(64) }
+      return lost()
+    }]
+    await page.findAll('button').find(one => one.text().startsWith('Sign off and post'))!.trigger('click')
+    await flush()
+    await flush()
+    expect(sent).toBe(1)
+    expect(page.text()).toContain('The draft changed while you were reading it')
+    expect(page.text()).toContain(NOT_KNOWN)
+    page.unmount()
+  })
+})
+
+/* The app of this environment runs the sign-in plugin, so a link is followed as in a browser. */
+describe('a sign-in link that Millryte answered for', () => {
+  let notice: ReturnType<typeof useSignInNotice>
+  const who = (developer: boolean) =>
+    json({ developer, ended: false, app: true })
+  let developer: Answer = refused
+
+  /** The browser says that the page is looked at again, and the page asks. */
+  const look = async () => {
+    window.dispatchEvent(new Event('focus'))
+    await flush()
+  }
+
+  beforeEach(async () => {
+    notice = useSignInNotice()
+    notice.value = null
+    developer = refused
+    changes = [refused]
+    reads = url => (url.endsWith('/developer') ? developer() : refused())
+    window.history.replaceState(null, '', `/#sign-in=${'a'.repeat(64)}`)
+    window.dispatchEvent(new Event('hashchange'))
+    await flush()
+  })
+  afterEach(() => {
+    notice.value = null
+  })
+
+  it('is told in its words while the question who is signed in gets no answer', async () => {
+    expect(notice.value?.text).toBe(NOTHING_DONE)
+    await look()
+    expect(notice.value?.text, 'no answer is not a no').toBe(NOTHING_DONE)
+  })
+
+  it('and then says what the desk says: not signed in', async () => {
+    developer = who(false)
+    await look()
+    expect(notice.value).toEqual({
+      text: 'You are not signed in. Open Review Desk from the Millryte menu again.', problem: true,
+    })
+    developer = refused
+    await look()
+    expect(notice.value?.text).toContain('You are not signed in.')
+  })
+
+  it('or nothing, where the browser is signed in', async () => {
+    developer = who(true)
+    await look()
+    expect(notice.value).toBeNull()
   })
 })

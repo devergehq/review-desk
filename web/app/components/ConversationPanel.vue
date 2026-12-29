@@ -82,11 +82,16 @@ const { text } = useAskBox(reviewId.value)
 const working = ref(false)
 const refused = ref<string | null>(null)
 const said = ref<string | null>(null)
+/** The last question may have been kept. Nothing more is asked until the thread shows it or not. */
+const unsure = ref(false)
+watch(conversation.data, () => {
+  unsure.value = false
+}, { flush: 'sync' })
 const box = ref<HTMLTextAreaElement | null>(null)
 
 /** The one way a question leaves this panel. */
 async function send(body: string): Promise<boolean> {
-  if (!asks.value || working.value || body.trim().length === 0) return false
+  if (!asks.value || working.value || unsure.value || body.trim().length === 0) return false
   working.value = true
   refused.value = null
   said.value = null
@@ -94,6 +99,7 @@ async function send(body: string): Promise<boolean> {
   working.value = false
   if (!result.ok) {
     refused.value = refusal(result.error)
+    unsure.value = mayHaveBeenMade(result.error)
     return false
   }
   said.value = result.message
@@ -414,7 +420,7 @@ const headingId = useId()
             kind="primary"
             :working="working"
             working-label="Asking"
-            :disabled="text.trim().length === 0"
+            :disabled="unsure || text.trim().length === 0"
             @click="ask()"
           >
             Ask

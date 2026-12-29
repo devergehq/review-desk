@@ -17,6 +17,8 @@ export function signInToken(hash: string): string | null {
 export interface SignInNotice {
   text: string
   problem: boolean
+  /** Millryte's sentence, said while nobody could say who is signed in. */
+  untilKnown?: true
 }
 
 /** What the server last said about this browser. The page keeps null while it has no answer. */
@@ -41,6 +43,9 @@ export function failedWords(error: DeskError): string {
     : sentence(error.message)
 }
 
+/** What somebody hears whose link Millryte answered for, once the desk says they are not signed in. */
+export const NOT_SIGNED_IN = 'You are not signed in. Open Review Desk from the Millryte menu again.'
+
 /**
  * What the page says when Millryte answered in place of the desk, or null for nothing.
  *
@@ -48,9 +53,9 @@ export function failedWords(error: DeskError): string {
  * `signedIn` is its answer. Null means that nobody could say: then neither does the page, and
  * Millryte's own sentence stands.
  */
-export function millryteFailedWords(error: DeskError, signedIn: boolean | null): string | null {
-  if (signedIn == null) return error.message
-  return signedIn ? null : 'You are not signed in. Open Review Desk from the Millryte menu again.'
+export function millryteFailedWords(error: DeskError, signedIn: boolean | null): SignInNotice | null {
+  if (signedIn == null) return { text: error.message, problem: true, untilKnown: true }
+  return signedIn ? null : { text: NOT_SIGNED_IN, problem: true }
 }
 
 /** What the page says while the sign-in is ended. Drafting Desk says the same of itself. */
