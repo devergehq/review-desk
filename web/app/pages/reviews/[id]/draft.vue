@@ -140,6 +140,8 @@ const CHANGED_UNDERNEATH = 'The draft changed while you were reading it · revie
  * once replaced by "Queued as one ticket" — `said` keeps it, ahead of what the write did.
  */
 let changedUnderneath = false
+/** That the last write may have been made, which a re-read after it does not take away. */
+let notKnownYet = ''
 /*
  * **Set by the writes that move the draft themselves**, and by nothing else: saving, and the
  * three sign-offs, each of which says what it did in its own notice. Not `working`, which
@@ -181,7 +183,7 @@ watch(
      * self-review.
      */
     changedUnderneath = working.value
-    notice.value = { tone: 'problem', text: CHANGED_UNDERNEATH }
+    notice.value = { tone: 'problem', text: `${CHANGED_UNDERNEATH} ${notKnownYet}`.trim() }
   },
 )
 const ticketNote = ref('')
@@ -632,6 +634,7 @@ function refusedHere(data: DraftDetail): boolean {
 
 function said(result: WriteResult): boolean {
   const done = noticeFor(result)
+  notKnownYet = !result.ok && mayHaveBeenMade(result.error) ? done.text : ''
   notice.value = changedUnderneath
     ? { tone: 'problem', text: `${CHANGED_UNDERNEATH} ${done?.text ?? ''}`.trim() }
     : done

@@ -34,6 +34,7 @@ fn with_names(route: &str) -> String {
 fn beside_the_operations() -> Vec<String> {
     SERVER
         .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
         .filter_map(|line| {
             let (_, rest) = line.split_once("path == \"")?;
             let (path, rest) = rest.split_once('"')?;
@@ -46,6 +47,28 @@ fn beside_the_operations() -> Vec<String> {
             Some(format!("{} {path}", method.split('"').next().unwrap()))
         })
         .collect()
+}
+
+/// What `answer` does with a path beside comparing it whole.
+const OTHER_USES: [&str; 4] = [
+    "let path = parts.uri.path().to_string();",
+    "if let Some(rest) = api_path(&path) {",
+    "page_response(&path)",
+    r#""{method} {path} is not an endpoint; the API is under {API_PREFIX}""#,
+];
+
+/// A path compared in any other way would be a change that the file misses without a word.
+#[test]
+fn every_path_is_compared_in_the_way_that_this_test_reads() {
+    let (_, answer) = SERVER.split_once("async fn answer(").unwrap();
+    let (answer, _) = answer.split_once("\n}\n").unwrap();
+    let others: Vec<&str> = answer
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains("path") && !line.starts_with("//"))
+        .filter(|line| !line.starts_with("if path == \""))
+        .collect();
+    assert_eq!(others, OTHER_USES);
 }
 
 fn changes() -> Vec<String> {

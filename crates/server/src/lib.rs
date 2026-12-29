@@ -555,6 +555,7 @@ async fn answer(State(desk): State<Desk>, request: Request) -> Response {
     }
 
     // The two the Millryte app and the page use, at the root and not in the contract.
+    // Written as `path == "..."`, because the test of docs/page-changes.txt reads them here.
     if path == "/health" && matches!(method.as_str(), "GET" | "HEAD") {
         let api = desk.api.clone();
         return match tokio::task::spawn_blocking(move || api.running_health()).await {
