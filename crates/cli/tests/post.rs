@@ -1849,6 +1849,19 @@ fn a_draft_that_is_not_ready_is_not_called_somebody_elses() {
     let said = tool_refuses(&desk, &gh, review);
     assert!(said.contains("is not finished"), "{said}");
     assert!(!said.contains("not of their own"), "{said}");
+    assert!(said.contains("If it is somebody else's"), "{said}");
+
+    // From a Mac that may not sign off, the user has to approve it whosever it is.
+    let given = serde_json::json!({ "review": review, "session": "session-1" });
+    let mut command = mcp(&desk, &gh);
+    command.env("MILLRYTE_CALLER", from_a_laptop(false));
+    let (said, failed) = tool_with(&mut command, &given);
+    assert!(failed && said.contains("is not finished"), "{said}");
+    assert!(
+        said.contains("The user has to approve it after that"),
+        "{said}"
+    );
+    assert!(!said.contains("somebody else's"), "{said}");
     assert_eq!(gh.asks(), 0);
 
     // Signed off on the own pull request, and a new commit took that off.

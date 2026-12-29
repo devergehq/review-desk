@@ -83,7 +83,9 @@ const heading = computed(() => {
   if (status === 'drafting') return 'Still being written.'
   if (isSelfReview.value) {
     /* Not that it can go out: an edit or a new commit stops it, and only the post looks. */
-    return detail.data.value?.lint?.passes === true ? 'Needs no sign-off.' : 'Waits for the linter.'
+    if (detail.data.value?.lint?.passes !== true) return 'Waits for the linter.'
+    /* An agent on a Mac that may not sign off does need one, so nothing stands here. */
+    return mayNot.value == null ? 'Needs no sign-off.' : null
   }
   return 'Read it, then sign it off.'
 })

@@ -1189,6 +1189,13 @@ fn it_speaks_the_protocol() {
     assert_eq!(hello["serverInfo"]["name"], "review-desk");
     let introduction = hello["instructions"].as_str().unwrap().chars().count();
     assert!(introduction < 1280, "{introduction}");
+    let told = hello["instructions"].as_str().unwrap();
+    assert!(told.contains("unless your Mac may not sign off"), "{told}");
+    let post = tools(&desk)
+        .into_iter()
+        .find(|t| t["name"] == "review_post");
+    let post = post.unwrap()["description"].to_string();
+    assert!(post.contains("and your Mac may sign off"), "{post}");
     assert_eq!(answers[1]["error"]["code"], -32700);
     assert_eq!(answers[2]["result"], json!({}));
     assert_eq!(answers[3]["error"]["code"], -32601);
