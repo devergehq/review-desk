@@ -10,9 +10,9 @@ import type { EvidenceDocument } from '~/types/desk'
  * finding rests on, so it reads back to the requirement it breaks (`findingOrigins`). *Open
  * E-n* goes to the run's page at the first cited id.
  *
- * **A file that will not load reads *File no longer on this machine*** and keeps its link: the
- * run's directory is read where it was written and never copied, so a cleaned-up run is a
- * missing picture, not a broken page. In sample mode there is no file at all, and the caption
+ * **A file that will not load reads *File no longer on this machine*** and keeps its link. A
+ * run's files are copied beside the store when it is recorded, but one that was not there then,
+ * or a run from before copies were made, can be a missing picture. It is never a broken page. In sample mode there is no file at all, and the caption
  * stands in for it.
  */
 const { reviewId, run, document, ids, words = null, page = null } = defineProps<{
