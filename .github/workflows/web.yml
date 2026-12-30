@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       # The action reads `packageManager` from a package.json, and `defaults.run` does
       # not apply to an action's inputs — so it has to be told where ours lives.

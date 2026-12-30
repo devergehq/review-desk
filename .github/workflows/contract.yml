@@ -35,7 +35,7 @@ jobs:
         working-directory: contract
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       # Node 24 and setup-node v6, matching ci.yml, web.yml and e2e.yml. The three
       # toolchain workflows had drifted to checkout@v5/setup-node@v5 on Node 22 here, which
