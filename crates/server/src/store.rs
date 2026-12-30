@@ -494,16 +494,24 @@ impl Records {
         self.with(|store| store.list_evidence_runs(review_id))
     }
 
-    /// One run and its document, parsed.
+    /// One run, its document parsed, and what is known of its files.
     pub fn evidence_run_whole(
         &self,
         review_id: i64,
         run: i64,
-    ) -> Result<(review_desk_store::EvidenceRun, serde_json::Value), ApiError> {
+    ) -> Result<
+        (
+            review_desk_store::EvidenceRun,
+            serde_json::Value,
+            review_desk_store::ChangedFiles,
+        ),
+        ApiError,
+    > {
         self.with(|store| {
             let row = store.get_evidence_run(review_id, Some(run))?;
             let document = store.evidence_value(review_id, run)?;
-            Ok((row, document))
+            let changed = store.evidence_files_changed(review_id, run)?;
+            Ok((row, document, changed))
         })
     }
 

@@ -1547,6 +1547,14 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
                       >
                         {{ line }}
                       </p>
+                      <p
+                        v-for="line in shotsChecked.changed"
+                        :key="line"
+                        class="rd-note shot-changed"
+                        data-testid="shot-changed"
+                      >
+                        {{ line }}
+                      </p>
                     </template>
                     <!--
                 `lint` is null until the review-craft lint has run over this body, and a
@@ -2427,6 +2435,10 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.shot-changed {
+  color: var(--rd-warn-ink);
 }
 
 /* S25's notice: what signing off commits, in the info wash. */

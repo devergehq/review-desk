@@ -12,6 +12,7 @@
  */
 
 import type { DraftScreenshot } from '~/types/desk'
+import { changeNote } from '~/utils/evidence'
 
 /**
  * `markdown` with each attached screenshot's raw address swapped for where this machine
@@ -37,6 +38,9 @@ export interface ShotsCheck {
   failing: boolean
   /** One line per refused screenshot: its id and why. */
   refused: string[]
+  /** One line per attached screenshot that may show a later run, or was not checked. Not for a
+   * linked one: nothing from this machine is sent, and the run's page has its own picture. */
+  changed: string[]
 }
 
 /**
@@ -59,6 +63,9 @@ export function shotsCheck(all: readonly DraftScreenshot[]): ShotsCheck | null {
     value: refused.length ? `${attached} to ${verb}, ${refused.length} not` : `${attached} to ${verb}`,
     failing: refused.length > 0,
     refused: refused.map(shot => `${shot.id} is not attached: ${shot.refused}`),
+    changed: shots
+      .filter(shot => shot.refused == null && shot.page_url == null && changeNote(shot.may_have_changed))
+      .map(shot => `${shot.id}: ${changeNote(shot.may_have_changed)}`),
   }
 }
 
