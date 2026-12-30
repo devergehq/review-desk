@@ -576,6 +576,19 @@ fn one_written_over(store: &Store, folder: &Path) -> (i64, String) {
     (id, later)
 }
 
+fn cite_the_screenshot(store: &Store, id: i64) {
+    store
+        .add_finding(
+            id,
+            NewFinding {
+                claim: "It loses the row.".to_string(),
+                evidence_ids: vec![screenshot().0],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+}
+
 /// The files that may have changed, and those that could not be checked.
 fn told(store: &Store, id: i64) -> (Vec<String>, Vec<String>) {
     let told = store.evidence_files_changed(id, 1).unwrap();
@@ -588,16 +601,7 @@ fn a_file_that_was_written_over_later_is_told() {
     let (_dir, store) = temp_store();
     let folder = TempDir::new().unwrap();
     let (id, later) = one_written_over(&store, folder.path());
-    store
-        .add_finding(
-            id,
-            NewFinding {
-                claim: "It loses the row.".to_string(),
-                evidence_ids: vec![screenshot().0],
-                ..Default::default()
-            },
-        )
-        .unwrap();
+    cite_the_screenshot(&store, id);
     for gathered in [false, true] {
         if gathered {
             store.gather_evidence().unwrap();
@@ -724,4 +728,42 @@ fn a_file_that_cannot_be_checked_leaves_the_others_their_answer() {
         .unwrap();
 
     assert_eq!(told(&store, id), (vec![later], vec![round]));
+}
+
+/// Only a file in the run's folder is posted, and only such a one is read when the run is
+/// recorded again. A pipe that nobody writes to would hold a reader for ever.
+#[test]
+fn a_file_outside_the_folder_is_neither_posted_nor_read() {
+    let (_dir, store) = temp_store();
+    let folder = TempDir::new().unwrap();
+    let (id, shot) = one_written_over(&store, folder.path());
+    cite_the_screenshot(&store, id);
+    let posted = store.posted_shots(id).unwrap();
+    assert!(posted[0].attached() && !posted[0].leads_out);
+    assert_eq!(
+        posted[0].read().unwrap(),
+        format!("first {shot}").as_bytes()
+    );
+
+    let outside = TempDir::new().unwrap();
+    let private = outside.path().join("private");
+    fs::write(&private, "private").unwrap();
+    fs::remove_file(folder.path().join(&shot)).unwrap();
+    std::os::unix::fs::symlink(&private, folder.path().join(&shot)).unwrap();
+    let posted = store.posted_shots(id).unwrap();
+    assert!(!posted[0].attached() && posted[0].leads_out);
+    assert!(posted[0].read().is_err());
+
+    fs::remove_file(&private).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&private).status();
+    assert!(made.unwrap().success());
+    let (path, again) = (store.path().to_path_buf(), run(RUN_1, folder.path()));
+    let (done, waits) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let put = Store::open(&path).unwrap().put_evidence_run(id, &again);
+        done.send(put.is_ok()).unwrap();
+    });
+    let put = waits.recv_timeout(Duration::from_secs(30));
+    assert_eq!(put, Ok(true), "it never came back from the pipe");
+    assert!(!store.posted_shots(id).unwrap()[0].attached());
 }

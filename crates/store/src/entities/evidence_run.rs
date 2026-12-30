@@ -923,10 +923,7 @@ fn is_inside(name: &str) -> bool {
 
 /// Where a named file is, links followed, when it is a plain file inside the folder. `None` when
 /// it is not there or leads out, and an error when that cannot be told.
-fn plain_file(folder: &Path, name: &str) -> std::io::Result<Option<PathBuf>> {
-    if !is_inside(name) {
-        return Ok(None);
-    }
+pub(crate) fn plain_file(folder: &Path, name: &str) -> std::io::Result<Option<PathBuf>> {
     let found = std::fs::canonicalize(folder)
         .and_then(|root| Ok((std::fs::canonicalize(root.join(name))?, root)));
     match found {

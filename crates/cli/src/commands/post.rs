@@ -259,6 +259,18 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
         _ => false,
     };
 
+    // Not left out: a run that names a file outside its folder is not to be trusted with the
+    // rest of its pictures either, and the developer has to hear why nothing went out.
+    if let Some(shot) = store.posted_shots(id)?.iter().find(|shot| shot.leads_out) {
+        return Err(CliError::Assets {
+            detail: format!(
+                "{0} names a file that is not in its evidence run's folder: {1}. Record the run \
+                 with its own picture, or stop citing {0}",
+                shot.id, shot.file
+            ),
+        });
+    }
+
     let pending = store.begin_post(
         id,
         &PostRequest {

@@ -317,6 +317,76 @@ fn a_screenshot_whose_item_fails_the_secret_check_is_not_attached_and_is_named()
  * images under the ticket key, Fini under `pr-<n>`. DEV-1555 names
  * `pr-assets/BAKE-41/E-<id>-<slug>.png` for lighthouse.
  */
+/// Signed off before or after, a review whose screenshot is not in its run's folder does not go
+/// out at all, and says why. The same steps with the run's own picture post it.
+#[test]
+fn a_review_is_not_posted_when_a_screenshot_leads_out_of_its_run() {
+    for (kind, approved_first) in [
+        ("its own", true),
+        ("a link", true),
+        ("a link", false),
+        ("a path", true),
+        ("a path", false),
+    ] {
+        let desk = Desk::new();
+        let remote = bare(&desk);
+        let (review, run) = cited(&desk, None);
+        if approved_first {
+            approve(&desk, &review).unwrap();
+        }
+        let private = desk.dir().join("private.png");
+        std::fs::write(&private, "private").unwrap();
+        let shot = run.join("shots/f1-apply-code-03.png");
+        let db = rusqlite::Connection::open(desk.db()).unwrap();
+        // The folder that the run was made in, as an earlier version recorded it.
+        db.execute("UPDATE evidence_runs SET dir = ?1", [run.to_str().unwrap()])
+            .unwrap();
+        if kind == "a link" {
+            std::fs::remove_file(&shot).unwrap();
+            std::os::unix::fs::symlink(&private, &shot).unwrap();
+        }
+        if kind == "a path" {
+            db.execute(
+                "UPDATE evidence_runs SET document = replace(document, \
+                 'shots/f1-apply-code-03.png', '../private.png')",
+                [],
+            )
+            .unwrap();
+        }
+        if !approved_first {
+            approve(&desk, &review).unwrap();
+        }
+
+        let bin = fake_gh(desk.dir());
+        let done = post(&desk, &review, &bin, &remote);
+        if kind == "its own" {
+            done.success();
+            assert!(bin.join("payload.json").exists());
+            continue;
+        }
+        let said = done.code(2).get_output().clone();
+        let said = [said.stdout, said.stderr].concat();
+        let said = String::from_utf8(said).unwrap();
+        assert!(
+            said.contains("E-5 names a file that is not in its evidence run's folder"),
+            "{kind}, {approved_first}: {said}"
+        );
+        assert!(
+            !bin.join("payload.json").exists(),
+            "{kind}: GitHub was sent"
+        );
+        assert_eq!(git(&remote, &["for-each-ref"]), "", "{kind}");
+
+        // Nothing is left of the attempt: with its own picture back, the same draft goes out.
+        if kind == "a link" && approved_first {
+            std::fs::remove_file(&shot).unwrap();
+            std::fs::write(&shot, PNG).unwrap();
+            post(&desk, &review, &bin, &remote).success();
+            assert!(sent(&bin)["body"].as_str().unwrap().contains(RAW));
+        }
+    }
+}
+
 #[test]
 fn a_ticket_repository_files_the_screenshot_under_the_ticket_key() {
     let desk = Desk::new();
