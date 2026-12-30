@@ -7,8 +7,8 @@ use std::path::Path;
 
 use common::{db_path, new_review, temp_store};
 use review_desk_store::{
-    newest_version, Caller, Clock, NewEvidenceRun, NoticeEnd, ReviewLayerName, ReviewLinks, Store,
-    HANDOVER_AGAIN_AFTER_SECS,
+    newest_version, Caller, Clock, EvidenceFile, EvidenceFileState, GatherOutcome, NewEvidenceRun,
+    NoticeEnd, ReviewLayerName, ReviewLinks, Store, HANDOVER_AGAIN_AFTER_SECS,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -235,6 +235,11 @@ fn files_from_another_mac_are_kept_after_their_folder_is_gone() {
     let recorded = store.put_evidence_run_from(id, &run, &laptop()).unwrap();
     assert!(!Path::new(&recorded.dir).join("not-named.txt").exists());
     drop(folder);
+    // They have a list, so `evidence gather` knows them.
+    let told = store.gather_evidence().unwrap().remove(0);
+    assert_eq!(told.outcome, GatherOutcome::AlreadyCopied);
+    let whole = |file: &EvidenceFile| file.state == EvidenceFileState::Kept;
+    assert!(!told.files.is_empty() && told.files.iter().all(whole));
     for file in &files {
         let kept = store.evidence_file(id, 1, file).unwrap();
         assert_eq!(&fs::read_to_string(kept).unwrap(), file);
@@ -292,17 +297,44 @@ fn a_run_whose_files_cannot_all_be_kept_is_not_recorded() {
     assert_eq!(copies(&store), 0);
 }
 
+/// Here a file that is not there does not exist, so it is listed. From another Mac it may only not
+/// have arrived.
 #[test]
-fn files_on_this_mac_are_served_from_where_they_are() {
-    for who in [Caller::default(), desktop()] {
+fn a_missing_file_is_listed_here_and_refused_from_another_mac() {
+    for who in [Caller::default(), desktop(), laptop()] {
         let (_dir, store) = temp_store();
-        let (id, folder, run, _files) = a_run(&store);
-        let recorded = store.put_evidence_run_from(id, &run, &who).unwrap();
-        assert_eq!(
-            Path::new(&recorded.dir),
-            folder.path().canonicalize().unwrap()
-        );
-        assert_eq!(copies(&store), 0);
+        let (id, folder, run, files) = a_run(&store);
+        fs::remove_file(folder.path().join(&files[0])).unwrap();
+        let recorded = store.put_evidence_run_from(id, &run, &who);
+        if who == laptop() {
+            assert_eq!(recorded.unwrap_err().code(), "invalid_value");
+            assert_eq!(copies(&store), 0);
+            continue;
+        }
+        recorded.unwrap();
+        assert_eq!(copies(&store), 1);
+        let list = store.evidence_files(id, 1).unwrap().unwrap().files;
+        let lost: Vec<_> = list
+            .iter()
+            .filter(|file| file.state == EvidenceFileState::NotKept)
+            .map(|file| &file.path)
+            .collect();
+        assert_eq!(lost, [&files[0]]);
+    }
+}
+
+/// A run from another Mac that does not arrive whole takes nothing from the one that did.
+#[test]
+fn a_run_that_did_not_arrive_whole_leaves_the_earlier_one() {
+    let (_dir, store) = temp_store();
+    let (id, folder, run, files) = a_run(&store);
+    store.put_evidence_run_from(id, &run, &laptop()).unwrap();
+    fs::remove_file(folder.path().join(&files[0])).unwrap();
+    let again = store.put_evidence_run_from(id, &run, &laptop());
+    assert_eq!(again.unwrap_err().code(), "invalid_value");
+    assert_eq!(copies(&store), 1);
+    for file in &files {
+        store.evidence_file(id, 1, file).unwrap();
     }
 }
 

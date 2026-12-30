@@ -152,7 +152,7 @@ One new table, **`evidence_runs`**, one row per run of a review's evidence:
 | `criteria_total`, `criteria_met`, `drifts`, `evidence_total`, `rows_not_run` | counted at ingest | Overview's four numbers, without opening the document. `drifts` is every trace note that is not `consistent` |
 | `rows_total`, `rows_met`, `open_blockers` | counted at ingest | What `evidence show` prints beside them |
 | `artifact_url` | `--artifact`, or `run.artifact_url` | the published page; `https://` only, because it is drawn as a link. Null until it is published |
-| `dir` | the evidence directory on this machine | files are served from here, never copied into the DB. For a run from another Mac it is a copy beside the store, by its path from there |
+| `dir` | where the run's files are: `evidence-files/review-N-run-K-…`, from the store's own folder | files are served from here, never copied into the DB. A full path is a run without copies: one from before `put` made them, or one of whose files none was there |
 | `document` | the whole `evidence.json`, as written | the screens read this; it is the contract |
 | `schema` | `evidence-run/v1` | a v2 document is refused until a reader for it exists |
 | `put_at` | when it was recorded | |
@@ -180,8 +180,29 @@ review-desk evidence put --review "$REVIEW" --file "$EV/site/evidence.json" \
 4. **Refuses a `run_n` lower than the newest recorded on this round.** A fresh evidence directory
    starts again at run 1, so on a round that already holds run 2 it is refused; continue the
    directory with `rerun.py` instead.
-5. Upserts the row.
-6. Prints the row as JSON with `--json`.
+5. **Copies the files the document names** beside the store, into a folder for this run, so that
+   neither a later run from the same directory nor the end of a session takes them away. A list
+   in that folder, `review-desk-files.json`, holds each file's SHA-256. One that is not there is
+   named, and the run is recorded without it. From another Mac the run is refused instead, because
+   the file may only not have arrived. **When the same run already has a copy of that file,
+   it is refused**, and the run stays as it was: the copy may be the only one left. An old copy goes
+   last, after the new one and its row are on the disk.
+6. Upserts the row.
+7. Prints the row and that list as JSON with `--json`.
+
+**`review-desk evidence gather`** does step 5 for the runs recorded before it existed. Each run
+changes whole or not at all, and only its `dir`; nothing changes in the old directory. Every call
+lists every run, so a second one gives the same answer. The `outcome` of a run is `copied`,
+`already_copied`, `names_no_file` or `none_there`. The last one leaves its row alone, because the
+disk may only be away. **A run with a file that cannot be looked at is `failed`**, with the reason
+in `why`, and stays as it was. The others are still copied, the command ends with 2, and the next
+call tries that run again. Once a run is `copied`, a file that was missing is not looked for again.
+
+| `state` | The file |
+|---|---|
+| `kept` | copied |
+| `may_have_changed` | copied, but its time is later than the record of its run. A later run may have written over it, and there is no older checksum to tell |
+| `not_kept` | not copied; `why` says the reason |
 
 `review-desk evidence show --review N [--run K] [--json]` reads it back. The worker uses it
 to cite ids it knows are recorded.
