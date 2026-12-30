@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { EvidenceDocument } from '~/types/desk'
+import type { ChangedFiles } from '~/utils/evidence'
 import type { FlowCard } from '~/utils/evidenceCase'
 
 /**
@@ -20,11 +21,13 @@ import type { FlowCard } from '~/utils/evidenceCase'
  * **In sample mode a thumbnail is its caption**, in a box the size of the picture: there is
  * no run on this machine to draw from, and a broken image says less than the words.
  */
-const { reviewId, run, document, page = null } = defineProps<{
+const { reviewId, run, document, changed, page = null } = defineProps<{
   reviewId: number
   /** The run the document is, for its files' addresses. */
   run: number
   document: EvidenceDocument
+  /** What the run's answer says of its files. */
+  changed: ChangedFiles
   page?: string | null
 }>()
 
@@ -121,6 +124,13 @@ const broken = ref(new Set<string>())
               <template v-if="shot.step != null">{{ shot.step }} · </template>
               <template v-if="shot.closeUp">Close-up · </template>{{ shot.caption }}
             </span>
+          </p>
+          <p
+            v-if="!broken.has(shot.id) && pictureNote(shot.original, changed)"
+            class="changed"
+            data-testid="shot-changed"
+          >
+            {{ pictureNote(shot.original, changed) }}
           </p>
         </li>
       </ol>
@@ -278,6 +288,12 @@ a.frame:hover {
   font-size: var(--rd-type-meta);
   color: var(--rd-ink-dim);
   overflow-wrap: anywhere;
+}
+
+.changed {
+  margin: 0;
+  font-size: var(--rd-type-meta);
+  color: var(--rd-warn-ink);
 }
 
 .id {

@@ -70,9 +70,9 @@ pub fn commit(repo: &str, pr: i64, shots: &[PostedShot]) -> Result<Committed> {
     let mut changed = Vec::new();
     for shot in shots {
         let target = dir.join(&shot.asset_path);
-        let bytes = std::fs::read(&shot.source).map_err(|error| {
-            assets_failed(format!("cannot read {}: {error}", shot.source.display()))
-        })?;
+        let bytes = shot
+            .read()
+            .map_err(|error| assets_failed(format!("cannot read {}: {error}", shot.file)))?;
         let before = std::fs::read(&target).ok();
         if before.as_ref() == Some(&bytes) {
             continue;

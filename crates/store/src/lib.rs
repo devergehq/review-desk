@@ -54,8 +54,8 @@ pub use crate::entities::brief_structure::{
 pub use crate::entities::composition::finding_heading;
 pub use crate::entities::decision::{TicketedAndApproved, DEVELOPER_DECISIONS};
 pub use crate::entities::evidence_run::{
-    EvidenceDecision, EvidenceFile, EvidenceFileState, EvidenceFiles, EvidenceRun, EvidenceScope,
-    GatherOutcome, GatheredRun, NewEvidenceRun, ReviewEvidence,
+    ChangedFiles, EvidenceDecision, EvidenceFile, EvidenceFileState, EvidenceFiles, EvidenceRun,
+    EvidenceScope, GatherOutcome, GatheredRun, NewEvidenceRun, ReviewEvidence,
 };
 pub use crate::entities::house_style::thread_marker;
 pub use crate::entities::mac::SessionOn;

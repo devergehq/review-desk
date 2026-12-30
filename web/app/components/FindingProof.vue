@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { EvidenceDocument } from '~/types/desk'
+import type { ChangedFiles } from '~/utils/evidence'
 
 /**
  * **From the evidence run**, under a finding's code — DEV-1553, S22 and S22b.
@@ -12,13 +13,15 @@ import type { EvidenceDocument } from '~/types/desk'
  *
  * **A file that will not load reads *File no longer on this machine*** and keeps its link. A
  * run's files are copied beside the store when it is recorded, but one that was not there then,
- * or a run from before copies were made, can be a missing picture. It is never a broken page. In sample mode there is no file at all, and the caption
- * stands in for it.
+ * or a run from before copies were made, can be a missing picture. It is never a broken page. In
+ * sample mode there is no file at all, and the caption stands in for it.
  */
-const { reviewId, run, document, ids, words = null, page = null } = defineProps<{
+const { reviewId, run, document, changed, ids, words = null, page = null } = defineProps<{
   reviewId: number
   run: number
   document: EvidenceDocument
+  /** What the run's answer says of its files. */
+  changed: ChangedFiles
   ids: readonly string[]
   /** The finding's own words, where it may name the run finding it restates (`run F-3`). */
   words?: string | null
@@ -125,6 +128,11 @@ const KIND_WORDS: Record<string, string> = {
       </div>
       <figcaption class="caption">
         <span class="caption-title">{{ shot.caption }}</span>
+        <span
+          v-if="!missing.has(shot.id) && pictureNote(shot.original, changed)"
+          class="changed"
+          data-testid="shot-changed"
+        >{{ pictureNote(shot.original, changed) }}</span>
         <span
           v-if="shot.observed"
           class="observed"
@@ -343,6 +351,10 @@ const KIND_WORDS: Record<string, string> = {
 .caption-title {
   color: var(--rd-ink-dim);
   font-weight: 600;
+}
+
+.changed {
+  color: var(--rd-warn-ink);
 }
 
 .observed {

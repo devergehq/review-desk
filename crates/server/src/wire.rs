@@ -1171,6 +1171,7 @@ pub fn draft_screenshot(shot: &review_desk_store::PostedShot) -> Value {
         "file": shot.file,
         "asset_path": shot.asset_path,
         "raw_url": shot.raw_url,
+        "may_have_changed": shot.may_have_changed,
         "page_url": shot.page_url,
         "refused": shot.refused,
     })
