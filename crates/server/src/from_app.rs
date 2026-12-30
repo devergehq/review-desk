@@ -178,7 +178,7 @@ impl Start {
         let shared = server.api.shared().clone();
         shared.take_changes(self.changes);
         // Before `/health` is answered for the first time.
-        note_this_mac(&server.api);
+        tidy_up(&server.api);
 
         let (stop, stopped) = watch::channel(false);
         let signalled = stop.clone();
@@ -224,7 +224,7 @@ impl App {
             if let Ok(said) = serde_json::from_slice::<Value>(&line) {
                 if let Some(taken) = said["changes"].as_bool() {
                     self.shared.take_changes(taken && !self.trial);
-                    note_this_mac(&self.api);
+                    tidy_up(&self.api);
                 }
                 if let Some(ticket) = said["open"].as_str() {
                     let (app, ticket) = (self.clone(), ticket.to_string());
@@ -256,11 +256,19 @@ impl App {
     }
 }
 
-/// See [`Api::note_this_mac`]. One that cannot be noted is no reason to stop: `/health` shows
-/// that it is missing, and the next request notes it.
-fn note_this_mac(api: &Api) {
+/// What is written as soon as changes are taken: see [`Api::note_this_mac`] and
+/// [`Api::remove_unfinished_copies`]. Neither waits for the other, and neither is a reason to
+/// stop: `/health` shows that a Mac is missing and the next request notes it, and copies that are
+/// left go the next time.
+fn tidy_up(api: &Api) {
     if let Err(error) = api.note_this_mac() {
         complain(&format!("the Mac was not noted: {}", error.message));
+    }
+    if let Err(error) = api.remove_unfinished_copies() {
+        complain(&format!(
+            "half made copies of evidence files were not removed: {}",
+            error.message
+        ));
     }
 }
 

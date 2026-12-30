@@ -118,16 +118,11 @@ impl Api {
         self.this_mac.records_mac()
     }
 
-    /// Note which Mac the rows without a Mac belong to, and remove the copies of evidence files
-    /// that a killed command left. Called once changes are taken: before that nothing may be
-    /// written, because the store may still be put back.
+    /// Note which Mac the rows without a Mac belong to. Only once changes are taken: before that
+    /// nothing may be written, because the store may still be put back.
     pub fn note_this_mac(&self) -> Result<(), ApiError> {
-        let records_mac = self.records_mac()?;
-        if !self.shared.changes() {
-            return Ok(());
-        }
-        if let Some(mac) = records_mac {
-            self.records.note_mac(&Caller {
+        match self.records_mac()? {
+            Some(mac) if self.shared.changes() => self.records.note_mac(&Caller {
                 mac: Some(CallingMac {
                     id: mac.id,
                     name: mac.name,
@@ -135,7 +130,17 @@ impl Api {
                     sign_off: true,
                 }),
                 ..Caller::default()
-            })?;
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    /// Remove the copies of evidence files that a killed command left. Only once changes are
+    /// taken, as above, and never when another Mac has the records.
+    pub fn remove_unfinished_copies(&self) -> Result<(), ApiError> {
+        self.records_mac()?;
+        if !self.shared.changes() {
+            return Ok(());
         }
         self.records.remove_unfinished_copies()
     }

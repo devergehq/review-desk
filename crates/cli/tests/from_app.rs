@@ -1123,6 +1123,30 @@ fn without_changes_nothing_is_noted_until_the_app_switches_them_on() {
     assert_eq!(app.health().1["old_rows_mac"], TOWER);
 }
 
+/// The log names what failed, and the other one is done all the same.
+#[test]
+fn a_mac_that_cannot_be_noted_does_not_keep_half_made_copies() {
+    let desk = Desk::new();
+    drop(desk.store());
+    rusqlite::Connection::open(desk.db())
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON macs
+             BEGIN SELECT RAISE(ABORT, 'the disk is full'); END",
+        )
+        .unwrap();
+    let half = desk.dir().join("evidence-files/half");
+    std::fs::create_dir_all(&half).unwrap();
+    std::fs::write(half.with_extension("unfinished"), "review-desk.db").unwrap();
+    let home = home();
+    mac_json(&home, &records(TOWER, "Tower"));
+    let app = start_on(&desk, &home, json!({ "id": TOWER, "name": "Tower" }), true);
+    assert!(!half.exists());
+    let said = app.said();
+    assert!(said.contains("the Mac was not noted: "), "{said}");
+    assert!(!said.contains("copies of evidence files"), "{said}");
+}
+
 #[test]
 fn a_start_line_for_another_mac_or_a_malformed_one_opens_no_store() {
     let ends = |said: Option<Value>, mac: Value| {
