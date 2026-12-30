@@ -323,7 +323,7 @@ fn refusal(
         });
     }
     if leads_out {
-        return Some("its file is not in the run's folder".to_string());
+        return Some("it does not name a file in the run's folder".to_string());
     }
     if !found {
         return Some("file no longer on this machine".to_string());

@@ -312,11 +312,6 @@ fn a_screenshot_whose_item_fails_the_secret_check_is_not_attached_and_is_named()
     assert_eq!(git(&remote, &["for-each-ref"]), "");
 }
 
-/*
- * **The folder is the repository's style**, set once: bakery and lighthouse file their
- * images under the ticket key, Fini under `pr-<n>`. DEV-1555 names
- * `pr-assets/BAKE-41/E-<id>-<slug>.png` for lighthouse.
- */
 /// Signed off before or after, a review whose screenshot is not in its run's folder does not go
 /// out at all, and says why. The same steps with the run's own picture post it.
 #[test]
@@ -368,7 +363,7 @@ fn a_review_is_not_posted_when_a_screenshot_leads_out_of_its_run() {
         let said = [said.stdout, said.stderr].concat();
         let said = String::from_utf8(said).unwrap();
         assert!(
-            said.contains("E-5 names a file that is not in its evidence run's folder"),
+            said.contains("E-5 does not name a file in its evidence run's folder"),
             "{kind}, {approved_first}: {said}"
         );
         assert!(
@@ -387,6 +382,11 @@ fn a_review_is_not_posted_when_a_screenshot_leads_out_of_its_run() {
     }
 }
 
+/*
+ * **The folder is the repository's style**, set once: bakery and lighthouse file their
+ * images under the ticket key, Fini under `pr-<n>`. DEV-1555 names
+ * `pr-assets/BAKE-41/E-<id>-<slug>.png` for lighthouse.
+ */
 #[test]
 fn a_ticket_repository_files_the_screenshot_under_the_ticket_key() {
     let desk = Desk::new();

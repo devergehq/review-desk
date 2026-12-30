@@ -5,6 +5,8 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import CaseWorkflows from '../app/components/CaseWorkflows.vue'
 import FindingProof from '../app/components/FindingProof.vue'
 
+import { pictureNote, type ChangedFiles } from '../app/utils/evidence'
+
 import type { EvidenceDocument } from '../app/types/desk'
 
 mockNuxtImport('useReviewDesk', () => () => ({
@@ -62,6 +64,10 @@ describe('a picture that may show a later run (DEV-2006)', () => {
       expect(await notes(['b/cart.png'], ['a/cart.png'])).toEqual([NOT_CHECKED, SAYS, null])
     })
   }
+
+  it('was not checked when an older server says nothing of it', () => {
+    expect(pictureNote('a/cart.png', {} as ChangedFiles)).toBe(NOT_CHECKED)
+  })
 
   it('says nothing more under a picture that does not load', async () => {
     const page = await mountSuspended(CaseWorkflows, { props: { reviewId: 3, run: 1, document, changed: null } })

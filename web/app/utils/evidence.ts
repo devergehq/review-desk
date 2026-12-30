@@ -233,6 +233,7 @@ export type ChangedFiles = Pick<EvidenceRun, 'files_that_may_have_changed' | 'fi
 /** The line for an item's picture. */
 export function pictureNote(file: string | null, changed: ChangedFiles): string | null {
   if (file === null) return null
-  if (!changed || changed.files_not_checked.includes(file)) return NOT_CHECKED
+  // A server older than this page says nothing of it, as when the page is run from its source.
+  if (!changed?.files_not_checked || changed.files_not_checked.includes(file)) return NOT_CHECKED
   return changeNote(changed.files_that_may_have_changed.includes(file))
 }
