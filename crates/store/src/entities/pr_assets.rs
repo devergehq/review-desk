@@ -26,13 +26,13 @@
 //! with no page has nothing to link, and the Draft's check says so rather than dropping it.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::entities::evidence_run::evidence_dir;
+use crate::entities::evidence_run::{changed_files, evidence_dir, plain_file};
 use crate::error::{Result, StoreError, GIVE_THE_TICKET};
 use crate::evidence::find_secrets;
 use crate::Store;
@@ -52,9 +52,13 @@ pub struct PostedShot {
     pub caption: String,
     /// The item's file, relative to the run's directory: what the dashboard previews.
     pub file: String,
-    /// Where it is on this machine, to commit from.
+    /// The run's folder on this machine, which `file` has to be in: see [`PostedShot::read`].
     #[serde(skip)]
-    pub source: PathBuf,
+    pub folder: PathBuf,
+    /// Whether `file` leads out of that folder, by its path or by a link. Such a review is not
+    /// posted at all: whoever recorded the run named something that is not its picture.
+    #[serde(skip)]
+    pub leads_out: bool,
     /// `pr-62/E-12-empty-definition-export.png`, under the `pr-assets` branch.
     pub asset_path: String,
     /// `https://raw.githubusercontent.com/<repo>/pr-assets/<asset_path>`.
@@ -65,11 +69,25 @@ pub struct PostedShot {
     /// Why it is not attached: a credential in its item, no file to commit, or no page to
     /// link. `None` when attached.
     pub refused: Option<String>,
+    /// Whether the file may show a later run: it may have been written over since the run was
+    /// recorded. `None` when that cannot be told. It is attached all the same, and the Draft
+    /// says so before it is signed off.
+    pub may_have_changed: Option<bool>,
 }
 
 impl PostedShot {
     pub fn attached(&self) -> bool {
         self.refused.is_none()
+    }
+
+    /// The picture, **checked at the moment it is read**: only a plain file inside the run's
+    /// folder, links followed, as the page serves it.
+    pub fn read(&self) -> std::io::Result<Vec<u8>> {
+        let there = plain_file(&self.folder, &self.file)?.ok_or_else(|| {
+            let why = "it is not a plain file inside the run's folder";
+            std::io::Error::new(std::io::ErrorKind::NotFound, why)
+        })?;
+        std::fs::read(there)
     }
 
     /// The two lines a finding carries for it, under its text: the image, then its caption
@@ -175,9 +193,9 @@ pub(crate) fn shots_by_finding(
     conn: &Connection,
     review_id: i64,
 ) -> Result<BTreeMap<i64, Vec<PostedShot>>> {
-    let Some((document, dir, row_head, page)) = conn
+    let Some((document, stored, row_head, page, put_at)) = conn
         .query_row(
-            "SELECT document, dir, head_sha, artifact_url FROM evidence_runs
+            "SELECT document, dir, head_sha, artifact_url, put_at FROM evidence_runs
              WHERE review_id = ?1 ORDER BY run_n DESC LIMIT 1",
             params![review_id],
             |row| {
@@ -186,6 +204,7 @@ pub(crate) fn shots_by_finding(
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
                     row.get::<_, Option<String>>(3)?,
+                    row.get::<_, i64>(4)?,
                 ))
             },
         )
@@ -193,7 +212,7 @@ pub(crate) fn shots_by_finding(
     else {
         return Ok(BTreeMap::new());
     };
-    let dir = evidence_dir(conn, &dir);
+    let dir = evidence_dir(conn, &stored);
     let (repo, pr, ticket): (String, i64, Option<String>) = conn.query_row(
         "SELECT repo, pr, ticket_id FROM reviews WHERE id = ?1",
         params![review_id],
@@ -241,7 +260,9 @@ pub(crate) fn shots_by_finding(
         let run = item["run"].as_i64().unwrap_or(1);
         let caption = item["caption"].as_str().unwrap_or(&id).to_string();
         let asset_path = format!("{folder}/{id}-{}.png", slug(&caption));
-        let source = dir.join(file);
+        // Found as the page finds it, so that what is posted is what the draft shows.
+        let found = matches!(plain_file(&dir, file), Ok(Some(_)));
+        let leads_out = !found && style != PrAssetsFolder::Link && dir.join(file).exists();
         let page_url = match style {
             PrAssetsFolder::Link => page.as_deref().map(|page| item_on_page(page, &id)),
             PrAssetsFolder::Pr | PrAssetsFolder::Ticket => None,
@@ -251,14 +272,19 @@ pub(crate) fn shots_by_finding(
             raw_url: format!(
                 "https://raw.githubusercontent.com/{repo}/{PR_ASSETS_BRANCH}/{asset_path}"
             ),
-            refused: refusal(style, item, &source, page_url.as_deref()),
+            refused: refusal(style, item, (found, leads_out), page_url.as_deref()),
             page_url,
             id,
             run,
             head_sha: heads.get(&run).copied().unwrap_or(&row_head).to_string(),
             caption,
+            may_have_changed: {
+                let told = changed_files(conn, &stored, put_at, &[file.to_string()]);
+                told.unknown.is_empty().then_some(!told.changed.is_empty())
+            },
             file: file.to_string(),
-            source,
+            leads_out,
+            folder: dir.clone(),
             asset_path,
         });
     }
@@ -277,7 +303,7 @@ fn item_on_page(page: &str, id: &str) -> String {
 fn refusal(
     style: PrAssetsFolder,
     item: &Value,
-    source: &Path,
+    (found, leads_out): (bool, bool),
     page_url: Option<&str>,
 ) -> Option<String> {
     if let Some(found) = find_secrets(item).first() {
@@ -296,7 +322,10 @@ fn refusal(
                 .to_string()
         });
     }
-    if !source.is_file() {
+    if leads_out {
+        return Some("it does not name a file in the run's folder".to_string());
+    }
+    if !found {
         return Some("file no longer on this machine".to_string());
     }
     None

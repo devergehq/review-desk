@@ -362,14 +362,14 @@ pub enum StoreError {
     #[error(
         "run {run_n} of review {review_id} stays as it was, with its files. Some of them are not in \
          {dir} any more, and its copy may be the only one: {files}. To record it again, put them \
-         back there first. The address of a page can only be added while they are there, so \
-         publish the page before you clean up"
+         back there first. To add only the address of its page, use its own copy: --dir {copy}"
     )]
     EvidenceOnlyInCopy {
         review_id: i64,
         run_n: i64,
-        dir: String,
-        files: String,
+        dir: Box<str>,
+        copy: Box<str>,
+        files: Box<str>,
     },
 
     /// An evidence file could not be copied beside the store, for a reason other than that it is

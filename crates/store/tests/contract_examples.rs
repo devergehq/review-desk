@@ -2655,6 +2655,22 @@ fn every_response_example_can_be_produced_from_the_store() {
         whole["document"] = store
             .evidence_value(at_run, run.run_n)
             .expect("the document");
+        // A picture that was written after its run was recorded, in the folder it was made in.
+        let shot = evidence_dir.path().join("shots/f1-apply-code-01.png");
+        std::fs::create_dir_all(shot.parent().unwrap()).unwrap();
+        let later = std::time::UNIX_EPOCH + std::time::Duration::from_secs(run.put_at as u64 + 1);
+        std::fs::File::create(shot)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        // And one that nobody can look at, because it points at itself.
+        let round = evidence_dir.path().join("shots/f1-apply-code-02.png");
+        std::os::unix::fs::symlink(&round, &round).unwrap();
+        let told = store
+            .evidence_files_changed(at_run, run.run_n)
+            .expect("its files");
+        whole["files_that_may_have_changed"] = json!(told.changed);
+        whole["files_not_checked"] = json!(told.unknown);
         fields += check("getEvidenceRun", &whole);
     }
 

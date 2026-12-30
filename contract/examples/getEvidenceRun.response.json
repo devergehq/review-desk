@@ -16,6 +16,8 @@
   "artifact_url": "https://claude.ai/artifact/example-evidence-page",
   "schema": "evidence-run/v1",
   "put_at": "2026-12-18T09:20:00Z",
+  "files_that_may_have_changed": ["shots/f1-apply-code-01.png"],
+  "files_not_checked": ["shots/f1-apply-code-02.png"],
   "document": {
     "schema": "evidence-run/v1",
     "purpose": "Does the discount-code change do what DEMO-42 asked, and does that match what the Larder checkout spec meant? Every claim below links to a screenshot, a recording or a captured request from driving the running app. This is the skill's synthetic example: the shop, the spec and the ticket are invented.",
