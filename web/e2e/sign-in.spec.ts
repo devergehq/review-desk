@@ -641,6 +641,33 @@ test('the sidebar does not move with what the tag says, at any width', async ({ 
   }
 })
 
+test('the bar on a phone keeps its height while a review is still loading', async ({ page }) => {
+  const { reviewId } = openAFreshReview(database, 'Give a scheduled export its own context')
+  let asked = 0
+  let letGo = () => {}
+  const held = new Promise<void>((resolve) => {
+    letGo = resolve
+  })
+  await page.route(/\/api\/v1\/reviews\/\d+$/, async (route) => {
+    asked += 1
+    await held
+    await route.continue().catch(() => {})
+  })
+  const height = async (what: string) => (await page.locator(what).boundingBox())!.height
+  for (const width of [320, 390, 699]) {
+    const before = asked
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto(`${desk.url}reviews/${reviewId}`)
+    await expect(saysNot(page)).toBeVisible()
+    await expect.poll(() => asked, 'the review is asked for, and held back').toBeGreaterThan(before)
+    expect(await height('.page'), 'shorter than the screen').toBeLessThan(600)
+    expect(await height('.topbar'), `at ${width}`).toBe(53)
+  }
+  letGo()
+  await expect(page.getByText('Where it stands').first()).toBeVisible()
+  expect(await height('.topbar'), 'with the review there').toBe(53)
+})
+
 test('it fits on a phone and in the narrowest sidebar', async ({ page, browser }) => {
   const { reviewId } = openAFreshReview(database, 'Give a scheduled export its own context')
   const signedOut = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()

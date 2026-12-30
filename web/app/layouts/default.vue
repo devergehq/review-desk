@@ -430,8 +430,13 @@ watch(() => route.fullPath, () => {
 }
 
 @media (max-width: 699px) {
+  /*
+   * **The bar has its own height, and the page takes the rest.** With rows left to themselves
+   * a page shorter than the screen, such as one still loading, stretches the bar as well.
+   */
   .shell,
   .shell--review {
+    grid-template-rows: auto 1fr;
     grid-template-columns: minmax(0, 1fr);
   }
 
