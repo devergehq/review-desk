@@ -17,7 +17,7 @@
  * fixed anything.
  */
 
-import type { DeskError } from '~/types/desk'
+import type { DeskError, MillryteWord } from '~/types/desk'
 
 /**
  * A refusal, thrown so that a read and a write report failure the same way.
@@ -57,6 +57,21 @@ export const NOT_LISTENING = 'Nothing is listening on this address.'
 
 /** What the Millryte app says while it holds this address and the server is stopped. */
 export const NOT_RUNNING = 'Review Desk is not running. Start it from the Millryte menu.'
+
+const MILLRYTE_WORDS: readonly MillryteWord[] = ['unreachable', 'not_done', 'done', 'unknown']
+
+/**
+ * What Millryte itself answered, by the word in its `Millryte-Says` header.
+ *
+ * A word this page does not know counts as `unknown`: a newer Millryte may have more of them,
+ * and nothing may be claimed that is not known.
+ */
+export function millryteSays(word: string, text: string, status: number): DeskError {
+  const message = text.trim()
+  if (word === 'no_right') return fault('no_sign_off_right', message, status)
+  const says = MILLRYTE_WORDS.find(known => known === word) ?? 'unknown'
+  return { ...fault('millryte', message, status), says }
+}
 
 /**
  * Whatever went wrong, as the one error shape the screens render.

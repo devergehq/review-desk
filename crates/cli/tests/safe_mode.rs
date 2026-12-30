@@ -141,6 +141,8 @@ const COMMANDS: &[&str] = &[
     "review out-of-play --repo acme/portal --pr 7 --reason draft",
     "review in-play --repo acme/portal --pr 7",
     "review show --review 1",
+    "review take --repo acme/portal --pr 9 --head c0ffee3 --session session-1",
+    "review release --review 1",
     "brief put --review 1 --file -",
     "brief problem-statement --review 1",
     "layer set --review 1 --layer 1 --state done",
@@ -417,6 +419,9 @@ fn a_server_in_safe_mode_does_nothing_by_itself_for_two_sweeps() {
     let (desk, other) = (Desk::new(), Desk::new());
     busy(&desk);
     busy(&other);
+    // By itself a server asks Allele only for the default store, and safe mode opens any but
+    // that one. That safe mode asks nobody in any case: `crates/server/tests/safe_mode.rs`.
+    std::os::unix::fs::symlink(other.dir(), control.home.path().join(".review-desk")).unwrap();
     let served = serve(&safe, &desk.db(), "1");
     let _control = serve(&control, &other.db(), "0");
     let began = Instant::now();

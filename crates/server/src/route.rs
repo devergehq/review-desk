@@ -1,4 +1,4 @@
-//! The contract's forty operations, as a type.
+//! The contract's forty-one operations, as a type.
 //!
 //! [`Operation::ALL`] is the point of this module: a test walks every operation the
 //! contract declares and asserts that each one is routed and answers, rather than the set
@@ -33,6 +33,9 @@ pub enum Operation {
         review_id: i64,
     },
     RestoreReview {
+        review_id: i64,
+    },
+    ReleaseReview {
         review_id: i64,
     },
     DeleteReview {
@@ -146,6 +149,7 @@ impl Operation {
         Operation::GetReview { review_id: 1 },
         Operation::DismissReview { review_id: 1 },
         Operation::RestoreReview { review_id: 1 },
+        Operation::ReleaseReview { review_id: 1 },
         Operation::DeleteReview { review_id: 1 },
         Operation::FoldRound { review_id: 1 },
         Operation::ConfirmBrief { review_id: 1 },
@@ -210,6 +214,7 @@ impl Operation {
             Operation::GetReview { .. } => "getReview",
             Operation::DismissReview { .. } => "dismissReview",
             Operation::RestoreReview { .. } => "restoreReview",
+            Operation::ReleaseReview { .. } => "releaseReview",
             Operation::DeleteReview { .. } => "deleteReview",
             Operation::FoldRound { .. } => "foldRound",
             Operation::ConfirmBrief { .. } => "confirmBrief",
@@ -259,6 +264,21 @@ impl Operation {
         !self.route().starts_with("GET ") && self != Operation::SignIn
     }
 
+    /// Whether another Mac needs the right to sign off for this, besides the sign-in.
+    ///
+    /// **Every change does, except asking for something or telling somebody something**, which
+    /// is what the agreement between two Macs leaves free. A new operation that changes
+    /// something needs the right by itself, until it is named here on purpose.
+    pub fn needs_sign_off_right(&self) -> bool {
+        self.is_developer_act()
+            && !matches!(
+                self,
+                Operation::StartReview
+                    | Operation::AskSession { .. }
+                    | Operation::RequestFreshSession { .. }
+            )
+    }
+
     /// Whether this operation is held to what the developer was shown — DEV-1346.
     ///
     /// The four sign-offs. Each takes back a hash the page was served and is refused with
@@ -289,6 +309,9 @@ impl Operation {
             }
             Operation::RestoreReview { review_id } => {
                 format!("POST /reviews/{review_id}/restore")
+            }
+            Operation::ReleaseReview { review_id } => {
+                format!("POST /reviews/{review_id}/release")
             }
             Operation::DeleteReview { review_id } => format!("DELETE /reviews/{review_id}"),
             Operation::FoldRound { review_id } => {
@@ -462,6 +485,13 @@ pub fn match_route(method: &str, path: &str) -> Target {
         ["reviews", id, "restore"] => match number(id) {
             Some(review_id) => (
                 Target::Operation(Operation::RestoreReview { review_id }),
+                method == "POST",
+            ),
+            None => (Target::Unknown, true),
+        },
+        ["reviews", id, "release"] => match number(id) {
+            Some(review_id) => (
+                Target::Operation(Operation::ReleaseReview { review_id }),
                 method == "POST",
             ),
             None => (Target::Unknown, true),

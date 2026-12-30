@@ -2,8 +2,8 @@
 
 use clap::Subcommand;
 use review_desk_store::{
-    DiffAtHead, Draft, Finding, FullReview, OutOfPlay, Outcome, Review, ReviewFacts, ReviewLayer,
-    ReviewLinks, ReviewRequest, Store,
+    Caller, DiffAtHead, Draft, Finding, FullReview, OutOfPlay, Outcome, Review, ReviewFacts,
+    ReviewLayer, ReviewLinks, ReviewRequest, Store, TakeOutcome,
 };
 use serde_json::json;
 
@@ -147,6 +147,69 @@ pub enum ReviewCommand {
         /// the newest round with its head where it was.
         #[arg(long = "diff-unchanged")]
         diff_unchanged: bool,
+    },
+
+    /// Take a review before starting a session for it, so that only one dispatcher does.
+    ///
+    /// Looking and taking are one step. Name the pull request and its head commit, and the
+    /// review is opened when the desk does not hold it yet, as `review open` does. Or name a
+    /// review with `--review`.
+    ///
+    /// **`outcome` in the `--json` answer says what happened, and only `taken` means: start a
+    /// session.**
+    ///
+    /// * `taken` — it was free and is yours now. Exit 0.
+    /// * `already_yours` — this Mac and session took it before. Nothing was taken twice. Start
+    ///   a session only if you know that none was started. Exit 0.
+    /// * `held` — somebody else has it, and `taken` says who: `mac_name`, `session`,
+    ///   `same_mac`. Nothing about the review was changed. Exit 1.
+    ///
+    /// Exit 1 is also every other refusal, with its reason in `error.code`: `old_head` for a
+    /// commit that the pull request has moved on from, `dismissed_review`, `no_session`, and
+    /// `unknown_caller`.
+    ///
+    /// **It stays taken until it is released**: by `review release` on the same Mac, or by the
+    /// developer on the review's page. Never because time passed. So release it when no
+    /// session could be started, and leave it taken when the review is done. A push leaves it
+    /// taken; the next round can be taken again.
+    Take {
+        /// The repository, as owner/repo.
+        #[arg(long, value_name = "OWNER/REPO", required_unless_present = "review")]
+        repo: Option<String>,
+        /// The pull request number.
+        #[arg(long, value_name = "N", required_unless_present = "review")]
+        pr: Option<i64>,
+        /// The head commit to review.
+        #[arg(long, value_name = "SHA", required_unless_present = "review")]
+        head: Option<String>,
+        /// A review that is on the desk, in place of the three above.
+        #[arg(long, value_name = "ID", conflicts_with_all = ["repo", "pr", "head"])]
+        review: Option<i64>,
+        /// The pull request's title. Recorded only if you get the review.
+        #[arg(long, value_name = "TEXT")]
+        title: Option<String>,
+        /// The Linear ticket the change is for. Recorded only if you get the review.
+        #[arg(long = "ticket", value_name = "ID")]
+        ticket: Option<String>,
+        /// The dispatcher's ledger entry. Recorded only if you get the review.
+        #[arg(long = "ledger", value_name = "ID")]
+        ledger: Option<String>,
+        /// The dispatcher's own session. Without it, the session this command runs in.
+        /// It does not count when the Millryte app says who is calling.
+        #[arg(long = "session", value_name = "ID")]
+        session: Option<String>,
+    },
+
+    /// Release a review that this Mac took, so that it can be taken again.
+    ///
+    /// For when no session could be started. `outcome` is `released`, or `not_taken` when
+    /// nobody has it, which is also what the same call sent again answers. A review that
+    /// another Mac took is refused, with `taken_elsewhere`: only that Mac can release it, or
+    /// the developer on the review's page.
+    Release {
+        /// The review's id.
+        #[arg(long, value_name = "ID")]
+        review: i64,
     },
 
     /// Store the other systems' ids against a review.
@@ -363,10 +426,64 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
                 },
                 ReviewLinks {
                     ledger_id: ledger.clone(),
-                    session_id: session.clone(),
-                    ..Default::default()
+                    ..links_to(session.clone())?
                 },
             )
+        }
+
+        ReviewCommand::Take {
+            repo,
+            pr,
+            head,
+            review,
+            title,
+            ticket,
+            ledger,
+            session,
+        } => {
+            // Who is calling is settled before the store is opened.
+            let caller = Caller::of_this_command(session.as_deref())?;
+            let store = Store::open_default()?;
+            let facts = ReviewFacts {
+                title: title.clone(),
+                ticket_id: ticket.clone(),
+                ..Default::default()
+            };
+            let answer = match (review, repo, pr, head) {
+                (Some(id), ..) => store.take_review(*id, &caller, &facts, ledger.clone())?,
+                (None, Some(repo), Some(pr), Some(head)) => {
+                    store.take_review_of(repo, *pr, head, &caller, &facts, ledger.clone())?
+                }
+                // The arguments above already ask for these.
+                _ => {
+                    return Err(CliError::bad_input(
+                        "review take names no review",
+                        "give --repo, --pr and --head, or --review",
+                    ))
+                }
+            };
+
+            let plain = match answer.outcome {
+                TakeOutcome::Held => return Err(CliError::Held(Box::new(answer))),
+                TakeOutcome::Taken => format!("review {} is yours: taken now", answer.review.id),
+                TakeOutcome::AlreadyYours => {
+                    format!("review {} is yours: you had it already", answer.review.id)
+                }
+            };
+            Ok(Report::new(serde_json::to_value(&answer)?, plain))
+        }
+
+        ReviewCommand::Release { review } => {
+            let caller = Caller::of_this_command(None)?;
+            let released = Store::open_default()?.release_review(*review, &caller)?;
+            let (outcome, plain) = match released {
+                Some(_) => ("released", format!("review {review} is released")),
+                None => ("not_taken", format!("nobody has review {review}")),
+            };
+            Ok(Report::new(
+                json!({ "outcome": outcome, "review_id": review, "was": released }),
+                plain,
+            ))
         }
 
         ReviewCommand::Link {
@@ -389,9 +506,9 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
             let linked = store.set_review_links(
                 *review,
                 ReviewLinks {
-                    session_id: session.clone(),
                     ledger_id: ledger.clone(),
                     github_review_id: github_review.clone(),
+                    ..links_to(session.clone())?
                 },
             )?;
 
@@ -487,7 +604,14 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
             // place the two meet, and `FullReview` stays the shape three other changes in
             // flight are also editing.
             let mut document = serde_json::to_value(&full)?;
+            let caller = Caller::of_this_command(None)?;
+            let taken = store.taken(*review, &caller)?;
+            let session_on = store.session_on(*review, &caller)?;
             if let Some(fields) = document.as_object_mut() {
+                fields.insert("taken".to_string(), serde_json::to_value(&taken)?);
+                if let Some(on) = session_on {
+                    fields.insert("session_on".to_string(), serde_json::to_value(on)?);
+                }
                 fields.insert("provenance".to_string(), serde_json::to_value(&provenance)?);
                 fields.insert(
                     "description_lint_passes".to_string(),
@@ -497,14 +621,32 @@ pub fn run(command: &ReviewCommand) -> Result<Report> {
 
             let findings_by_path = super::provenance::findings_by_path(&store, &provenance)?;
             let plain = format!(
-                "{}\n{}",
+                "{}{}\n{}",
                 show_lines(&full),
+                taken.map_or(String::new(), |taken| format!(
+                    "\n  taken on {}, {}, at {}",
+                    taken.mac_name,
+                    taken.agent(),
+                    taken.taken_at
+                )),
                 super::provenance::show_lines(&provenance, &findings_by_path)
             );
 
             Ok(Report::new(document, plain))
         }
     }
+}
+
+/// The links to a session named in an argument. **It is on the caller's Mac**, whoever the
+/// caller is: a dispatcher links the session it started, and not itself. So nothing else about
+/// the caller is kept with it.
+pub(crate) fn links_to(session: Option<String>) -> Result<ReviewLinks> {
+    let mac = Caller::of_this_command(None)?.mac;
+    Ok(ReviewLinks {
+        session_id: session,
+        session_mac: mac.map(|mac| mac.id),
+        ..Default::default()
+    })
 }
 
 /// `review open`, on a store that is open.
@@ -601,10 +743,12 @@ pub(crate) fn find(store: &Store, repo: &str, pr: i64) -> Result<Report> {
     // `reviews[0].round` keeps working, which is the rule every addition to this
     // output has followed. Merged the way `review show` merges the provenance into
     // its document, which is this file's own idiom for exactly this.
+    let caller = Caller::of_this_command(None)?;
     let rows = reviews
         .iter()
         .map(|review| -> Result<serde_json::Value> {
             let mut row = serde_json::to_value(review)?;
+            super::work::say_where_the_session_is(store, review.id, &caller, &mut row)?;
             if let Some(fields) = row.as_object_mut() {
                 fields.insert(
                     "started".to_string(),

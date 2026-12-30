@@ -192,6 +192,8 @@ export interface ActOnTab {
   disabled: boolean
   working: boolean
   offered: boolean
+  /** It would be offered, but this Mac may not sign off. The header says so in its place. */
+  refused?: boolean
   /** The id of the sentence saying why it is disabled, when the page draws one. */
   describedBy?: string | null
 }
@@ -304,4 +306,13 @@ export function primaryAction(
     default:
       return null
   }
+}
+
+/**
+ * Whether the action above leads to something that needs the right to sign off -- DEV-2056. All
+ * do but reading a reply. A Mac without the right is shown the reason in its place.
+ */
+export function leadsToASignOff(state: ReviewState, waiting: RepliesWaiting): boolean {
+  return state === 'brief_ready' || state === 'draft_ready'
+    || (state === 'replies_in' && waiting.answer.length > 0)
 }

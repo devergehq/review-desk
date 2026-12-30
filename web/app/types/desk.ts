@@ -67,9 +67,13 @@ export type FindingDecision = Schema['FindingDecision']
 export type ErrorCode = Schema['ErrorCode']
 
 /**
- * The contract's one error shape, plus the three codes that never reach the wire.
+ * The contract's one error shape, plus the four codes that never reach the wire.
  *
  * `not_running` is the Millryte app answering on this address while the server is stopped.
+ *
+ * `millryte` is Millryte answering in place of Review Desk, for a page that is open on another
+ * Mac than the one with the records. Its sentence is shown as it is, and `says` is its word for
+ * what became of the request.
  *
  * `unreachable` and `unreadable` are the data layer's own, and they are not in
  * `ErrorCode` because the contract cannot describe them: the first is what there is to say
@@ -79,7 +83,10 @@ export type ErrorCode = Schema['ErrorCode']
  * folding them into `store_unavailable` would tell the developer their database is broken
  * when their server is simply not running.
  */
-export type DeskErrorCode = ErrorCode | 'unreachable' | 'unreadable' | 'not_running'
+export type DeskErrorCode = ErrorCode | 'unreachable' | 'unreadable' | 'not_running' | 'millryte'
+
+/** Millryte's word for what became of a request. `no_right` is the contract's own code instead. */
+export type MillryteWord = 'unreachable' | 'not_done' | 'done' | 'unknown'
 
 export interface DeskError {
   code: DeskErrorCode
@@ -89,6 +96,8 @@ export interface DeskError {
   expected?: string | null
   /** The HTTP status, when there was one. Absent when nothing answered. */
   status?: number | null
+  /** Only with the code `millryte`. */
+  says?: MillryteWord
 }
 
 /* ---- Request bodies ---- */
@@ -197,6 +206,8 @@ export type HeadUpdate = Schema['HeadUpdate']
  */
 export type HeadUpdates = Schema['HeadUpdates']
 export type ReviewDetail = Schema['ReviewDetail']
+export type ReleaseReviewRequest = Schema['ReleaseReviewRequest']
+export type ReleasedReview = Schema['ReleasedReview']
 
 /* ---- Evidence runs (DEV-1550) ---- */
 

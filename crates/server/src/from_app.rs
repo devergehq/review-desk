@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::thread;
 use std::time::Duration;
 
+use review_desk_store::{MacFile, MacName};
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::watch;
@@ -23,7 +24,8 @@ use crate::api::AGREEMENT;
 use crate::developer::Developer;
 use crate::lock::unix::close_on_exec;
 use crate::shared::Shared;
-use crate::{link, Address, Allele, Github, Hostname, Records, Rulebook, Server};
+use crate::this_mac::ThisMac;
+use crate::{link, Address, Allele, Api, Github, Hostname, Records, Rulebook, Server};
 
 /// How long a request being answered may take once this is told to stop.
 const GRACE: Duration = Duration::from_secs(3);
@@ -38,6 +40,8 @@ pub struct Start {
     address: Address,
     hostname: Option<Hostname>,
     changes: bool,
+    /// The Mac this is, when the app has joined it with others.
+    mac: Option<MacName>,
     signals: std::fs::File,
 }
 
@@ -49,6 +53,8 @@ struct StartLine {
     address: String,
     hostname: Option<String>,
     changes: bool,
+    #[serde(default)]
+    mac: Value,
 }
 
 impl Start {
@@ -90,6 +96,13 @@ impl Start {
             .map(Hostname::parse)
             .transpose()
             .map_err(|error| format!("the start line's hostname is wrong: {error}"))?;
+        let mac = match &line.mac {
+            Value::Null => None,
+            mac => Some(
+                MacName::read(&mac["id"], &mac["name"])
+                    .map_err(|why| format!("the start line's mac is wrong: {why}"))?,
+            ),
+        };
         let safe_mode = review_desk_store::safe_mode();
         if !address.is_own() && !safe_mode {
             return Err(format!(
@@ -120,14 +133,39 @@ impl Start {
             address,
             hostname,
             changes: line.changes,
+            mac,
             signals,
         })
     }
 
+    /// Whether this Mac has the records of several: the start line names it, or `mac.json` does.
+    pub fn is_joined(&self) -> bool {
+        self.mac.is_some() || matches!(review_desk_store::this_mac(), Ok(Some(_)))
+    }
+
+    /// Why this may not open the store, or `None` when it may: the Mac in the start line is
+    /// not the one `mac.json` says has the records. Asked before the store is opened.
+    pub fn wrong_mac(&self) -> Option<String> {
+        let mac = self.mac.as_ref()?;
+        if review_desk_store::safe_mode() {
+            return None;
+        }
+        match review_desk_store::this_mac() {
+            Ok(Some(records)) if records.id == mac.id => None,
+            Ok(_) => Some(
+                "the start line is for another Mac than ~/.millryte/mac.json names as the one \
+                 with the records"
+                    .to_string(),
+            ),
+            Err(error) => Some(error.to_string()),
+        }
+    }
+
     /// Serve until standard input ends or SIGTERM arrives.
     ///
-    /// **Nothing is printed on standard output**, and a sign-in link nowhere at all.
-    pub fn serve(self, records: Records, github: Github, allele: Allele) {
+    /// **Nothing is printed on standard output**, and a sign-in link nowhere at all. `joined`
+    /// is [`Start::is_joined`] as it was when `allele` was chosen.
+    pub fn serve(self, records: Records, github: Github, allele: Allele, joined: bool) {
         let base = self
             .hostname
             .as_ref()
@@ -135,9 +173,12 @@ impl Start {
         let trial = self.address.is_own() && review_desk_store::safe_mode();
         let server = Server::on(self.listeners, self.address, self.hostname, records, github)
             .reading_sessions_from(allele)
-            .reading_rules_from(Rulebook::installed());
+            .reading_rules_from(Rulebook::installed())
+            .on_the_mac(ThisMac::new(MacFile::of_this_user(), self.mac, joined));
         let shared = server.api.shared().clone();
         shared.take_changes(self.changes);
+        // Before `/health` is answered for the first time.
+        tidy_up(&server.api);
 
         let (stop, stopped) = watch::channel(false);
         let signalled = stop.clone();
@@ -150,6 +191,7 @@ impl Start {
         let app = App {
             base,
             shared,
+            api: server.api.clone(),
             developer: server.developer.clone(),
             trial,
         };
@@ -167,6 +209,7 @@ impl Start {
 struct App {
     base: String,
     shared: Shared,
+    api: Api,
     developer: Developer,
     /// A trial during an update, which never takes changes, whatever a later line says.
     trial: bool,
@@ -181,6 +224,7 @@ impl App {
             if let Ok(said) = serde_json::from_slice::<Value>(&line) {
                 if let Some(taken) = said["changes"].as_bool() {
                     self.shared.take_changes(taken && !self.trial);
+                    tidy_up(&self.api);
                 }
                 if let Some(ticket) = said["open"].as_str() {
                     let (app, ticket) = (self.clone(), ticket.to_string());
@@ -209,6 +253,22 @@ impl App {
             self.developer.forget(&token);
             complain(&format!("the sign-in link was not sent: {why}"));
         }
+    }
+}
+
+/// What is written as soon as changes are taken: see [`Api::note_this_mac`] and
+/// [`Api::remove_unfinished_copies`]. Neither waits for the other, and neither is a reason to
+/// stop: `/health` shows that a Mac is missing and the next request notes it, and copies that are
+/// left go the next time.
+fn tidy_up(api: &Api) {
+    if let Err(error) = api.note_this_mac() {
+        complain(&format!("the Mac was not noted: {}", error.message));
+    }
+    if let Err(error) = api.remove_unfinished_copies() {
+        complain(&format!(
+            "half made copies of evidence files were not removed: {}",
+            error.message
+        ));
     }
 }
 
@@ -291,10 +351,18 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
+    /// On a store in memory, which is all these need.
+    fn api() -> Api {
+        let store = review_desk_store::Store::open(":memory:").unwrap();
+        let github = Github::new(review_desk_harvest::gh::Gh::new());
+        Api::new(Records::new(store), github, Developer::default())
+    }
+
     fn app() -> App {
         App {
             base: "http://review-desk.localhost:7777".to_string(),
             shared: Shared::default(),
+            api: api(),
             developer: Developer::default(),
             trial: false,
         }

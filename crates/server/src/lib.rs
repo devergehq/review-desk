@@ -80,6 +80,7 @@ pub mod route;
 pub mod rulebook;
 pub mod shared;
 pub mod store;
+pub mod this_mac;
 pub mod wire;
 
 use std::future::IntoFuture;
@@ -88,8 +89,8 @@ use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use axum::body::{to_bytes, Body};
-use axum::extract::{Request, State};
+use axum::body::{Body, Bytes};
+use axum::extract::{DefaultBodyLimit, FromRequest, Request, State};
 use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::serve::ListenerExt;
@@ -109,6 +110,7 @@ pub use crate::hostname::{Hostname, HostnameError};
 pub use crate::rulebook::Rulebook;
 pub use crate::shared::Shared;
 pub use crate::store::Records;
+pub use crate::this_mac::ThisMac;
 
 /// The port the contract's `servers` entry names: `http://127.0.0.1:7777/api/v1`.
 pub const DEFAULT_PORT: u16 = 7777;
@@ -268,6 +270,15 @@ impl Server {
         self
     }
 
+    /// Read this Mac's role here, and answer only as the Mac it was started for.
+    ///
+    /// Not asked for, this is a Mac that was never joined with another, which is what the
+    /// tests get. See [`Api::records_mac`].
+    pub fn on_the_mac(mut self, this_mac: ThisMac) -> Self {
+        self.api = self.api.on_the_mac(this_mac);
+        self
+    }
+
     /// Show the rules this rulebook holds.
     ///
     /// Not asked for, the server reads none and the Rules screen shows this record's own,
@@ -301,6 +312,7 @@ impl Server {
             self.say.clone(),
         )
         .heeding(self.api.shared().clone())
+        .on_the_mac(self.api.this_mac().clone())
         .start(self.sweep_every)?;
         self.api = self.api.clone().handing_over_through(nudger);
         Some(running)
@@ -513,7 +525,7 @@ async fn answer(State(desk): State<Desk>, request: Request) -> Response {
     // Collected before the body is read, because the guard decides whether the body is
     // read at all. `into_parts` hands back the body as a stream that nothing has polled,
     // so "before" here is a fact about the code rather than a convention: the bytes are
-    // still on the socket until `to_bytes` below, which only runs once the guard passes.
+    // still on the socket until `read_body` below, which only runs once the guard passes.
     let headers: Vec<(String, String)> = parts
         .headers
         .iter()
@@ -537,7 +549,13 @@ async fn answer(State(desk): State<Desk>, request: Request) -> Response {
         Err(refusal) => return refused(&refusal),
     }
 
+    // Before the store is asked anything, and for `/health` too.
+    if let Err(refusal) = desk.api.records_mac() {
+        return refused(&refusal);
+    }
+
     // The two the Millryte app and the page use, at the root and not in the contract.
+    // Written as `path == "..."`, because the test of docs/page-changes.txt reads them here.
     if path == "/health" && matches!(method.as_str(), "GET" | "HEAD") {
         let api = desk.api.clone();
         return match tokio::task::spawn_blocking(move || api.running_health()).await {
@@ -568,8 +586,24 @@ async fn answer(State(desk): State<Desk>, request: Request) -> Response {
         // connection this thread is serving.
         let api = desk.api.clone();
         let cookie = developer::cookie_from(&headers);
+        // Two of them are as unreadable as a broken one: neither may win.
+        let mut callers = headers
+            .iter()
+            .filter(|(name, _)| name == review_desk_store::CALLER_HEADER)
+            .map(|(_, value)| value.clone());
+        let caller = match (callers.next(), callers.next()) {
+            (Some(_), Some(_)) => Some(String::new()),
+            (one, _) => one,
+        };
         let answered = tokio::task::spawn_blocking(move || {
-            api.answer(&method, &rest, &query, &body, cookie.as_deref())
+            api.answer(
+                &method,
+                &rest,
+                &query,
+                &body,
+                cookie.as_deref(),
+                caller.as_deref(),
+            )
         })
         .await;
 
@@ -668,12 +702,13 @@ fn api_path(path: &str) -> Option<&str> {
     }
 }
 
-/// Read a request body, refusing one that claims to be larger than [`MAX_BODY`].
+/// Read a request body, refusing one that is larger than [`MAX_BODY`] with a `413`.
 ///
 /// The stated length is checked before a byte is read, so a request that announces more
-/// than the limit is refused rather than read and then thrown away. `to_bytes` enforces
-/// the same limit again on what actually arrives, which is what catches a body that lied
-/// about its length or sent none at all.
+/// than the limit is refused rather than read and then thrown away. The same limit holds
+/// for what actually arrives, which is what catches a body that stated no length.
+///
+/// A body that breaks off is a `400`.
 async fn read_body(parts: &axum::http::request::Parts, body: Body) -> Result<Vec<u8>, ApiError> {
     if let Some(length) = parts
         .headers
@@ -682,18 +717,20 @@ async fn read_body(parts: &axum::http::request::Parts, body: Body) -> Result<Vec
         .and_then(|value| value.parse::<u64>().ok())
     {
         if length > MAX_BODY {
-            return Err(ApiError::bad_request(format!(
-                "the request body is {length} bytes, over the {MAX_BODY} byte limit"
-            )));
+            return Err(ApiError::too_large());
         }
     }
 
-    to_bytes(body, MAX_BODY as usize)
-        .await
-        .map(|bytes| bytes.to_vec())
-        .map_err(|error| {
-            ApiError::bad_request(format!("the request body could not be read: {error}"))
-        })
+    let mut request = Request::new(body);
+    DefaultBodyLimit::max(MAX_BODY as usize).apply(&mut request);
+    match Bytes::from_request(request, &()).await {
+        Ok(bytes) => Ok(bytes.to_vec()),
+        Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => Err(ApiError::too_large()),
+        Err(error) => Err(ApiError::bad_request(format!(
+            "the request body could not be read: {}",
+            error.body_text()
+        ))),
+    }
 }
 
 /// The headers every response carries, whatever it is.

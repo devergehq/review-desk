@@ -183,7 +183,8 @@ review-desk evidence put --review "$REVIEW" --file "$EV/site/evidence.json" \
 5. **Copies the files the document names** beside the store, into a folder for this run, so that
    neither a later run from the same directory nor the end of a session takes them away. A list
    in that folder, `review-desk-files.json`, holds each file's SHA-256. One that is not there is
-   named, and the run is recorded without it. **When the same run already has a copy of that file,
+   named, and the run is recorded without it. From another Mac the run is refused instead, because
+   the file may only not have arrived. **When the same run already has a copy of that file,
    it is refused**, and the run stays as it was: the copy may be the only one left. To add only the
    address of its page, give the run's own copy as `--dir`; the refusal names it. An old copy goes
    last, after the new one and its row are on the disk. A file marked `may_have_changed` keeps its

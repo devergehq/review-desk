@@ -186,6 +186,7 @@ const drafted = ref<string | null>(null)
 const replyFill = useState<ReplyFill | null>(`reply-fill:${reviewId.value}`, () => null)
 const problem = ref('')
 const working = ref(false)
+const mayNot = useNoSignOff()
 const notice = ref<DeskNotice | null>(null)
 
 function pick(row: ReplyRow, decision: string) {
@@ -401,8 +402,9 @@ function said(row: ReplyRow): string {
             Nothing waits on your answer: no reply from the author is the newest thing on any
             finding.
           </p>
+          <SignOffWhy v-if="needsAnswer.some(row => row.answer?.offered)" />
           <ul
-            v-else
+            v-if="needsAnswer.length > 0"
             class="rows"
           >
             <li
@@ -458,6 +460,7 @@ function said(row: ReplyRow): string {
                 class="answers"
               >
                 <DecisionTrack
+                  v-if="!mayNot"
                   mode="act"
                   :options="answersFor(row)"
                   :label="`How to answer the author on ${row.key}`"
@@ -494,6 +497,7 @@ function said(row: ReplyRow): string {
                   />
                   <div class="asking-actions">
                     <DeskButton
+                      v-if="!mayNot"
                       kind="primary"
                       :working="working"
                       working-label="Recording"

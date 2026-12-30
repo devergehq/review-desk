@@ -6,6 +6,7 @@ import {
   findingPath,
   findingsCount,
   openWait,
+  leadsToASignOff,
   primaryAction,
   retiredRouteTarget,
   tabPath,
@@ -211,5 +212,15 @@ describe('the replies that wait on an answer', () => {
 
   it('are none when nothing came back', () => {
     expect(repliesToAnswer([])).toEqual([])
+  })
+})
+
+describe('what a Mac without the right to sign off is not led to', () => {
+  it('is every action but reading a reply', () => {
+    const toRead = { answer: [], read: ['F3'] }
+    expect(leadsToASignOff('brief_ready', toRead)).toBe(true)
+    expect(leadsToASignOff('draft_ready', toRead)).toBe(true)
+    expect(leadsToASignOff('replies_in', { answer: ['F3'], read: ['F3'] })).toBe(true)
+    expect(leadsToASignOff('replies_in', toRead)).toBe(false)
   })
 })

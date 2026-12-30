@@ -232,6 +232,8 @@ paths:
           $ref: '#/components/responses/NotTheDeveloper'
         '403':
           $ref: '#/components/responses/WrongAddress'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '502':
@@ -320,6 +322,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -382,6 +386,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -510,6 +516,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -549,6 +557,68 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '500':
+          $ref: '#/components/responses/StoreUnavailable'
+        '503':
+          $ref: '#/components/responses/Updating'
+
+  /reviews/{reviewId}/release:
+    parameters:
+      - $ref: '#/components/parameters/ReviewId'
+    post:
+      operationId: releaseReview
+      security:
+        - developerCookie: []
+      tags: [review]
+      summary: Release a review that a dispatcher took
+      description: |
+        A dispatcher takes a review before it starts a session for it, so that dispatchers on
+        two Macs never start the same one. The Mac that took it can release it again. This is
+        the other way: the developer's, for a Mac that is switched off or a dispatcher that
+        is gone. **Nothing releases a review because time passed.**
+
+        Afterwards any dispatcher may take it and start a session. A session that is already
+        at work on it is not stopped.
+
+        **It releases the taking the page drew.** If the review was released or taken again
+        since, the answer is a `409` `changed_since_shown` and nothing is written.
+
+        No command and no agent tool does this. `review-desk review release` releases only
+        what the calling Mac took.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReleaseReviewRequest' }
+      responses:
+        '200':
+          description: The taking that ended.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReleasedReview' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/NotTheDeveloper'
+        '403':
+          description: |
+            `no_sign_off_right`: the page is open on another Mac, and the user has not let that
+            one sign off. Or `wrong_address`, as on every change.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            `changed_since_shown`: nobody has the review now, or somebody took it since.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -597,6 +667,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -765,6 +837,8 @@ paths:
           $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -818,6 +892,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -862,6 +938,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -909,6 +987,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -966,6 +1046,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1028,6 +1110,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1100,6 +1184,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1157,6 +1243,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1230,6 +1318,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1291,6 +1381,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1358,6 +1450,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1522,6 +1616,8 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '403':
           $ref: '#/components/responses/WrongAddress'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
 
@@ -1571,6 +1667,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1696,6 +1794,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1733,6 +1833,8 @@ paths:
           $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1766,6 +1868,8 @@ paths:
           $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1802,6 +1906,8 @@ paths:
           $ref: '#/components/responses/WrongAddress'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '500':
           $ref: '#/components/responses/StoreUnavailable'
         '503':
@@ -1863,6 +1969,12 @@ components:
         Retry-After:
           description: Seconds to wait, always `5`.
           schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooLarge:
+      description: |
+        `too_large`: the request body is over 4 MB. Nothing was recorded.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -2029,7 +2141,15 @@ components:
         record again and shows the change. `not_the_developer` is a `401`.
 
         `wrong_address` (`403`) and `updating` (`503`) happen only when the Millryte app runs
-        the server. After `updating` the same request can be sent again.
+        the server. `no_sign_off_right` (`403`) happens only for a page that is open on another
+        Mac, which the user has not let sign off. After `updating` the same request can be sent again.
+
+        `wrong_mac` (`503`) is the answer to every request, `GET` too, when the Mac the server
+        runs on does not have the records any more, or what says so cannot be read. The page has
+        to be opened again from the Millryte menu.
+
+        `too_large` (`413`) is a request body over 4 MB. `401`, `403` and `413` are only ever given
+        before anything is recorded.
       enum:
         - bad_request
         - invalid_value
@@ -2038,7 +2158,10 @@ components:
         - changed_since_shown
         - not_the_developer
         - wrong_address
+        - no_sign_off_right
         - updating
+        - wrong_mac
+        - too_large
         - github_unavailable
         - store_unavailable
 
@@ -2882,6 +3005,12 @@ components:
         state is an invented one, and the two are written together anyway.
       properties:
         review: { $ref: '#/components/schemas/Review' }
+        taken_on:
+          type: string
+          minLength: 1
+          description: |
+            The name of the Mac whose dispatcher took this review. Left out when nobody has it.
+            `Taken`, on the review itself, says which dispatcher and since when.
         rounds_on_pr:
           type: integer
           format: int64
@@ -3516,6 +3645,17 @@ components:
             The `seq` of a later reply that replaces this one, worked out on read. A
             `working` reply is superseded by the next parsed reply to the same question; a
             `cant` by the next parsed `answer` to it. Null for everything else.
+        approval:
+          type: boolean
+          const: false
+          description: |
+            There only on a message from a Mac that might not sign off when it was sent. **Such
+            a message is no approval, whatever its words are.** It is what was true at that
+            moment: a right given later changes nothing here.
+        mac_name:
+          type: string
+          minLength: 1
+          description: The name of that Mac. There exactly when `approval` is.
         suggestion_answers:
           type: array
           maxItems: 4
@@ -3781,6 +3921,12 @@ components:
       properties:
         review_id: { type: integer, format: int64, minimum: 1 }
         session_id: { $ref: '#/components/schemas/ForeignId' }
+        session_mac:
+          type: string
+          minLength: 1
+          description: |
+            The name of the Mac the session is on. Left out while the records are of one Mac
+            only, and for a review with no session.
         messages_checked_at:
           type: [string, 'null']
           format: date-time
@@ -3855,9 +4001,9 @@ components:
         | `running` | Allele says it is working |
         | `awaiting_input` | Blocked on a permission prompt. Nobody is coming unless a person answers it in Allele |
         | `finished` | It finished its turn and is waiting for a prompt (`response_ready` or `idle`) |
-        | `gone` | Suspended or done in Allele, or Allele has no session with that id |
+        | `gone` | Suspended or done in Allele, or Allele has no session with that id. Also when its Mac is not joined any more. **Never because a Mac is away** |
         | `unknown` | Allele answered with something the server does not know how to read. Not a guess |
-        | `unreachable` | The socket is there and did not answer within a second |
+        | `unreachable` | The socket is there and did not answer within a second. With `session_mac`, that Mac cannot be reached, and its session may still be at work |
     Brief:
       type: object
       additionalProperties: false
@@ -4445,6 +4591,55 @@ components:
       properties:
         ticket_id: { $ref: '#/components/schemas/ForeignId' }
 
+    Taken:
+      type: object
+      additionalProperties: false
+      required: [id, mac_name, project, workspace, session, taken_at]
+      description: Which dispatcher has a review.
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: This taking. Sent back to release it.
+        mac_name:
+          type: string
+          minLength: 1
+          description: |
+            The Mac that took it, by the name it has in the Millryte app. While that one has no
+            name there: "this Mac", or "the Mac with the records" on a page that is open on
+            another Mac.
+        project:
+          type: [string, "null"]
+          description: The Allele project of the dispatcher, or null outside Allele.
+        workspace:
+          type: [string, "null"]
+          description: |
+            The Allele workspace of the dispatcher, which it is known by, or null outside
+            Allele. Then `session` is not null.
+        session:
+          type: [string, "null"]
+          description: The dispatcher's session. In Allele it changes while the workspace stays.
+        taken_at: { type: string, format: date-time }
+
+    ReleaseReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [taking_id]
+      properties:
+        taking_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The `id` of the `taken` the page drew.
+
+    ReleasedReview:
+      type: object
+      additionalProperties: false
+      required: [released]
+      properties:
+        released: { $ref: '#/components/schemas/Taken' }
+
     ReviewDetail:
       type: object
       additionalProperties: false
@@ -4478,6 +4673,19 @@ components:
             something afterwards; so the screen that offers it needs the same answer the
             draft page has, or it offers a button the API refuses. Found by a review of the
             branch that widened the guard.
+        taken:
+          oneOf:
+            - $ref: '#/components/schemas/Taken'
+            - type: 'null'
+          description: |
+            Which dispatcher took this review, or null when none has it. Served always, not
+            required, for the reason `rounds` is not.
+        release_refused:
+          type: [string, 'null']
+          description: |
+            Why the page may not release this review from the Mac it is open on, in words to
+            show in place of the button, or null when it may. Never null together with a
+            `403` `no_sign_off_right` from `releaseReview`.
         layers:
           type: array
           minItems: 7
@@ -5320,7 +5528,7 @@ components:
     WhoIsAsking:
       type: object
       additionalProperties: false
-      required: [developer, ended, app]
+      required: [developer, ended, app, no_sign_off]
       properties:
         developer:
           type: boolean
@@ -5333,6 +5541,12 @@ components:
         app:
           type: boolean
           description: The Millryte app runs this server, so a new link comes from its menu.
+        no_sign_off:
+          type: [string, 'null']
+          description: |
+            Why nothing can be signed off from the Mac this page is open on, in the words of
+            the `no_sign_off_right` refusal, or null. The page shows it in place of every
+            button for a change that needs the right.
 
     SignedIn:
       type: object
@@ -6518,6 +6732,12 @@ components:
             because nothing observes a session stopping. Since DEV-962 a new commit on an
             unposted round moves that round's head instead of opening another, so the author
             pushing again does not disturb it either.
+        taken_on:
+          type: string
+          minLength: 1
+          description: |
+            The name of the Mac whose dispatcher took this review. Left out when nobody has it.
+            `Taken`, on the review itself, says which dispatcher and since when.
         ticket_id:
           allOf:
             - $ref: '#/components/schemas/ForeignId'

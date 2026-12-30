@@ -78,6 +78,7 @@ import type {
   Outcome,
   OutcomeKind,
   PrState,
+  ReleasedReview,
   RepoName,
   RepoSummary,
   Review,
@@ -2466,6 +2467,26 @@ function restoreReview(id: number): Review {
   return detail.review
 }
 
+/** `POST /reviews/{id}/release` — free a review that a dispatcher took. */
+function releaseReview(id: number, takingId: number): ReleasedReview {
+  const detail = reviewById(id)
+  if (!detail) throw notFound(`review ${id}`)
+  const taken = detail.taken ?? null
+  if (taken == null || taken.id !== takingId) {
+    throw new DeskRequestError({
+      code: 'changed_since_shown',
+      message: `The holder of review ${id} changed while you were reading it: `
+        + `${taken == null ? 'nobody has it now' : `it was taken on ${taken.mac_name} since`}. `
+        + 'Nothing was written; read it again and review the change.',
+      field: null,
+      expected: null,
+      status: 409,
+    })
+  }
+  detail.taken = null
+  return { released: taken }
+}
+
 /**
  * `DELETE /reviews/{id}` — remove a review that never got past being requested.
  *
@@ -2841,7 +2862,8 @@ export function sampleBackend(): DeskBackend {
     confirmBrief: async id => answered(wrote(id, confirmBrief(id))),
     /* No server, so no cookie and nothing to refuse: the sample's developer is signed in. */
     signIn: async () => answered({ developer: true as const, already: true }),
-    getDeveloper: async () => answered({ developer: true, ended: false, app: false }),
+    getDeveloper: async () =>
+      answered({ developer: true, ended: false, app: false, no_sign_off: null }),
     setFindingDisposition: async (reviewId, seq, disposition, reason) =>
       answered(wrote(reviewId, setFindingDisposition(reviewId, seq, disposition, reason))),
     decideFinding: async (reviewId, seq, request) =>
@@ -2868,6 +2890,7 @@ export function sampleBackend(): DeskBackend {
      */
     dismissReview: async (id, reason) => answered(wrote(id, dismissReview(id, reason))),
     restoreReview: async id => answered(wrote(id, restoreReview(id))),
+    releaseReview: async (id, takingId) => answered(releaseReview(id, takingId)),
     deleteReview: async id => answered(deleteReview(id)),
     listDuplicateRounds: async repo => answered(duplicateRounds(repo)),
     /*

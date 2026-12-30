@@ -39,6 +39,7 @@
 
 import {
   computed,
+  effectScope,
   isRef,
   onScopeDispose,
   ref,
@@ -46,6 +47,7 @@ import {
   shallowRef,
   watch,
   type ComputedRef,
+  type EffectScope,
   type Ref,
 } from 'vue'
 
@@ -55,7 +57,7 @@ import { evidenceFileUrl } from '~/data/api'
 import { asDeskError } from '~/data/fault'
 import { chooseSource, loadBackend, sampleWanted, type DeskSourceName } from '~/data/source'
 import { detectEdits, findingsInBody, savedLine } from '~/utils/draft'
-import { count, startedReviewLine } from '~/utils/format'
+import { count, mayHaveBeenMade, startedReviewLine } from '~/utils/format'
 import type {
   Brief,
   DecideFindingRequest,
@@ -154,13 +156,21 @@ export interface DeskResource<T> {
   refresh: () => Promise<void>
 }
 
+/** Counts the reads and the changes without a known outcome, to tell which began first. */
+let clock = 0
+
 /**
  * Every live resource, so that a write can refresh what is on screen.
  *
- * A set of the refresh functions themselves rather than of the resources: nothing here
- * needs to read them, only to ask them to read again.
+ * The refresh functions themselves rather than the resources, each with when its last read
+ * began that the record answered. Nothing here needs what they read.
  */
-const live = new Set<() => Promise<void>>()
+const live = new Map<() => Promise<void>, () => number>()
+
+/** Whether a failed read was still an answer from the record: what was asked for is not there. */
+function answeredByTheRecord(error: DeskError): boolean {
+  return error.code === 'not_found'
+}
 
 /**
  * The resources that a write reads again but does not wait for (DEV-2124).
@@ -168,12 +178,12 @@ const live = new Set<() => Promise<void>>()
  * **For an answer that is GitHub's and that no write here changes.** A write's control stays busy
  * until its refresh is done, and GitHub may take 15 seconds or not answer at all.
  */
-const aside = new Set<() => Promise<void>>()
+const aside: typeof live = new Map()
 
 /** Refresh every resource a screen is currently showing, and wait for the record's own. */
 async function refreshEverything(): Promise<void> {
-  for (const refresh of aside) void refresh()
-  await Promise.all([...live].map(refresh => refresh()))
+  for (const refresh of aside.keys()) void refresh()
+  await Promise.all([...live.keys()].map(refresh => refresh()))
 }
 
 /**
@@ -191,7 +201,7 @@ async function refreshEverything(): Promise<void> {
  * Counted rather than kept forever: the last component to go takes the resource with it, so
  * a long-lived page does not hold a refresher nothing is watching.
  */
-const shared = new Map<string, { resource: DeskResource<unknown>, wanted: number }>()
+const shared = new Map<string, { resource: DeskResource<unknown>, scope: EffectScope, wanted: number }>()
 
 /**
  * One read, as a resource.
@@ -215,9 +225,11 @@ function resource<T>(
    * this app would show a draft the developer had just edited as it was before the edit.
    */
   let generation = 0
+  let readAt = 0
 
   async function refresh(): Promise<void> {
     const mine = ++generation
+    const began = ++clock
     pending.value = true
     try {
       const answer = await read(await records())
@@ -225,10 +237,12 @@ function resource<T>(
       data.value = answer
       error.value = null
       loaded.value = true
+      readAt = began
     }
     catch (thrown) {
       if (mine !== generation) return
       error.value = asDeskError(thrown)
+      if (answeredByTheRecord(error.value)) readAt = began
       /*
        * The last good answer is kept rather than cleared. A server that stops while a page
        * is open should show a message over what the developer was reading, not an empty
@@ -241,7 +255,7 @@ function resource<T>(
     }
   }
 
-  among.add(refresh)
+  among.set(refresh, () => readAt)
   onScopeDispose(() => {
     among.delete(refresh)
   })
@@ -255,18 +269,38 @@ export type WriteResult
   = | { ok: true, message: string }
     | { ok: false, error: DeskError }
 
+/** How many changes were refused because this Mac may not sign off. The sign-in plugin asks then. */
+export const signOffsRefused = ref(0)
+
+/** A change whose outcome is not known, with what the page said about it. */
+interface NotKnown {
+  at: number
+  error: DeskError
+  /** The shared read that shows whether it was made. Without one, all that is on screen. */
+  shownBy: string | null
+}
+
 /**
- * Run a write, then refresh what is on screen.
- *
- * The refresh is deliberately part of the write rather than of the screen. `PUT …/draft`
- * re-runs the review lint and `PATCH …/findings/{seq}` changes the held-back list the
- * draft screen shows, so the answer to "what does the record say now" is a read, not the
- * write's return value — and a screen that patched its own copy would drift from the
- * record it is a preview of.
+ * **Changes whose outcome is not known.** The record may hold them already, and sending one again
+ * can record it twice. A second answer would also take the first sentence away while it still
+ * holds. So the same change is not sent again before the page has read the record since: a read
+ * that was only tried does not count.
  */
-async function write<T>(
-  act: (to: DeskBackend) => Promise<T>,
-  said: (made: T) => string,
+const notKnown = new Map<string, NotKnown>()
+
+/** What was said about this change, while the page has not read the record since. */
+function stillNotKnown(change: string): DeskError | null {
+  const first = notKnown.get(change)
+  if (!first) return null
+  const one = first.shownBy == null ? null : shared.get(first.shownBy)
+  const reads = one ? [live.get(one.resource.refresh)!] : [...live.values()]
+  if (reads.length === 0 || reads.some(readAt => readAt() < first.at)) return first.error
+  notKnown.delete(change)
+  return null
+}
+
+/** What differs from the plain write. */
+interface WriteOptions {
   /**
    * Whether to read every open screen again afterwards. True for every write but one.
    *
@@ -277,14 +311,51 @@ async function write<T>(
    * the navigation. The caller leaves for the Reviews list instead, which reads on mount,
    * so nothing is left stale by not refreshing here.
    */
-  refresh = true,
+  refresh?: boolean
+  /** The refusals after which the screen is read again before the page says anything. */
+  readAgainAfter?: (error: DeskError) => boolean
+  /** See `NotKnown`. */
+  shownBy?: string
+}
+
+/**
+ * Run a write, then refresh what is on screen.
+ *
+ * The refresh is deliberately part of the write rather than of the screen. `PUT …/draft`
+ * re-runs the review lint and `PATCH …/findings/{seq}` changes the held-back list the
+ * draft screen shows, so the answer to "what does the record say now" is a read, not the
+ * write's return value — and a screen that patched its own copy would drift from the
+ * record it is a preview of.
+ */
+async function write<T>(
+  /**
+   * What is being changed, the same for a second press of the same form. Without the words
+   * typed, except where each text is a change of its own.
+   */
+  change: string,
+  act: (to: DeskBackend) => Promise<T>,
+  said: (made: T) => string,
+  { refresh = true, readAgainAfter = () => false, shownBy }: WriteOptions = {},
 ): Promise<WriteResult> {
+  const first = stillNotKnown(change)
+  if (first) {
+    void refreshEverything()
+    return { ok: false, error: first }
+  }
+
   let made: T
   try {
     made = await act(await records())
   }
   catch (thrown) {
-    return { ok: false, error: asDeskError(thrown) }
+    const error = asDeskError(thrown)
+    if (error.code === 'no_sign_off_right') signOffsRefused.value += 1
+    const unknown = mayHaveBeenMade(error)
+    if (unknown) notKnown.set(change, { at: ++clock, error, shownBy: shownBy ?? null })
+    if (readAgainAfter(error)) await refreshEverything()
+    /* Not waited for: the page says at once that it does not know. */
+    else if (unknown) void refreshEverything()
+    return { ok: false, error }
   }
 
   if (refresh) await refreshEverything()
@@ -300,14 +371,15 @@ async function write<T>(
  * notice says why their click did nothing. Their next click is on what they now see.
  */
 async function signOff<T>(
+  change: string,
   subject: 'draft' | 'brief',
   act: (to: DeskBackend) => Promise<T>,
   said: (made: T) => string,
 ): Promise<WriteResult> {
-  const result = await write(act, said)
-  if (result.ok || result.error.code !== 'changed_since_shown') return result
+  const changed = (error: DeskError) => error.code === 'changed_since_shown'
+  const result = await write(change, act, said, { readAgainAfter: changed })
+  if (result.ok || !changed(result.error)) return result
 
-  await refreshEverything()
   return {
     ok: false,
     error: {
@@ -491,7 +563,7 @@ export function useReviewDesk() {
     const afterWrite = async () => {
       if (id.value != null) await readHeld(id.value, { fresh: true })
     }
-    live.add(afterWrite)
+    live.set(afterWrite, () => (id.value == null ? clock + 1 : heldReadAt.get(id.value) ?? 0))
     onScopeDispose(() => {
       live.delete(afterWrite)
     })
@@ -624,6 +696,7 @@ export function useReviewDesk() {
     }
 
     return write(
+      `start ${trimmed}`,
       to => to.startReview(trimmed),
       // Both answers this can have are one function, in `utils/format.ts`, where the
       // dismissed one can be read in a test: `POST /reviews` hands back the review
@@ -657,6 +730,7 @@ export function useReviewDesk() {
     }
 
     return write(
+      `dismiss ${id}`,
       to => to.dismissReview(id, said),
       // Short, because the page it is read on says what a dismissal means twice over:
       // once under the trail and once in the card this notice appears in. What the
@@ -668,9 +742,25 @@ export function useReviewDesk() {
   /** `POST /reviews/{id}/restore` — bring a dismissed review back. */
   async function restoreReview(id: number): Promise<WriteResult> {
     return write(
+      `dismiss ${id}`,
       to => to.restoreReview(id),
       (review: Review) =>
         `${review.repo}#${review.pr} is back in the queue, exactly as it was.`,
+    )
+  }
+
+  /**
+   * `POST /reviews/{id}/release` — free a review that a dispatcher took.
+   *
+   * A refusal reads the page again: the only one there is means that somebody else has the
+   * review now, or nobody, and the developer should see which.
+   */
+  async function releaseReview(id: number, takingId: number): Promise<WriteResult> {
+    return write(
+      `release ${id}`,
+      to => to.releaseReview(id, takingId),
+      () => 'Released. Any dispatcher can take this review now.',
+      { readAgainAfter: () => true },
     )
   }
 
@@ -685,30 +775,33 @@ export function useReviewDesk() {
    */
   async function deleteReview(id: number): Promise<WriteResult> {
     const result = await write(
+      `delete ${id}`,
       to => to.deleteReview(id),
       (review: Review) =>
         `Review ${review.id} — ${review.repo}#${review.pr} — is deleted. It held no `
         + 'brief, no findings and no draft, and nothing of it is left.',
-      /*
-       * **No refresh**: the review this page is reading is the one that has just gone, so
-       * reading it again answers 404 and draws "not on the desk" over the page for as
-       * long as it takes to leave it. The caller leaves for the Reviews list, which reads
-       * on mount.
-       */
-      false,
+      {
+        /*
+         * **No refresh**: the review this page is reading is the one that has just gone, so
+         * reading it again answers 404 and draws "not on the desk" over the page for as
+         * long as it takes to leave it. The caller leaves for the Reviews list, which reads
+         * on mount.
+         */
+        refresh: false,
+        /*
+         * **A refusal does read again**, and it is the one write where that matters. The
+         * card hides the delete by reading the review's own four facts, so the only way to
+         * be refused is for one of them to have changed since the page read it — a finding
+         * written between the read and the `DELETE`. Without this the refusal is drawn
+         * directly under "This review never started. No brief, no findings, no draft", with
+         * the button still offered, until the developer reloads.
+         */
+        readAgainAfter: () => true,
+      },
     )
 
-    /*
-     * **A refusal does read again**, and it is the one write where that matters. The
-     * card hides the delete by reading the review's own four facts, so the only way to
-     * be refused is for one of them to have changed since the page read it — a finding
-     * written between the read and the `DELETE`. Without this the refusal is drawn
-     * directly under "This review never started. No brief, no findings, no draft", with
-     * the button still offered, until the developer reloads.
-     */
-    if (!result.ok) await refreshEverything()
     /* Gone from the record, so gone from what the list's preview holds. */
-    else heldReviews.delete(id)
+    if (result.ok) heldReviews.delete(id)
     return result
   }
 
@@ -726,6 +819,7 @@ export function useReviewDesk() {
    */
   async function foldRound(id: number): Promise<WriteResult> {
     return write(
+      `fold ${id}`,
       to => to.foldRound(id),
       (folded: FoldedRound) =>
         `Round ${folded.folded.round} is folded into round ${folded.into.round}. Its head `
@@ -736,6 +830,7 @@ export function useReviewDesk() {
   /** `POST /reviews/{id}/brief/confirm` — layer 2, and the gate on everything after it. */
   async function confirmBrief(id: number, shownBriefSha256: string): Promise<WriteResult> {
     return signOff(
+      `brief ${id}`,
       'brief',
       to => to.confirmBrief(id, shownBriefSha256),
       (brief: Brief) =>
@@ -756,6 +851,7 @@ export function useReviewDesk() {
     reason: string,
   ): Promise<WriteResult> {
     return write(
+      `finding ${reviewId} ${seq}`,
       to =>
         to.setFindingDisposition(
           reviewId,
@@ -786,6 +882,7 @@ export function useReviewDesk() {
     request: DecideFindingRequest,
   ): Promise<WriteResult> {
     return write(
+      `finding ${reviewId} ${seq}`,
       to => to.decideFinding(reviewId, seq, request),
       (made: FindingDecisionMade) => `${made.finding.key} ${DECIDED[request.decision]}`,
     )
@@ -798,6 +895,7 @@ export function useReviewDesk() {
    */
   async function addFinding(reviewId: number, request: AddFindingRequest): Promise<WriteResult> {
     return write(
+      `add ${reviewId} ${JSON.stringify(request)}`,
       to => to.addFinding(reviewId, request),
       (made: Finding) => `Added as ${made.key}, in To post. You decide it like any other.`,
     )
@@ -814,6 +912,7 @@ export function useReviewDesk() {
     reason: string | null,
   ): Promise<WriteResult> {
     return write(
+      `suggestion ${reviewId} ${seq} ${suggestion}`,
       to => to.dismissSuggestion(reviewId, seq, suggestion, reason),
       (made: SuggestionAnswer) => (made.reason ? 'Dismissed, with your reason.' : 'Dismissed.'),
     )
@@ -832,6 +931,7 @@ export function useReviewDesk() {
   ): Promise<WriteResult> {
     const said = note.trim()
     return signOff(
+      `draft ${id}`,
       'draft',
       to => to.ticketRestAndApprove(id, said.length === 0 ? null : said, shown),
       (made: TicketedAndApproved) =>
@@ -873,6 +973,7 @@ export function useReviewDesk() {
     }))
 
     return write(
+      `save ${id}`,
       to => to.saveDraft(id, body, edits, startedFrom),
       () => savedLine(edits),
     )
@@ -885,6 +986,7 @@ export function useReviewDesk() {
     shown: ShownDraft,
   ): Promise<WriteResult> {
     return signOff(
+      `draft ${id}`,
       'draft',
       to => to.approveDraft(id, event, shown),
       () => 'Signed off. An agent may post it now.',
@@ -898,6 +1000,7 @@ export function useReviewDesk() {
     shown: ShownDraft,
   ): Promise<WriteResult> {
     return signOff(
+      `draft ${id}`,
       'draft',
       to => to.sendBackDraft(id, note, shown),
       () => 'Sent back. The session has the note.',
@@ -907,6 +1010,7 @@ export function useReviewDesk() {
   /** `POST /reviews/{id}/draft/versions/{version}/bring-back` — the draft there now is kept. */
   async function bringBackDraft(id: number, version: number): Promise<WriteResult> {
     return write(
+      `bring back ${id} ${version}`,
       to => to.bringBackDraft(id, version),
       () => `Version ${version} is the draft again. The one before is kept.`,
     )
@@ -925,8 +1029,10 @@ export function useReviewDesk() {
     about?: MessageAbout,
   ): Promise<WriteResult> {
     return write(
+      `ask ${id} ${body}`,
       to => to.askSession(id, step, body, about),
       () => 'Asked. It is with the review until the session reads it.',
+      { shownBy: `messages:${id}` },
     )
   }
 
@@ -938,6 +1044,7 @@ export function useReviewDesk() {
    */
   async function requestFreshSession(id: number): Promise<WriteResult> {
     return write(
+      `fresh ${id}`,
       to => to.requestFreshSession(id),
       () => 'Asked for a fresh session. The dispatcher checks the old one is gone first.',
     )
@@ -946,6 +1053,7 @@ export function useReviewDesk() {
   /** `POST /reviews/{id}/held-back/ticket` — Review Desk records it; an agent files it. */
   async function requestNitTicket(id: number): Promise<WriteResult> {
     return write(
+      `ticket ${id}`,
       to => to.requestNitTicket(id),
       (ticket: NitTicket) =>
         `${count(ticket.finding_seqs.length, 'finding')} queued as one ticket. `
@@ -969,6 +1077,7 @@ export function useReviewDesk() {
   /** `POST /rules/{id}/promote` — the developer promotes; the app never promotes itself. */
   async function promoteRule(id: number, toStage: RuleStage = 'active'): Promise<WriteResult> {
     return write(
+      `rule ${id}`,
       to => to.promoteRule(id, toStage),
       (rule: Rule) => `${rule.key} promoted. It applies from the next review.`,
     )
@@ -977,6 +1086,7 @@ export function useReviewDesk() {
   /** `POST /rules/{id}/dismiss` — the reason is required, so it is not proposed again. */
   async function dismissRule(id: number, reason: string): Promise<WriteResult> {
     return write(
+      `rule ${id}`,
       to => to.dismissRule(id, reason),
       (rule: Rule) => `${rule.key} dismissed: ${reason.trim()}`,
     )
@@ -984,12 +1094,13 @@ export function useReviewDesk() {
 
   /** `POST /rules/{id}/retire` — a rule that has stopped earning its place. */
   async function retireRule(id: number, reason: string): Promise<WriteResult> {
-    return write(to => to.retireRule(id, reason), (rule: Rule) => `${rule.key} retired.`)
+    return write(`rule ${id}`, to => to.retireRule(id, reason), (rule: Rule) => `${rule.key} retired.`)
   }
 
   /** `POST /rules/{id}/defer` — keep it, and ask again later. */
   async function deferRule(id: number, days: number): Promise<WriteResult> {
     return write(
+      `rule ${id}`,
       to => to.deferRule(id, days),
       (rule: Rule) => `${rule.key} kept for ${count(days, 'day')}.`,
     )
@@ -1018,6 +1129,7 @@ export function useReviewDesk() {
     startReview,
     dismissReview,
     restoreReview,
+    releaseReview,
     deleteReview,
     refreshReads,
     foldRound,
@@ -1045,14 +1157,15 @@ export function useReviewDesk() {
  * One resource for every component that asks for it, made once.
  *
  * The caller's scope decides when it is done with it; the resource goes when the last one
- * does. `resource()` registers its own refresher and disposes with the scope that made it,
- * so the shared one is made outside any scope — which is why the clean-up is counted here
- * rather than left to Vue.
+ * does. `resource()` registers its own refresher and disposes with the scope that made it, so
+ * the shared one is made in a scope of its own, and not in that of whoever asked first — which
+ * is why the clean-up is counted here rather than left to Vue.
  */
 function sharing<T>(key: string, make: () => DeskResource<T>): DeskResource<T> {
   let held = shared.get(key)
   if (!held) {
-    held = { resource: make() as DeskResource<unknown>, wanted: 0 }
+    const scope = effectScope(true)
+    held = { resource: scope.run(make) as DeskResource<unknown>, scope, wanted: 0 }
     shared.set(key, held)
   }
 
@@ -1061,8 +1174,7 @@ function sharing<T>(key: string, make: () => DeskResource<T>): DeskResource<T> {
   onScopeDispose(() => {
     mine.wanted -= 1
     if (mine.wanted <= 0) {
-      live.delete(mine.resource.refresh)
-      aside.delete(mine.resource.refresh)
+      mine.scope.stop()
       shared.delete(key)
     }
   })
@@ -1101,22 +1213,28 @@ const heldReviews = shallowReactive(new Map<number, ReviewDetail>())
 const heldFailures = shallowReactive(new Map<number, DeskError>())
 const heldReading = new Map<number, { generation: number, done: Promise<void> }>()
 let heldGeneration = 0
+/** When the last read of each began that the record answered. */
+const heldReadAt = new Map<number, number>()
 
 /** Read one review into the held answers, or join the read already in flight. */
 function readHeld(id: number, { fresh = false }: { fresh?: boolean } = {}): Promise<void> {
   const inFlight = heldReading.get(id)
   if (inFlight && !fresh) return inFlight.done
   const generation = ++heldGeneration
+  const began = ++clock
   const done = (async () => {
     try {
       const answer = await (await records()).getReview(id)
       if (heldReading.get(id)?.generation !== generation) return
       heldReviews.set(id, answer)
       heldFailures.delete(id)
+      heldReadAt.set(id, began)
     }
     catch (thrown) {
       if (heldReading.get(id)?.generation !== generation) return
-      heldFailures.set(id, asDeskError(thrown))
+      const error = asDeskError(thrown)
+      heldFailures.set(id, error)
+      if (answeredByTheRecord(error)) heldReadAt.set(id, began)
     }
     finally {
       if (heldReading.get(id)?.generation === generation) heldReading.delete(id)
@@ -1153,6 +1271,7 @@ function forgetHeld(): void {
   heldReviews.clear()
   heldFailures.clear()
   heldReading.clear()
+  heldReadAt.clear()
   aheadQueue = []
 }
 
@@ -1203,8 +1322,8 @@ export function useDeskSource(source: DeskSourceName | null): void {
 
 /** Drop every shared resource, so the next page makes fresh ones against the new records. */
 function forgetShared(): void {
-  for (const held of shared.values()) live.delete(held.resource.refresh)
-  aside.clear()
+  for (const held of shared.values()) held.scope.stop()
   shared.clear()
   forgetHeld()
+  notKnown.clear()
 }

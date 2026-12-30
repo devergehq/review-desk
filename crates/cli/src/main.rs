@@ -28,15 +28,20 @@ mod report;
 use std::process::ExitCode;
 
 use clap::Parser;
+use review_desk_store::Caller;
 
 use crate::commands::Cli;
-use crate::error::error_document;
+use crate::error::{error_document, CliError};
 
 /// Exit code for a request that was understood and refused.
 const EXIT_REFUSED: u8 = 1;
 
 /// Exit code for Review Desk being unable to run.
 const EXIT_BROKEN: u8 = 2;
+
+/// Exit code for a caller that cannot be read, or a Mac whose records are elsewhere, from the
+/// agreement with the app.
+const EXIT_WRONG_PLACE: u8 = 78;
 
 fn main() -> ExitCode {
     // Whether to answer in JSON has to be settled before the arguments parse, because a
@@ -52,6 +57,15 @@ fn main() -> ExitCode {
     // Before any program is started, so that none keeps Millryte's lock.
     review_desk_server::lock::keep();
 
+    // Before any store is opened, and for every command: a caller that cannot be read is never
+    // taken for a local one. The agent tools say it themselves, in the answer to each call:
+    // an agent sees that, and would not see why its server ended.
+    if !cli.is_agent_tools() {
+        if let Err(error) = Caller::of_this_command(None) {
+            return failed(&error.into(), cli.json);
+        }
+    }
+
     if let Some(code) = commands::run_apart(&cli) {
         return code;
     }
@@ -65,22 +79,26 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
         }
-        Err(error) => {
-            if cli.json {
-                // Standard output, not standard error: a caller that asked for JSON gets
-                // one document wherever it is reading, and the exit code says which kind
-                // of failure it is.
-                println!("{}", error.document());
-            } else {
-                eprintln!("review-desk: {error}");
-            }
+        Err(error) => failed(&error, cli.json),
+    }
+}
 
-            if error.is_refusal() {
-                ExitCode::from(EXIT_REFUSED)
-            } else {
-                ExitCode::from(EXIT_BROKEN)
-            }
-        }
+/// Say what went wrong, and which exit code that is.
+fn failed(error: &CliError, json: bool) -> ExitCode {
+    if json {
+        // Standard output, not standard error: a caller that asked for JSON gets one document
+        // wherever it is reading, and the exit code says which kind of failure it is.
+        println!("{}", error.document());
+    } else {
+        eprintln!("review-desk: {error}");
+    }
+
+    if error.is_wrong_place() {
+        ExitCode::from(EXIT_WRONG_PLACE)
+    } else if error.is_refusal() {
+        ExitCode::from(EXIT_REFUSED)
+    } else {
+        ExitCode::from(EXIT_BROKEN)
     }
 }
 

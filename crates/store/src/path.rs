@@ -39,6 +39,13 @@ pub fn default_db_path() -> Result<PathBuf> {
     Ok(PathBuf::from(home).join(DEFAULT_DIR).join(DEFAULT_FILE))
 }
 
+/// Whether `path` is the default store in this home folder, also by a link or another name for
+/// it. `false` when it cannot be told.
+pub fn is_store_of(home: &Path, path: &Path) -> bool {
+    let its_store = home.join(DEFAULT_DIR).join(DEFAULT_FILE);
+    same_file(path, &its_store) == Some(true)
+}
+
 /// In safe mode, refuse the default store. Called on every open, before anything is touched.
 pub(crate) fn refuse_the_default_in_safe_mode(path: &Path) -> Result<()> {
     if !safe_mode() {

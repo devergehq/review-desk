@@ -109,6 +109,7 @@ fn the_document_carries_exactly_the_fields_the_dispatcher_is_written_against() {
             "round",
             "session_id",
             "sign_off",
+            "taken",
         ]
     );
 

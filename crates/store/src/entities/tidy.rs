@@ -215,6 +215,7 @@ impl Store {
         // newest round of a fold that then refused would say a round was folded away while
         // it was still there.
         self.refuse_if_started(&review)?;
+        self.refuse_if_taken(review.id)?;
 
         // **Unless the two rounds are of the same commit**, which no `open_review` can
         // produce — it hands back the review of a head already reviewed — but a record

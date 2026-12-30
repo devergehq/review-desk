@@ -22,12 +22,13 @@ import type { ErrorCode } from '../app/types/desk'
 let calls: Array<{ url: string, init: RequestInit }> = []
 
 /** Answer the next request with this status and body. */
-function answering(status: number, body: unknown, asText?: string) {
+function answering(status: number, body: unknown, asText?: string, headers = {}) {
   vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => {
     calls.push({ url: String(url), init })
     return Promise.resolve({
       ok: status >= 200 && status < 300,
       status,
+      headers: new Headers(headers),
       text: () => Promise.resolve(asText ?? JSON.stringify(body)),
     } as Response)
   }))
@@ -205,6 +206,7 @@ describe('every error code in the contract', () => {
     ['not_the_developer', 401, 'only the developer can do this, from the dashboard'],
     ['github_unavailable', 502, 'gh is not installed'],
     ['store_unavailable', 500, 'the database could not be opened'],
+    ['too_large', 413, 'This is too large: at most 4 MB. Nothing was recorded.'],
   ]
 
   it.each(CODES)('%s is read off the answer', async (code, status, message) => {
@@ -242,6 +244,42 @@ describe('every error code in the contract', () => {
     answering(404, { error: { code: 'not_found', message: 'wrapped' } })
     const desk = asDeskError(await api.getReview(99).catch(error => error))
     expect(desk.code).toBe('unreadable')
+  })
+})
+
+describe('an answer of Millryte itself, on a Mac without the records', () => {
+  /* The word, the status it comes with, and its sentence. The last is a word from later. */
+  const SAYS: Array<[string, number, string, string]> = [
+    ['unreachable', 503, 'Tower cannot be reached.', 'unreachable'],
+    ['not_done', 502, 'The link to Tower broke before this arrived. Nothing was done.', 'not_done'],
+    ['done', 502, 'This was done. Load the page again.', 'done'],
+    ['unknown', 502, 'It is not known whether this was done. Load the page again and look.', 'unknown'],
+    ['half_done', 502, 'A sentence from a later version.', 'unknown'],
+  ]
+  const ASKS: Array<[string, () => Promise<unknown>]> = [
+    ['a read', () => api.getInbox()],
+    ['a change', () => api.approveDraft(17, 'comment')],
+  ]
+
+  describe.each(ASKS)('to %s', (_what, ask) => {
+    it.each(SAYS)('%s keeps its text and its word', async (word, status, text, says) => {
+      answering(status, null, `${text}\n`, { 'Millryte-Says': word })
+      expect(asDeskError(await ask().catch(error => error)))
+        .toMatchObject({ code: 'millryte', says, message: text, status })
+    })
+
+    it('no_right is the contract’s own code, with Millryte’s text', async () => {
+      const text = 'This Mac may not sign off. You can allow that in Millryte on Tower. Nothing was done.'
+      answering(403, null, `${text}\n`, { 'Millryte-Says': 'no_right' })
+      const desk = asDeskError(await ask().catch(error => error))
+      expect(desk).toMatchObject({ code: 'no_sign_off_right', message: text })
+      expect(desk.says).toBeUndefined()
+    })
+
+    it('comes before the words of the app on one Mac', async () => {
+      answering(503, null, 'Review Desk is not running on Tower.\n', { 'Millryte-Says': 'not_done' })
+      expect(asDeskError(await ask().catch(error => error)).code).toBe('millryte')
+    })
   })
 })
 
@@ -380,6 +418,7 @@ describe('the two states the contract cannot describe', () => {
       Promise.resolve({
         ok: true,
         status: 200,
+        headers: new Headers(),
         text: () => new Promise<string>((_resolve, reject) => {
           init.signal?.addEventListener('abort', () =>
             reject(new DOMException('aborted', 'AbortError')))

@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use common::db_path;
+use review_desk_store::migrations::MIGRATIONS;
 use review_desk_store::{newest_version, NewReview, Store, StoreError};
 use rusqlite::Connection;
 use tempfile::TempDir;
@@ -177,4 +178,85 @@ fn opening_a_store_of_this_version_writes_nothing() {
     store.get_review(1).unwrap();
     drop(store);
     assert!(files(dir.path()) == before);
+}
+
+/// The takings and the sessions on other Macs were steps 35 and 36 in one test build and 36 and
+/// 37 in the next, and are 37 and 38 now. A store that ran them so lacks another step, and would
+/// never get it. Each is made here as its build made it, with the steps' own statements.
+#[test]
+fn a_store_that_a_test_build_made_is_refused_and_not_one_byte_changes() {
+    let both = ["review-takings", "sessions-on-other-macs"];
+    for (last_shared, ran) in [
+        (34, &both[..1]),
+        (34, &both[..]),
+        (35, &both[..1]),
+        (35, &both[..]),
+    ] {
+        let version = last_shared + ran.len() as i64;
+        let dir = TempDir::new().unwrap();
+        let path = db_path(&dir);
+        drop(Store::open_at_version(&path, last_shared).unwrap());
+        let conn = Connection::open(&path).unwrap();
+        for name in ran {
+            let step = MIGRATIONS.iter().find(|step| step.name == *name).unwrap();
+            conn.execute_batch(step.sql).unwrap();
+        }
+        set_version(&conn, version);
+        drop(conn);
+
+        let before = files(dir.path());
+        let error = Store::open(&path).expect_err("it is refused");
+        assert_eq!(error.code(), "database_of_a_test_build", "{error}");
+        assert!(error.to_string().contains(&format!("step {version} ")));
+        assert!(files(dir.path()) == before, "{version} after {last_shared}");
+    }
+}
+
+/// Eight programs that make one store on a busy Mac wait long for their turn -- DEV-2062. Any
+/// other write gives up after five seconds.
+#[test]
+fn a_program_that_makes_the_store_waits_longer_for_another_one() {
+    let dir = TempDir::new().unwrap();
+    let path = db_path(&dir);
+    drop(Store::open_at_version(&path, newest_version() - 1).unwrap());
+    let other = Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let opening = {
+        let path = path.clone();
+        std::thread::spawn(move || Store::open(path).map(|store| store.schema_version().unwrap()))
+    };
+    std::thread::sleep(std::time::Duration::from_secs(7));
+    other.execute_batch("COMMIT").unwrap();
+    assert_eq!(opening.join().unwrap().unwrap(), newest_version());
+}
+
+/// The Millryte app ends a tool that has not answered about 25 seconds after its start.
+#[test]
+fn a_program_that_makes_the_store_gives_up_before_the_app_would_end_it() {
+    let dir = TempDir::new().unwrap();
+    let path = db_path(&dir);
+    drop(Store::open_at_version(&path, newest_version() - 2).unwrap());
+    let other = Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let began = std::time::Instant::now();
+    let error = Store::open(&path).expect_err("it is locked");
+    let waited = began.elapsed().as_secs();
+    assert_eq!(error.code(), "migration_failed", "{error}");
+    assert!((13..20).contains(&waited), "it waited {waited} seconds");
+}
+
+/// The longer wait is for making the store only. A page or a command that waited 15 seconds
+/// for each of its writes would look dead.
+#[test]
+fn after_the_store_is_made_a_write_waits_as_long_as_before() {
+    let dir = TempDir::new().unwrap();
+    let path = db_path(&dir);
+    let store = Store::open(&path).unwrap();
+    let other = Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let began = std::time::Instant::now();
+    store.create_review(a_review(1)).expect_err("it is locked");
+    let waited = began.elapsed().as_secs();
+    // Not what is left of the 15.
+    assert!((4..10).contains(&waited), "it waited {waited} seconds");
 }

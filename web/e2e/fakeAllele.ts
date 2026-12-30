@@ -30,9 +30,9 @@
  * the server never asks Allele, and the panel is not two way however Allele answers.
  */
 
-import { chmodSync, mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 /** Allele's words for a session's state, as `sessions_status` carries them. */
 export type AlleleState = 'idle' | 'running' | 'awaiting_input' | 'suspended'
@@ -43,23 +43,29 @@ export interface FakeAllele {
   /** How many questions it has been asked. */
   asked: () => number
   /** Every `sessions_prompt` it was sent, oldest first. Empty unless started with `prompt`. */
-  prompts: () => Array<{ session_id: string, prompt: string }>
+  prompts: () => Array<{ session_id: string, prompt: string, mac?: string }>
+  /** The home folder its socket is in, when it stands in for Millryte. */
+  home: string
+  /** Say from now on that the Mac asked about cannot be reached, or that it can again. */
+  away: (now: boolean) => void
   close: () => Promise<void>
 }
 
 export async function fakeAllele(
   state: AlleleState = 'idle',
-  { prompt = false }: { prompt?: boolean } = {},
+  { prompt = false, millryte = false }: { prompt?: boolean, millryte?: boolean } = {},
 ): Promise<FakeAllele> {
   /* Under `/tmp` and short: a Unix socket's path is limited to about a hundred bytes. */
   const directory = mkdtempSync('/tmp/rd-allele-')
-  const socket = join(directory, 'a.sock')
+  const socket = join(directory, millryte ? '.millryte/sessions.sock' : 'a.sock')
+  mkdirSync(dirname(socket), { recursive: true })
+  let away = false
   let asked = 0
-  const prompts: Array<{ session_id: string, prompt: string }> = []
+  const prompts: Array<{ session_id: string, prompt: string, mac?: string }> = []
 
   /* One answer line for one request line. */
   const answer = (line: string): string => {
-    let request: { op?: string, session_id?: string, prompt?: string }
+    let request: { op?: string, session_id?: string, prompt?: string, mac?: string }
     try {
       request = JSON.parse(line) as typeof request
     }
@@ -67,6 +73,9 @@ export async function fakeAllele(
       return JSON.stringify({ result: 'error', code: 'bad_request', message: 'not JSON' })
     }
     const sessionId = request.session_id ?? 'unknown'
+    if (away && request.op !== 'hello') {
+      return JSON.stringify({ result: 'error', code: 'cannot_reach', message: 'no answer' })
+    }
     switch (request.op) {
       case 'sessions_status':
         return JSON.stringify({ result: 'status', session: { session_id: sessionId, state, state_age_secs: 5 } })
@@ -75,7 +84,7 @@ export async function fakeAllele(
           ? JSON.stringify({ result: 'hello', contract_versions: ['allele.ext/1'], epoch: 'e2e', granted: ['observe', 'prompt'], dispatch_limits: null })
           : JSON.stringify({ result: 'error', code: 'bad_request', message: 'could not parse hello: unknown variant `prompt`' })
       case 'sessions_prompt':
-        prompts.push({ session_id: sessionId, prompt: request.prompt ?? '' })
+        prompts.push({ session_id: sessionId, prompt: request.prompt ?? '', mac: request.mac })
         return JSON.stringify({
           result: 'prompted',
           session: { session_id: sessionId, name: 'e2e', was_state: state, now_state: 'running' },
@@ -114,6 +123,10 @@ export async function fakeAllele(
     socket,
     asked: () => asked,
     prompts: () => [...prompts],
+    home: directory,
+    away: (now) => {
+      away = now
+    },
     close: () => new Promise<void>((done) => {
       server.close(() => {
         rmSync(directory, { recursive: true, force: true })

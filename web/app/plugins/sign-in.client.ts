@@ -28,8 +28,7 @@
 import { getDeveloper, signIn } from '~/data/api'
 import { asDeskError } from '~/data/fault'
 import { sampleWanted } from '~/data/source'
-import { sentence } from '~/utils/format'
-import { endedWords, signInToken, type SignInNotice } from '~/utils/signInLink'
+import { endedWords, failedWords, millryteFailedWords, NOT_SIGNED_IN, signInToken, type SignInNotice } from '~/utils/signInLink'
 
 /** How often the page asks whether a restart ended the sign-in. Drafting Desk asks as often. */
 const ASK_EVERY = 5_000
@@ -55,6 +54,7 @@ export default defineNuxtPlugin({
     const notice = useSignInNotice()
     const ended = useSignInEnded()
     const state = useSignInState()
+    const noSignOff = useNoSignOff()
 
     /** Links are numbered: only the newest may write the notice (DEV-1682). */
     let links = 0
@@ -77,10 +77,13 @@ export default defineNuxtPlugin({
         heard = mine
         /* What was wrong with a link matters only to somebody who is not signed in. */
         if (who.developer && notice.value?.problem) notice.value = null
+        /* The desk can be asked again, so what Millryte said of it is over. */
+        if (notice.value?.untilKnown) notice.value = { text: NOT_SIGNED_IN, problem: true }
         /* "You are signed in." is not true any more, and would cover this. */
         if (who.ended && notice.value?.problem === false) notice.value = null
         ended.value = who.ended ? endedWords(who.app) : null
         state.value = { developer: who.developer, app: who.app }
+        noSignOff.value = who.no_sign_off
       }
       catch {
         /* The page's own reads say what is wrong. An answer older than this is not news. */
@@ -118,12 +121,16 @@ export default defineNuxtPlugin({
           setTimeout(() => void trade(token, open, mine, true), 1_000)
           return
         }
-        say({
-          text: error.code === 'unreachable'
-            ? 'The sign-in did not reach Review Desk. Open a new link.'
-            : sentence(error.message),
-          problem: true,
-        })
+        if (error.code === 'millryte') {
+          /* The page does not wait for this one either. */
+          void getDeveloper().then(who => who.developer, () => null).then((signedIn) => {
+            say(millryteFailedWords(error, signedIn))
+            trading -= 1
+            void ask()
+          })
+          return
+        }
+        say({ text: failedWords(error), problem: true })
       }
       trading -= 1
       void ask()
@@ -140,6 +147,8 @@ export default defineNuxtPlugin({
     if (!sampleWanted()) {
       setInterval(ask, ASK_EVERY)
       window.addEventListener('focus', ask)
+      /* Refused although the page offered it: the right was taken away since it last asked. */
+      watch(signOffsRefused, () => void ask())
       document.addEventListener('visibilitychange', () => {
         /*
          * Nothing is asked while the tab is hidden, so what it said is old on the way back. An

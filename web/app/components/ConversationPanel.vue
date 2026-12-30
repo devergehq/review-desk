@@ -48,7 +48,11 @@ const session = desk.session(reviewId.value)
 const route = useRoute()
 
 const messages = computed<ReviewMessage[]>(() => conversation.data.value?.messages ?? [])
-const header = computed(() => answering(session.data.value?.reading, messages.value))
+const header = computed(() => answering(
+  session.data.value?.reading,
+  messages.value,
+  session.data.value?.session_mac,
+))
 const asks = computed(() => canAsk(header.value.mode))
 const oneWay = computed(() => header.value.mode === 'one_way')
 
@@ -78,11 +82,16 @@ const { text } = useAskBox(reviewId.value)
 const working = ref(false)
 const refused = ref<string | null>(null)
 const said = ref<string | null>(null)
+/** The last question may have been kept. Nothing more is asked until the thread shows it or not. */
+const unsure = ref(false)
+watch(conversation.data, () => {
+  unsure.value = false
+}, { flush: 'sync' })
 const box = ref<HTMLTextAreaElement | null>(null)
 
 /** The one way a question leaves this panel. */
 async function send(body: string): Promise<boolean> {
-  if (!asks.value || working.value || body.trim().length === 0) return false
+  if (!asks.value || working.value || unsure.value || body.trim().length === 0) return false
   working.value = true
   refused.value = null
   said.value = null
@@ -90,6 +99,7 @@ async function send(body: string): Promise<boolean> {
   working.value = false
   if (!result.ok) {
     refused.value = refusal(result.error)
+    unsure.value = mayHaveBeenMade(result.error)
     return false
   }
   said.value = result.message
@@ -143,7 +153,9 @@ function onKey(event: KeyboardEvent): void {
 function youLine(message: ReviewMessage): string {
   if (message.kind === 'send_back') return 'You · sent the draft back'
   const on = askedOnLabel(message.about)
-  return on ? `You · ${on}` : 'You'
+  // Said here as it is said to the agent, which must not take the message for a yes.
+  const from = message.approval === false ? `from ${message.mac_name}, no approval` : null
+  return ['You', on, from].filter(Boolean).join(' · ')
 }
 
 function start(question: string): void {
@@ -327,6 +339,9 @@ const headingId = useId()
       >
         Nothing has been asked about this review.
       </p>
+
+      <!-- Once under the answers, whose suggestions have no buttons then. -->
+      <SignOffWhy v-if="thread.some(message => message.answer?.kind === 'answer')" />
     </div>
 
     <form
@@ -408,7 +423,7 @@ const headingId = useId()
             kind="primary"
             :working="working"
             working-label="Asking"
-            :disabled="text.trim().length === 0"
+            :disabled="unsure || text.trim().length === 0"
             @click="ask()"
           >
             Ask

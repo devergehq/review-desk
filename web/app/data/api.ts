@@ -27,7 +27,7 @@
 
 import type { DraftEditToRecord } from './backend'
 
-import { DeskRequestError, NOT_LISTENING, NOT_RUNNING, fault } from './fault'
+import { DeskRequestError, NOT_LISTENING, NOT_RUNNING, fault, millryteSays } from './fault'
 
 import type {
   AddFindingRequest,
@@ -54,6 +54,8 @@ import type {
   RepoList,
   RepoSummary,
   RequestNitTicketRequest,
+  ReleasedReview,
+  ReleaseReviewRequest,
   Review,
   ReviewDetail,
   ReviewEvent,
@@ -90,7 +92,10 @@ const CONTRACT_CODES = new Set([
   'changed_since_shown',
   'not_the_developer',
   'wrong_address',
+  'no_sign_off_right',
   'updating',
+  'wrong_mac',
+  'too_large',
   'github_unavailable',
   'store_unavailable',
 ])
@@ -224,6 +229,16 @@ async function send<T>(
   }
   finally {
     limit.done()
+  }
+
+  /*
+   * Before anything else is read out of it. On a Mac without the records, Millryte answers here
+   * when it cannot pass the request on, or lost the answer. Its text is for the reader, and is
+   * not the contract's JSON.
+   */
+  const word = response.headers.get('Millryte-Says')
+  if (word != null) {
+    throw new DeskRequestError(millryteSays(word, text, response.status))
   }
 
   if (response.ok) {
@@ -625,6 +640,16 @@ export function dismissReview(reviewId: number, reason: string): Promise<Review>
 /** `POST /reviews/{id}/restore` — bring a dismissed review back. */
 export function restoreReview(reviewId: number): Promise<Review> {
   return send<Review>('POST', `/reviews/${reviewId}/restore`)
+}
+
+/**
+ * `POST /reviews/{id}/release` — free a review that a dispatcher took.
+ *
+ * Refused with `changed_since_shown` when `takingId` is not who has it now.
+ */
+export function releaseReview(reviewId: number, takingId: number): Promise<ReleasedReview> {
+  const request: ReleaseReviewRequest = { taking_id: takingId }
+  return send<ReleasedReview>('POST', `/reviews/${reviewId}/release`, request)
 }
 
 /**

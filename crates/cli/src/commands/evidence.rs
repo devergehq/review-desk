@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use clap::Subcommand;
 use review_desk_store::{
-    EvidenceFile, EvidenceFileState, EvidenceRun, GatherOutcome, GatheredRun, NewEvidenceRun, Store,
+    Caller, EvidenceFile, EvidenceFileState, EvidenceRun, GatherOutcome, GatheredRun,
+    NewEvidenceRun, Store,
 };
 use serde::Serialize;
 use serde_json::json;
@@ -42,7 +43,8 @@ pub enum EvidenceCommand {
         artifact: Option<String>,
         /// The directory the document's file paths are relative to. Defaults to the one
         /// `--file` is in. The files it names are copied beside the store, into a folder for
-        /// this run. One that is not there is listed, and the run is recorded without it.
+        /// this run. One that is not there is listed, and the run is recorded without it. From
+        /// another Mac, all of them have to arrive.
         #[arg(long, value_name = "DIR")]
         dir: Option<PathBuf>,
     },
@@ -104,13 +106,14 @@ pub fn run(command: &EvidenceCommand) -> Result<Report> {
                 },
             };
             let store = Store::open_default()?;
-            let recorded = store.put_evidence_run(
+            let recorded = store.put_evidence_run_from(
                 *review,
                 &NewEvidenceRun {
                     document,
                     artifact_url: artifact.clone(),
                     dir,
                 },
+                &Caller::of_this_command(None)?,
             )?;
             let files = store.evidence_files(*review, recorded.run_n)?;
             let mut said = line(&recorded);

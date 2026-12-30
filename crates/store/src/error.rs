@@ -6,6 +6,8 @@
 
 use std::path::PathBuf;
 
+use crate::caller::CALLER_ENV_VAR;
+
 /// Everything the store can fail with.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -187,6 +189,61 @@ pub enum StoreError {
         lost: &'static str,
     },
 
+    /// The calling Mac and session were handed over in a form that cannot be read.
+    #[error("nothing was done: who is calling could not be read from {CALLER_ENV_VAR}: {why}")]
+    UnknownCaller { why: String },
+
+    /// The records are on another Mac, so no store is opened on this one.
+    #[error(
+        "nothing was done: this Mac is joined to {records_on}, which has the records, so no \
+         store is opened here. Run `review-desk` as it is on your PATH, or open a new session, \
+         and Millryte passes the call on"
+    )]
+    JoinedMac { records_on: String },
+
+    /// It is not known whether this Mac has the records.
+    #[error(
+        "nothing was done: ~/.millryte/mac.json could not be read, so it is not known whether \
+         this Mac has the records: {why}. Tell the developer"
+    )]
+    UnknownRole { why: String },
+
+    /// A review was to be taken by a caller that names no session.
+    #[error(
+        "nothing was taken: a review is taken by an agent, and this call names no workspace \
+         and no session. Outside Allele, give the session with --session"
+    )]
+    NoSession,
+
+    /// A dispatcher on another Mac has the review, so this one cannot release it.
+    #[error(
+        "review {review_id} was taken on {mac_name}. Only that Mac can release it, or the \
+         developer on the review's page"
+    )]
+    TakenElsewhere { review_id: i64, mac_name: String },
+
+    /// The review is taken, so its row cannot be removed: that would free it unseen.
+    #[error("review {review_id} is taken on {mac_name}; release it first")]
+    ReviewTaken { review_id: i64, mac_name: String },
+
+    /// The commit a dispatcher wants to take is one the pull request has moved on from.
+    #[error(
+        "nothing was taken: {head} is an older commit of {repo}#{pr}, which is at round \
+         {round}, commit {head_now}. Read the pull request again. If it was pushed back to \
+         {head}, run `review open` with that commit first"
+    )]
+    OldHead {
+        repo: String,
+        pr: i64,
+        head: String,
+        round: i64,
+        head_now: String,
+    },
+
+    /// The review was posted, so there is nothing to start on this commit.
+    #[error("nothing was taken: review {review_id} is posted already, and has no newer commit")]
+    AlreadyPosted { review_id: i64 },
+
     /// A row was requested, or referenced, that is not there.
     /// The developer acted on something that has changed since it was shown to them.
     ///
@@ -366,6 +423,15 @@ pub enum StoreError {
     )]
     FromTheFuture { found: i64, known: i64 },
 
+    /// The database ran steps of a build that was never released, under numbers that other
+    /// steps have now.
+    #[error(
+        "this store was made by a test build of Review Desk, whose step {found} is not the one \
+         that was released. Nothing was changed. Use another store, or put back a copy from \
+         before the test build."
+    )]
+    OfATestBuild { found: i64 },
+
     /// Something a trial or development copy must not do — see [`crate::safe_mode`].
     #[error("safe mode: {why}")]
     SafeMode { why: String },
@@ -481,6 +547,14 @@ impl StoreError {
             StoreError::SelfReviewStopped { .. } => "self_review_stopped",
             StoreError::NotDismissed { .. } => "not_dismissed",
             StoreError::ReviewStarted { .. } => "review_started",
+            StoreError::UnknownCaller { .. } => "unknown_caller",
+            StoreError::JoinedMac { .. } => "joined_mac",
+            StoreError::UnknownRole { .. } => "unknown_role",
+            StoreError::NoSession => "no_session",
+            StoreError::TakenElsewhere { .. } => "taken_elsewhere",
+            StoreError::ReviewTaken { .. } => "review_taken",
+            StoreError::OldHead { .. } => "old_head",
+            StoreError::AlreadyPosted { .. } => "already_posted",
             StoreError::ShownMoved { .. } => "changed_since_shown",
             StoreError::PostInFlight { .. } => "post_in_flight",
             StoreError::NoRandomness(_) => "no_randomness",
@@ -499,10 +573,22 @@ impl StoreError {
             StoreError::Open { .. } => "cannot_open_database",
             StoreError::Migration { .. } => "migration_failed",
             StoreError::FromTheFuture { .. } => "database_from_the_future",
+            StoreError::OfATestBuild { .. } => "database_of_a_test_build",
             StoreError::SafeMode { .. } => "safe_mode",
             StoreError::NoHome => "no_home",
             StoreError::Sqlite(_) => "database_error",
         }
+    }
+
+    /// True when a call may not go on because of who makes it or which Mac it is on. The
+    /// agreement with the Millryte app gives these an exit code of their own.
+    pub fn is_wrong_place(&self) -> bool {
+        matches!(
+            self,
+            StoreError::UnknownCaller { .. }
+                | StoreError::JoinedMac { .. }
+                | StoreError::UnknownRole { .. }
+        )
     }
 
     /// True when the request was understood and refused, rather than Review Desk
@@ -527,6 +613,14 @@ impl StoreError {
                 | StoreError::SelfReviewStopped { .. }
                 | StoreError::NotDismissed { .. }
                 | StoreError::ReviewStarted { .. }
+                | StoreError::UnknownCaller { .. }
+                | StoreError::JoinedMac { .. }
+                | StoreError::UnknownRole { .. }
+                | StoreError::NoSession
+                | StoreError::TakenElsewhere { .. }
+                | StoreError::ReviewTaken { .. }
+                | StoreError::OldHead { .. }
+                | StoreError::AlreadyPosted { .. }
                 | StoreError::ShownMoved { .. }
                 | StoreError::PostInFlight { .. }
                 | StoreError::ThreadOffHead { .. }

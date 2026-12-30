@@ -15,7 +15,7 @@
 //! already has somebody on it.
 
 use clap::Subcommand;
-use review_desk_store::{NitTicketStatus, Store, WorkFilter, WorkItem};
+use review_desk_store::{Caller, NitTicketStatus, Store, WorkFilter, WorkItem};
 use serde_json::{json, Value};
 
 use crate::error::Result;
@@ -67,6 +67,20 @@ pub enum WorkCommand {
     },
 }
 
+/// Say which Mac a review's session is on, beside its id. **Without it an agent on another Mac
+/// asks its own Allele**, which has no such session. Nothing is added while no Mac is known.
+pub(crate) fn say_where_the_session_is(
+    store: &Store,
+    review_id: i64,
+    caller: &Caller,
+    document: &mut Value,
+) -> Result<()> {
+    if let Some(on) = store.session_on(review_id, caller)? {
+        document["session_on"] = json!(on);
+    }
+    Ok(())
+}
+
 pub fn run(command: &WorkCommand) -> Result<Report> {
     match command {
         WorkCommand::List { review, repo } => {
@@ -91,10 +105,20 @@ pub fn run(command: &WorkCommand) -> Result<Report> {
                 items.iter().map(work_line).collect::<Vec<_>>().join("\n")
             };
 
-            Ok(Report::new(
-                json!({ "work": items.iter().map(document).collect::<Vec<_>>() }),
-                plain,
-            ))
+            // Who has each, so that a dispatcher need not ask for one another Mac works on.
+            // Seeing nobody here is no permission to start: only `review take` decides that.
+            let caller = Caller::of_this_command(None)?;
+            let documents = items
+                .iter()
+                .map(|item| -> Result<Value> {
+                    let mut document = document(item);
+                    document["taken"] = json!(store.taken(item.review.id, &caller)?);
+                    say_where_the_session_is(&store, item.review.id, &caller, &mut document)?;
+                    Ok(document)
+                })
+                .collect::<Result<Vec<_>>>()?;
+
+            Ok(Report::new(json!({ "work": documents }), plain))
         }
     }
 }

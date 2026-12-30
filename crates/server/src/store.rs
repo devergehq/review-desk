@@ -14,13 +14,14 @@
 use std::sync::{Arc, Mutex};
 
 use review_desk_store::{
-    Actor, Brief, Decision, DecisionMade, DiffAtHead, Disposition, Draft, DraftHistory,
+    Actor, Brief, Caller, Decision, DecisionMade, DiffAtHead, Disposition, Draft, DraftHistory,
     DraftSection, DraftShown, DraftThread, DuplicateRounds, Finding, FindingInRound, FoldedRound,
-    FreshSessionRequest, FullReview, HeadUpdates, NewDraft, NewOutcome, NitTicket, NotForSigning,
-    OpenedReview, Outcome, PostedReview, ProblemStatement, RepoSummary, Review, ReviewAtLayer,
-    ReviewAtStep, ReviewEvent, ReviewFacts, ReviewLayer, ReviewLayerName, ReviewMessage,
-    ReviewProvenance, ReviewRequest, ReviewTimings, ReviewsShown, RoundCommit, RoundSummary, Rule,
-    RuleCounts, RuleStage, RulesSummary, Store, StoreError, TicketedAndApproved, Timestamp,
+    FreshSessionRequest, FullReview, HeadUpdates, MacName, NewDraft, NewOutcome, NitTicket,
+    NotForSigning, Notice, NoticeEnd, OpenedReview, Outcome, PostedReview, ProblemStatement,
+    RepoSummary, Review, ReviewAtLayer, ReviewAtStep, ReviewEvent, ReviewFacts, ReviewLayer,
+    ReviewLayerName, ReviewMessage, ReviewProvenance, ReviewRequest, ReviewTimings, ReviewsShown,
+    RoundCommit, RoundSummary, Rule, RuleCounts, RuleStage, RulesSummary, Store, StoreError, Taken,
+    TicketedAndApproved, Timestamp,
 };
 
 use serde_json::{json, Map, Value};
@@ -103,6 +104,21 @@ impl Records {
         })
     }
 
+    /// See [`Store::remove_unfinished_copies`].
+    pub fn remove_unfinished_copies(&self) -> Result<(), ApiError> {
+        self.with(Store::remove_unfinished_copies)
+    }
+
+    /// See [`Store::note_mac`].
+    pub fn note_mac(&self, caller: &Caller) -> Result<(), ApiError> {
+        self.with(|store| store.note_mac(caller))
+    }
+
+    /// See [`Store::old_rows_mac`].
+    pub fn old_rows_mac(&self) -> Result<Option<String>, ApiError> {
+        self.with(|store| store.old_rows_mac())
+    }
+
     /// The store's path, which is known when nothing in it can be read.
     pub fn path(&self) -> String {
         self.store
@@ -182,6 +198,19 @@ impl Records {
     /// Bring a dismissed review back. `POST /reviews/{id}/restore`.
     pub fn restore_review(&self, id: i64) -> Result<Review, ApiError> {
         self.with(|store| store.restore_review(id))
+    }
+
+    /// Who has this review, if a dispatcher took it. For the page, which is on no Mac.
+    pub fn taken(&self, id: i64, caller: &Caller) -> Result<Option<Taken>, ApiError> {
+        self.with(|store| store.taken(id, caller))
+    }
+
+    /// Release a review the page showed as taken. `POST /reviews/{id}/release`.
+    ///
+    /// **The developer's act, and there is no other caller.** A dispatcher releases what its
+    /// own Mac took through the command line, which is recorded as the Mac's.
+    pub fn release_taking(&self, id: i64, taking_id: i64) -> Result<Taken, ApiError> {
+        self.with(|store| store.release_taking(id, taking_id))
     }
 
     /// Delete a review that never got past being requested, and every row under it.
@@ -659,8 +688,37 @@ impl Records {
         step: ReviewLayerName,
         about: Option<review_desk_store::About>,
         body: &str,
+        caller: &Caller,
     ) -> Result<ReviewMessage, ApiError> {
-        self.with(|store| store.ask_session_about(review_id, step, about, body))
+        self.with(|store| store.ask_session_from(review_id, step, about, body, caller))
+    }
+
+    /// See [`Store::notice_for`].
+    pub fn notice_for(
+        &self,
+        question: &review_desk_store::Handover,
+        mac: &str,
+        text: &str,
+    ) -> Result<Notice, ApiError> {
+        self.with(|store| store.notice_for(question, mac, text))
+    }
+
+    /// See [`Store::end_notice`].
+    pub fn end_notice(&self, notice: &Notice, end: NoticeEnd) -> Result<(), ApiError> {
+        self.with(|store| store.end_notice(notice, end))
+    }
+
+    /// See [`Store::taken_on`].
+    pub fn taken_on(
+        &self,
+        caller: &Caller,
+    ) -> Result<std::collections::HashMap<i64, String>, ApiError> {
+        self.with(|store| store.taken_on(caller))
+    }
+
+    /// See [`Store::session_mac`].
+    pub fn session_mac(&self, review_id: i64) -> Result<Option<MacName>, ApiError> {
+        self.with(|store| store.session_mac(review_id))
     }
 
     /// Every question that may be handed to its session now — DEV-1383.

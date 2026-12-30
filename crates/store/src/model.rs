@@ -836,6 +836,72 @@ pub struct OpenedReview {
     pub action: OpenedAction,
 }
 
+/// Who has a review: the open row of `review_takings`, with its Mac's name -- DEV-2002.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Taken {
+    /// This taking. A later one of the same review has another id.
+    pub id: i64,
+    /// The Mac's id, or `None` while the Mac with the records has never been joined.
+    pub mac: Option<String>,
+    /// What to call it.
+    pub mac_name: String,
+    /// Whether whoever asked is on that Mac.
+    pub same_mac: bool,
+    /// The Allele project and workspace of the dispatcher, or `None` outside Allele.
+    pub project: Option<String>,
+    pub workspace: Option<String>,
+    /// Its session. In Allele it is only shown: it changes after `/clear`.
+    pub session: Option<String>,
+    pub taken_at: Timestamp,
+}
+
+impl Taken {
+    /// Where it is, for whoever asked: `Laptop`, or another session on their own Mac.
+    pub fn by_whom(&self) -> &str {
+        if self.same_mac {
+            "another session on this Mac"
+        } else {
+            &self.mac_name
+        }
+    }
+
+    /// The dispatcher in a few words: `bakery/9f2c1a7b`, or its session outside Allele.
+    pub fn agent(&self) -> String {
+        match (&self.project, &self.workspace, &self.session) {
+            (Some(project), Some(workspace), _) => format!("{project}/{workspace}"),
+            (None, Some(workspace), _) => workspace.clone(),
+            (_, None, session) => format!("session {}", session.as_deref().unwrap_or("unknown")),
+        }
+    }
+}
+
+/// What became of a call that wanted a review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TakeOutcome {
+    /// It was free, and this call took it.
+    Taken,
+    /// This dispatcher had it already. Nothing was taken twice.
+    AlreadyYours,
+    /// Somebody else has it, on another Mac or another dispatcher on this one.
+    Held,
+}
+
+/// The answer to a dispatcher that wants a review.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TakenReview {
+    pub outcome: TakeOutcome,
+    /// Who has it now, which is the caller unless `outcome` is [`TakeOutcome::Held`].
+    pub taken: Taken,
+    pub review: Review,
+    /// Whether anybody has begun on it, as on `review open`: work that somebody started by
+    /// hand, or that a session left behind. Look at that session before starting another.
+    pub started: bool,
+    /// As on [`OpenedReview`]. False and `None` when somebody else has the review.
+    pub created: bool,
+    pub head_moved_from: Option<String>,
+}
+
 /// What the caller knows about the pull request's own diff at the head commit it is
 /// opening.
 ///
@@ -957,6 +1023,10 @@ impl ReviewWork {
 pub struct ReviewLinks {
     #[serde(default)]
     pub session_id: Option<String>,
+    /// The id of the Mac `session_id` is on: the caller's. Written with `session_id` and never
+    /// without it.
+    #[serde(default)]
+    pub session_mac: Option<String>,
     #[serde(default)]
     pub ledger_id: Option<String>,
     #[serde(default)]
@@ -3157,6 +3227,13 @@ pub struct ReviewMessage {
     /// rather than stored: a `working` reply is superseded by the next parsed reply to the
     /// same question, and a `cant` by the next parsed `answer` to it. Nothing else is.
     pub superseded_by: Option<i64>,
+    /// `false` on a message from a Mac that might not sign off when it was sent, and otherwise
+    /// left out. **Such a message is no approval, whatever its words are.** Migration 38.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<bool>,
+    /// That Mac's name. There exactly when `approval` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mac_name: Option<String>,
 }
 
 impl ReviewMessage {

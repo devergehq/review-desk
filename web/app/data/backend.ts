@@ -30,6 +30,7 @@ import type {
   NitTicket,
   OutcomeKind,
   RepoSummary,
+  ReleasedReview,
   Review,
   ReviewDetail,
   ReviewEvent,
@@ -173,6 +174,8 @@ export interface DeskBackend {
   dismissReview: (reviewId: number, reason: string) => Promise<Review>
   /** `POST …/restore` — bring a dismissed review back. The undo a dismissal has. */
   restoreReview: (reviewId: number) => Promise<Review>
+  /** `POST …/release` — free a review that a dispatcher took, naming the taking drawn. */
+  releaseReview: (reviewId: number, takingId: number) => Promise<ReleasedReview>
   /**
    * `DELETE /reviews/{id}` — remove a review that never got past being requested.
    *

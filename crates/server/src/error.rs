@@ -7,7 +7,7 @@
 //!
 
 use review_desk_harvest::HarvestError;
-use review_desk_store::StoreError;
+use review_desk_store::{Caller, StoreError};
 use serde_json::{json, Value};
 
 /// The contract's `ErrorCode`, and nothing outside it.
@@ -25,8 +25,14 @@ pub enum Code {
     NotTheDeveloper,
     /// A change sent to an address the page is not served at. See [`crate::guard`].
     WrongAddress,
+    /// The page is open on another Mac, which may not do what the user signs for.
+    NoSignOffRight,
     /// The Millryte app is updating, and asked for changes to wait.
     Updating,
+    /// The body is larger than this server reads. Refused before anything is recorded.
+    TooLarge,
+    /// The records are on another Mac, or this server was started for another one.
+    WrongMac,
     GithubUnavailable,
     StoreUnavailable,
 }
@@ -42,7 +48,10 @@ impl Code {
             Code::ChangedSinceShown => "changed_since_shown",
             Code::NotTheDeveloper => "not_the_developer",
             Code::WrongAddress => "wrong_address",
+            Code::NoSignOffRight => "no_sign_off_right",
             Code::Updating => "updating",
+            Code::TooLarge => "too_large",
+            Code::WrongMac => "wrong_mac",
             Code::GithubUnavailable => "github_unavailable",
             Code::StoreUnavailable => "store_unavailable",
         }
@@ -57,12 +66,13 @@ impl Code {
         match self {
             Code::BadRequest | Code::InvalidValue => 400,
             Code::NotTheDeveloper => 401,
-            Code::WrongAddress => 403,
+            Code::WrongAddress | Code::NoSignOffRight => 403,
             Code::NotFound => 404,
             Code::Conflict | Code::ChangedSinceShown => 409,
+            Code::TooLarge => 413,
             Code::StoreUnavailable => 500,
             Code::GithubUnavailable => 502,
-            Code::Updating => 503,
+            Code::Updating | Code::WrongMac => 503,
         }
     }
 }
@@ -128,9 +138,34 @@ impl ApiError {
         Self::new(Code::WrongAddress, message)
     }
 
+    /// An act the user signs for, from a Mac that may not.
+    pub fn no_sign_off_right(caller: &Caller) -> Self {
+        let mac = caller.mac.as_ref().map_or("this Mac", |mac| &mac.name);
+        Self::new(
+            Code::NoSignOffRight,
+            format!(
+                "{mac} may not sign off. You can allow that in Millryte on the Mac with the \
+                 records."
+            ),
+        )
+    }
+
+    /// A body over the limit. The four megabytes are `MAX_BODY`.
+    pub fn too_large() -> Self {
+        Self::new(
+            Code::TooLarge,
+            "This is too large: at most 4 MB. Nothing was recorded.",
+        )
+    }
+
     /// A change sent while the app is updating. Nothing was recorded.
     pub fn updating() -> Self {
         Self::new(Code::Updating, "updating, try again in a moment")
+    }
+
+    /// This server may not answer from its store on this Mac. Nothing was recorded.
+    pub fn wrong_mac(message: impl Into<String>) -> Self {
+        Self::new(Code::WrongMac, message)
     }
 
     /// Review Desk could not run.
@@ -203,7 +238,8 @@ impl From<StoreError> for ApiError {
             | StoreError::OlderOnGithub { .. }
             | StoreError::SelfReviewStopped { .. }
             | StoreError::NotDismissed { .. }
-            | StoreError::ReviewStarted { .. } => ApiError::conflict(message),
+            | StoreError::ReviewStarted { .. }
+            | StoreError::ReviewTaken { .. } => ApiError::conflict(message),
             StoreError::ShownMoved { .. } => ApiError::new(Code::ChangedSinceShown, message),
             StoreError::InvalidValue {
                 field, expected, ..

@@ -103,6 +103,8 @@
 //! renumbered when DEV-1381's 28 merged first. Nullable and nought on every row already
 //! held, so a message written before it reads as never handed over.
 
+use std::time::{Duration, Instant};
+
 use rusqlite::Connection;
 
 use crate::error::{Result, StoreError};
@@ -2466,6 +2468,128 @@ UPDATE step_36 SET orphans = (SELECT count(*) FROM pragma_foreign_key_check(step
 DROP TABLE step_36;
 "#,
     },
+    Migration {
+        version: 37,
+        name: "review-takings",
+        sql: r#"
+-- **Which dispatcher has a review** -- DEV-2002. A dispatcher takes a review before it starts
+-- a session for it, so that two of them never start the same one.
+--
+-- A taking belongs to one round. A push that moves the round's head leaves it taken, and the
+-- next round is a review of its own that nobody has taken. A release ends the taking and
+-- keeps the row. Nothing ends one because of its age.
+--
+-- The index over the open rows is what allows one holder: a second one cannot be written.
+-- AUTOINCREMENT, because the page releases the taking it drew by this id, and an id that was
+-- used again would let an old page release a newer taking.
+CREATE TABLE review_takings (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    review_id   INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
+    -- Null for one made before this Mac was joined with another. See `macs`.
+    mac         TEXT REFERENCES macs (id),
+    -- The dispatcher: its Allele workspace, or its session when it works outside Allele. The
+    -- session of one in Allele is only shown, because it changes after `/clear`.
+    project     TEXT,
+    workspace   TEXT,
+    session     TEXT,
+    taken_at    INTEGER NOT NULL,
+    released_at INTEGER,
+    released_by TEXT CHECK (released_by IN ('mac', 'developer')),
+    CHECK ((released_at IS NULL) = (released_by IS NULL)),
+    CHECK (workspace IS NOT NULL OR session IS NOT NULL)
+);
+CREATE UNIQUE INDEX review_takings_one_holder
+    ON review_takings (review_id) WHERE released_at IS NULL;
+
+-- The Macs that have called, by the id the app gives each, with the newest name seen.
+-- `has_unnamed_rows` marks the one Mac that rows without a Mac belong to: the first that
+-- called as the Mac with the records. It is never moved, so those rows keep their Mac when
+-- the records go to another one.
+CREATE TABLE macs (
+    id               TEXT    PRIMARY KEY,
+    name             TEXT    NOT NULL,
+    seen_at          INTEGER NOT NULL,
+    has_unnamed_rows INTEGER NOT NULL DEFAULT 0 CHECK (has_unnamed_rows IN (0, 1))
+);
+CREATE UNIQUE INDEX macs_one_has_unnamed_rows ON macs (has_unnamed_rows)
+    WHERE has_unnamed_rows = 1;
+
+-- Two new tables: no row that is there changes. To undo it, which loses the takings and
+-- nothing else:
+--   DROP TABLE review_takings; DROP TABLE macs; PRAGMA user_version = 36;
+--
+-- When this step gets another number, the undo above and its test in `tests/taking.rs` name
+-- the one before it, and have to change too.
+"#,
+    },
+    Migration {
+        version: 38,
+        name: "sessions-on-other-macs",
+        sql: r#"
+-- **Which Mac a review's session is on** -- DEV-2001: the one that `review link --session` or
+-- `review open --session` was called from. Null in every row that is there, and in every row
+-- of a Mac that was never joined with another: such a session is on the Mac that rows without
+-- one belong to, in `macs`.
+ALTER TABLE reviews ADD COLUMN session_mac TEXT;
+
+-- The Mac a page message came from, and whether that Mac might sign off at that moment. Null
+-- where no Mac was named. A message from a Mac that may not is never an approval, whatever it
+-- says, and both the page and the agent are told so.
+ALTER TABLE review_messages ADD COLUMN mac TEXT;
+ALTER TABLE review_messages ADD COLUMN sign_off INTEGER;
+
+-- **A notice to a session, through Millryte.** It is written before it is sent, with its id
+-- and its text, so that a notice whose answer was lost is asked about again under the same id
+-- and never typed twice. `ended` is null until the answer says what became of it:
+--
+--   delivered    the session has it
+--   unconfirmed  it may have it, so it is not sent to that session again
+--   dropped      the session has ended, or the message was read in the meantime
+--
+-- One session has one open notice at most.
+CREATE TABLE notices (
+    id          TEXT    PRIMARY KEY,
+    review_id   INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
+    message_seq INTEGER NOT NULL,
+    mac         TEXT    NOT NULL,
+    session_id  TEXT    NOT NULL,
+    text        TEXT    NOT NULL,
+    written_at  INTEGER NOT NULL,
+    ended       TEXT CHECK (ended IN ('delivered', 'unconfirmed', 'dropped'))
+);
+CREATE UNIQUE INDEX notices_one_open ON notices (mac, session_id) WHERE ended IS NULL;
+CREATE INDEX notices_of_a_message ON notices (review_id, message_seq);
+
+-- No row that is there changes. To undo it, which loses the Macs of sessions and messages and
+-- the notices, and nothing else:
+--   DROP TABLE notices; ALTER TABLE reviews DROP COLUMN session_mac; ALTER TABLE review_messages DROP COLUMN mac; ALTER TABLE review_messages DROP COLUMN sign_off; PRAGMA user_version = 37;
+"#,
+    },
+];
+
+/// How long a write waits for another program's: what rusqlite sets on every connection.
+const WAIT_FOR_A_WRITE: Duration = Duration::from_secs(5);
+/// How long making or upgrading the store may take before a step does not wait any more. **For
+/// all steps together**: the Millryte app ends a tool that has not answered about 25 seconds
+/// after its start.
+const WAIT_FOR_ALL_STEPS: Duration = Duration::from_secs(15);
+
+/// Steps 37 and 38 had lower numbers in builds of a branch that was never released: first 35 and
+/// 36, then 36 and 37. **A store that ran them so lacks another step that has the number now**,
+/// and has a table that a later one makes.
+///
+/// Each step is saved by itself, so such a store has to be refused at the first step it would
+/// run, before anything changes. That is one entry for each version it can be at:
+///
+/// | It is at | It ran | The step that refuses it |
+/// |---|---|---|
+/// | 35 | the takings as 35 | 36 |
+/// | 36 | the takings as 35 or as 36 | 37 |
+/// | 37 | the takings as 36, the notices as 37 | 38 |
+const OF_A_TEST_BUILD: &[(i64, &str)] = &[
+    (36, "review_takings"),
+    (37, "review_takings"),
+    (38, "notices"),
 ];
 
 /// The version a freshly created database lands on.
@@ -2483,14 +2607,27 @@ pub fn applied_version(conn: &Connection) -> Result<i64> {
 /// Forward-only: a database already at or above `target` is left alone. A database
 /// beyond the newest migration this build knows is refused rather than guessed at.
 pub fn migrate_to(conn: &Connection, target: i64) -> Result<i64> {
+    migrate_until(conn, target, Instant::now() + WAIT_FOR_ALL_STEPS)
+}
+
+/// [`migrate_to`], where no step waits for another program after `until`.
+fn migrate_until(conn: &Connection, target: i64, until: Instant) -> Result<i64> {
     let from = applied_version(conn)?;
     refuse_newer(from)?;
 
-    for migration in MIGRATIONS {
-        if migration.version <= from || migration.version > target {
-            continue;
-        }
-        apply(conn, migration)?;
+    let mut missing = MIGRATIONS
+        .iter()
+        .filter(|migration| migration.version > from && migration.version <= target)
+        .peekable();
+    if missing.peek().is_some() {
+        // Several programs may be making the same store, and each step is a write of its own.
+        // On a busy Mac one of them waits longer for its turn than for any other write.
+        let done = missing.try_for_each(|migration| {
+            conn.busy_timeout(until.saturating_duration_since(Instant::now()))?;
+            apply(conn, migration)
+        });
+        conn.busy_timeout(WAIT_FOR_A_WRITE)?;
+        done?;
     }
 
     // Read again: another program may have taken it further while this one waited.
@@ -2515,7 +2652,7 @@ pub(crate) fn refuse_newer(found: i64) -> Result<()> {
 /// the loser would run a migration that has just been applied and fail on a table that
 /// already exists.
 fn apply(conn: &Connection, migration: &Migration) -> Result<()> {
-    let run = || -> rusqlite::Result<bool> {
+    let run = || -> Result<bool> {
         // IMMEDIATE takes the write lock before the read, so the version this reads
         // cannot change under it and a competing process waits rather than racing.
         conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -2527,6 +2664,20 @@ fn apply(conn: &Connection, migration: &Migration) -> Result<()> {
             return Ok(false);
         }
 
+        for (_, table) in OF_A_TEST_BUILD
+            .iter()
+            .filter(|(version, _)| *version == migration.version)
+        {
+            let there: bool = conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                [table],
+                |row| row.get(0),
+            )?;
+            if there {
+                return Err(StoreError::OfATestBuild { found: current });
+            }
+        }
+
         conn.execute_batch(migration.sql)?;
         // PRAGMA will not take a bound parameter, so the version is formatted in. It
         // comes from the const table above, never from a caller.
@@ -2535,12 +2686,15 @@ fn apply(conn: &Connection, migration: &Migration) -> Result<()> {
         Ok(true)
     };
 
-    run().map(|_| ()).map_err(|source| {
+    run().map(|_| ()).map_err(|error| {
         let _ = conn.execute_batch("ROLLBACK");
-        StoreError::Migration {
-            version: migration.version,
-            name: migration.name,
-            source,
+        match error {
+            StoreError::Sqlite(source) => StoreError::Migration {
+                version: migration.version,
+                name: migration.name,
+                source,
+            },
+            other => other,
         }
     })
 }
@@ -2559,6 +2713,22 @@ mod tests {
                 migration.name
             );
         }
+    }
+
+    /// The time is for all steps together: the first ones may have used it up.
+    #[test]
+    fn a_step_does_not_wait_once_the_time_for_all_steps_is_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("review-desk.db");
+        let conn = Connection::open(&path).unwrap();
+        migrate_to(&conn, newest_version() - 1).unwrap();
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+        let began = Instant::now();
+        let error = migrate_until(&conn, newest_version(), began).expect_err("it is locked");
+        assert!(matches!(error, StoreError::Migration { .. }), "{error}");
+        assert!(began.elapsed() < Duration::from_secs(4), "it waited");
     }
 
     #[test]

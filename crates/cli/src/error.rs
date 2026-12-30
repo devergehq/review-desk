@@ -8,7 +8,7 @@
 use std::fmt;
 
 use review_desk_harvest::HarvestError;
-use review_desk_store::StoreError;
+use review_desk_store::{StoreError, TakenReview};
 use serde_json::{json, Value};
 
 /// The command line's result.
@@ -20,6 +20,11 @@ pub enum CliError {
     /// The store refused the request, or could not run.
     #[error(transparent)]
     Store(#[from] StoreError),
+
+    /// Somebody else has the review that was to be taken -- DEV-2002. A refusal, so that a
+    /// caller that looks only at the exit code starts nothing.
+    #[error("nothing was taken: review {} is taken by {}, {}", .0.review.id, .0.taken.by_whom(), .0.taken.agent())]
+    Held(Box<TakenReview>),
 
     /// The harvester refused, or could not read GitHub. An absent or logged-out `gh`
     /// arrives here, and is Review Desk unable to run rather than a refusal.
@@ -70,6 +75,15 @@ pub enum CliError {
          somebody else's, and the user has not signed the draft off"
     )]
     WhoseUnknown { why: String },
+
+    /// The draft is not signed off, and the call came from a Mac that may not sign off. That Mac
+    /// cannot post a self-review without a sign-off either. Nothing was posted.
+    #[error(
+        "the user has not signed the draft off, and it was to be posted from a Mac that may not \
+         sign off. Such a Mac posts nothing without a sign-off, not even a review of the user's \
+         own pull request"
+    )]
+    NotSignedOff,
 
     /// It was the user's own pull request when the post began, and directly before the send
     /// GitHub no longer said so. Nothing was posted (DEV-2124).
@@ -134,6 +148,7 @@ impl CliError {
     pub fn code(&self) -> &'static str {
         match self {
             CliError::Store(error) => error.code(),
+            CliError::Held(_) => "held",
             CliError::Harvest(error) => error.code(),
             CliError::BadInput { .. } => "bad_input",
             CliError::Json(_) => "cannot_serialise",
@@ -143,6 +158,7 @@ impl CliError {
             CliError::HeadUnknown => "head_unknown",
             CliError::ApprovedAnew => "approved_anew",
             CliError::WhoseUnknown { .. } => "whose_unknown",
+            CliError::NotSignedOff => "not_signed_off",
             CliError::NotOwnAnyMore => "not_own_any_more",
             CliError::ChangedMeanwhile { .. } => "posted_after_draft_changed",
             CliError::ApprovalEnded { .. } => "posted_after_approval_ended",
@@ -156,9 +172,11 @@ impl CliError {
         match self {
             CliError::Store(error) => error.is_refusal(),
             CliError::Harvest(error) => error.is_refusal(),
-            CliError::BadInput { .. } | CliError::WhoseUnknown { .. } | CliError::NotOwnAnyMore => {
-                true
-            }
+            CliError::BadInput { .. }
+            | CliError::Held(_)
+            | CliError::WhoseUnknown { .. }
+            | CliError::NotOwnAnyMore
+            | CliError::NotSignedOff => true,
             CliError::Json(_)
             | CliError::ChangedMeanwhile { .. }
             | CliError::Assets { .. }
@@ -171,9 +189,21 @@ impl CliError {
         }
     }
 
+    /// See [`StoreError::is_wrong_place`].
+    pub fn is_wrong_place(&self) -> bool {
+        matches!(self, CliError::Store(error) if error.is_wrong_place())
+    }
+
     /// This failure as the one JSON document `--json` promises, on any exit code.
     pub fn document(&self) -> Value {
-        error_document(self.code(), &self.to_string(), self.is_refusal())
+        let mut document = error_document(self.code(), &self.to_string(), self.is_refusal());
+        // Who has it, in the fields the caller reads when it does get a review.
+        if let CliError::Held(held) = self {
+            document["outcome"] = json!(held.outcome);
+            document["taken"] = json!(held.taken);
+            document["review"] = json!(held.review);
+        }
+        document
     }
 }
 

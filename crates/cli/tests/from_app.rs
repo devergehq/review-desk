@@ -114,6 +114,8 @@ fn launch(desk: &Desk, home: Arc<TempDir>, configure: impl FnOnce(&mut Command))
         .env("REVIEW_DESK_DB", desk.db())
         .env("REVIEW_DESK_RULEBOOK", "")
         .env("HOME", home.path())
+        // Millryte's socket is looked for under the user's own home, whatever `HOME` says.
+        .env("REVIEW_DESK_FAKE_ALLELE_HOME", home.path())
         .env_remove("MILLRYTE_SAFE_MODE")
         .env_remove("MILLRYTE_LOCK_FD")
         .stdin(Stdio::piped())
@@ -168,6 +170,25 @@ fn start_with(
 impl App {
     fn say(&mut self, line: &Value) {
         writeln!(self.pipe.as_mut().unwrap(), "{line}").unwrap();
+    }
+
+    /// The start line, for a program that may refuse before it reads one. If it has ended
+    /// already this fails, and its exit code says why, as for the real app.
+    fn say_if_it_still_runs(&mut self, line: &Value) {
+        let line = format!("{line}\n");
+        match self.pipe.as_mut().unwrap().write_all(line.as_bytes()) {
+            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
+            written => written.unwrap(),
+        }
+    }
+
+    /// Return once the program waits for its start line, however long it took to get there. By
+    /// then it has looked at `mac.json`, as every command does first, and listens to SIGTERM.
+    fn wait_until_it_reads(&mut self) {
+        // More than a pipe holds, so somebody has to read. JSON may begin with spaces.
+        let spaces = " ".repeat(1 << 20);
+        let pipe = self.pipe.as_mut().unwrap();
+        pipe.write_all(spaces.as_bytes()).unwrap();
     }
 
     fn host(&self) -> String {
@@ -371,6 +392,37 @@ fn each_name_is_answered_as_the_agreement_says_at_both_addresses() {
             assert_eq!(status(&get(&other)), "400", "{other}");
             assert_eq!(change(&other, Some(&at_own)), "400", "{other}");
         }
+    }
+}
+
+/// Millryte takes a `403` as "nothing was done". `crates/server/tests/page_changes.rs` holds the
+/// other answers that say so.
+#[test]
+fn a_change_sent_to_another_address_is_refused_before_any_write() {
+    let desk = Desk::new();
+    let app = start(&desk);
+    let store = rusqlite::Connection::open(desk.db()).unwrap();
+    // It moves when another connection writes.
+    let written = || -> i64 {
+        store
+            .query_row("PRAGMA data_version", [], |row| row.get(0))
+            .unwrap()
+    };
+    let before = written();
+    let host = format!("127.0.0.1:{}", app.listeners.port);
+    let changes = include_str!("../../../docs/page-changes.txt").lines();
+    for line in changes {
+        let (method, path) = line.split_once(' ').unwrap();
+        let path = path
+            .split('/')
+            .map(|part| if part.starts_with('{') { "1" } else { part })
+            .collect::<Vec<_>>()
+            .join("/");
+        let at = app.listeners.addresses()[0];
+        let refused = ask(at, &host, method, &path, &[], "{}").unwrap();
+        assert_eq!(status(&refused), "403", "{line}: {refused}");
+        assert_eq!(body(&refused)["code"], "wrong_address", "{line}");
+        assert_eq!(written(), before, "{line} wrote before a 403");
     }
 }
 
@@ -614,7 +666,7 @@ fn it_ends_with_0_when_the_app_goes_before_a_start_line() {
     assert_eq!(app.ended().0, Some(0), "a line cut off is no line");
 
     let mut app = launch(&desk, home(), |_| {});
-    thread::sleep(Duration::from_millis(500));
+    app.wait_until_it_reads();
     app.signal(libc::SIGTERM);
     assert_eq!(app.ended().0, Some(0));
     assert!(!desk.db().exists());
@@ -677,6 +729,7 @@ fn it_does_not_wait_past_three_seconds_for_an_answer_or_for_allele() {
         }
     });
     ask_a_question(&desk);
+    std::os::unix::fs::symlink(desk.dir(), home.path().join(".review-desk")).unwrap();
 
     let slow = slow_rulebook(&home, "30");
     let mut app = start_with(
@@ -760,7 +813,8 @@ fn health_says_what_the_agreement_asks_and_reads_the_store_each_time() {
     assert_eq!(app.health().1["store"]["version"], version, "read again");
 }
 
-/// Copies of evidence files that a killed command left half made go when the app starts it.
+/// Copies of evidence files that a killed command left half made go once the app lets it take
+/// changes.
 #[test]
 fn a_start_removes_copies_that_were_left_half_made() {
     let desk = Desk::new();
@@ -772,7 +826,20 @@ fn a_start_removes_copies_that_were_left_half_made() {
     }
     std::fs::write(half.with_extension("unfinished"), "review-desk.db").unwrap();
 
-    let _app = start(&desk);
+    // Before changes are taken the store may still be put back, so nothing is removed.
+    let mut app = start_with(&desk, home(), |_| {}, |line| line["changes"] = json!(false));
+    app.health();
+    assert!(half.is_dir());
+    app.say(&json!({ "changes": true }));
+    eventually("the half made copy goes", || {
+        !half.exists() && !half.with_extension("unfinished").exists()
+    });
+    drop(app);
+
+    std::fs::create_dir_all(&half).unwrap();
+    std::fs::write(half.with_extension("unfinished"), "review-desk.db").unwrap();
+    let app = start(&desk);
+    app.health();
     assert!(!half.exists());
     assert!(!half.with_extension("unfinished").exists());
     assert!(kept.is_dir(), "it has no mark");
@@ -930,6 +997,24 @@ fn a_store_it_must_not_open_ends_with_78_and_is_not_touched() {
     assert_eq!(std::fs::read(desk.db()).unwrap(), before);
 }
 
+/// 78, because starting it again would not help.
+#[test]
+fn a_store_that_a_test_build_made_ends_with_78_and_is_unchanged() {
+    let desk = Desk::new();
+    drop(review_desk_store::Store::open_at_version(desk.db(), 34).unwrap());
+    rusqlite::Connection::open(desk.db())
+        .unwrap()
+        .execute_batch("CREATE TABLE review_takings (id INTEGER); PRAGMA user_version = 35")
+        .unwrap();
+    let before = std::fs::read(desk.db()).unwrap();
+    let mut app = launch(&desk, home(), |_| {});
+    let line = app.listeners.start_line();
+    app.say(&line);
+    assert_eq!(app.ended().0, Some(78), "{}", app.said());
+    assert!(app.said().contains("test build"), "{}", app.said());
+    assert_eq!(std::fs::read(desk.db()).unwrap(), before);
+}
+
 #[test]
 fn no_other_option_goes_with_it() {
     for option in [
@@ -944,4 +1029,348 @@ fn no_other_option_goes_with_it() {
             .assert()
             .code(1);
     }
+}
+
+/* ------------------------------- Several Macs ------------------------------- */
+
+const TOWER: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const LAPTOP: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+/// Say in this home folder which role the Mac has.
+fn mac_json(home: &TempDir, said: &Value) {
+    let folder = home.path().join(".millryte");
+    std::fs::create_dir_all(&folder).unwrap();
+    // Whole or not at all, as the app writes it.
+    std::fs::write(folder.join("new"), said.to_string()).unwrap();
+    std::fs::rename(folder.join("new"), folder.join("mac.json")).unwrap();
+}
+
+fn records(id: &str, name: &str) -> Value {
+    json!({ "format": 1, "role": "records", "id": id, "name": name, "macs": [] })
+}
+
+fn joined() -> Value {
+    json!({ "format": 1, "role": "joined", "id": LAPTOP, "name": "Laptop",
+            "records": { "id": TOWER, "name": "Tower" }, "macs": [] })
+}
+
+/// Started as this Mac, or without saying which.
+fn start_on(desk: &Desk, home: &Arc<TempDir>, mac: Value, changes: bool) -> App {
+    start_with(
+        desk,
+        home.clone(),
+        |_| {},
+        |line| {
+            line["mac"] = mac;
+            line["changes"] = json!(changes);
+        },
+    )
+}
+
+/// What `macs` holds, without opening the store in a way that writes.
+fn macs(desk: &Desk) -> Vec<(String, String, bool)> {
+    let store = rusqlite::Connection::open(desk.db()).unwrap();
+    let mut rows = store
+        .prepare("SELECT id, name, has_unnamed_rows FROM macs ORDER BY id")
+        .unwrap();
+    let found = rows
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap();
+    found.map(Result::unwrap).collect()
+}
+
+#[test]
+fn a_mac_that_was_never_joined_notes_nothing_and_health_does_not_mention_macs() {
+    let desk = Desk::new();
+    let app = start(&desk);
+    assert_eq!(app.health().1.get("old_rows_mac"), None);
+    assert!(macs(&desk).is_empty());
+}
+
+#[test]
+fn the_mac_of_the_old_rows_is_noted_before_health_first_answers() {
+    let desk = Desk::new();
+    let home = home();
+    mac_json(&home, &records(TOWER, "Tower"));
+    let app = start_on(
+        &desk,
+        &home,
+        json!({ "id": TOWER, "name": "Old name" }),
+        true,
+    );
+    assert_eq!(app.health().1["old_rows_mac"], TOWER);
+    // The name in mac.json is newer than the one in the start line.
+    assert_eq!(
+        macs(&desk),
+        [(TOWER.to_string(), "Tower".to_string(), true)]
+    );
+}
+
+#[test]
+fn without_changes_nothing_is_noted_until_the_app_switches_them_on() {
+    let desk = Desk::new();
+    let home = home();
+    mac_json(&home, &records(TOWER, "Tower"));
+    let mut app = start_on(&desk, &home, json!({ "id": TOWER, "name": "Tower" }), false);
+    app.ask(0, "GET", "/api/v1/inbox", "");
+    let health = app.health().1;
+    assert!(health.as_object().unwrap().contains_key("old_rows_mac"));
+    assert_eq!(health["old_rows_mac"], Value::Null);
+    assert!(macs(&desk).is_empty(), "nothing was written");
+
+    app.say(&json!({ "changes": true }));
+    eventually("it is noted without any use", || macs(&desk).len() == 1);
+    assert_eq!(app.health().1["old_rows_mac"], TOWER);
+}
+
+/// The log names what failed, and the other one is done all the same.
+#[test]
+fn a_mac_that_cannot_be_noted_does_not_keep_half_made_copies() {
+    let desk = Desk::new();
+    drop(desk.store());
+    rusqlite::Connection::open(desk.db())
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER full BEFORE INSERT ON macs
+             BEGIN SELECT RAISE(ABORT, 'the disk is full'); END",
+        )
+        .unwrap();
+    let half = desk.dir().join("evidence-files/half");
+    std::fs::create_dir_all(&half).unwrap();
+    std::fs::write(half.with_extension("unfinished"), "review-desk.db").unwrap();
+    let home = home();
+    mac_json(&home, &records(TOWER, "Tower"));
+    let app = start_on(&desk, &home, json!({ "id": TOWER, "name": "Tower" }), true);
+    assert!(!half.exists());
+    let said = app.said();
+    assert!(said.contains("the Mac was not noted: "), "{said}");
+    assert!(!said.contains("copies of evidence files"), "{said}");
+}
+
+#[test]
+fn a_start_line_for_another_mac_or_a_malformed_one_opens_no_store() {
+    let ends = |said: Option<Value>, mac: Value| {
+        let desk = Desk::new();
+        let home = home();
+        if let Some(said) = said {
+            mac_json(&home, &said);
+        }
+        let mut app = launch(&desk, home, |_| {});
+        let mut line = app.listeners.start_line();
+        line["mac"] = mac;
+        app.say_if_it_still_runs(&line);
+        let code = app.ended().0;
+        assert!(!desk.db().exists(), "a store was made");
+        code
+    };
+    let tower = || json!({ "id": TOWER, "name": "Tower" });
+    assert_eq!(ends(Some(records(LAPTOP, "Laptop")), tower()), Some(78));
+    assert_eq!(ends(Some(joined()), tower()), Some(78));
+    assert_eq!(ends(Some(json!({ "format": 2 })), tower()), Some(78));
+    assert_eq!(ends(None, tower()), Some(78), "nothing to compare with");
+    // Also when the line does not name a Mac at all.
+    assert_eq!(ends(Some(joined()), Value::Null), Some(78));
+    for id in ["x", "", &TOWER[1..], &TOWER.to_uppercase()] {
+        let named = json!({ "id": id, "name": "Tower" });
+        assert_eq!(ends(Some(records(TOWER, "Tower")), named), Some(64), "{id}");
+    }
+}
+
+#[test]
+fn a_running_server_whose_mac_is_another_one_now_answers_nothing_but_503() {
+    for (mac, after) in [
+        (
+            json!({ "id": TOWER, "name": "Tower" }),
+            records(LAPTOP, "Laptop"),
+        ),
+        (json!({ "id": TOWER, "name": "Tower" }), joined()),
+        (json!({ "id": TOWER, "name": "Tower" }), json!("broken")),
+        // Started without a Mac in its line, and joined since.
+        (Value::Null, joined()),
+    ] {
+        let desk = Desk::new();
+        let home = home();
+        mac_json(&home, &records(TOWER, "Tower"));
+        let app = start_on(&desk, &home, mac, true);
+        let before = std::fs::read(desk.db()).unwrap();
+
+        mac_json(&home, &after);
+        for path in ["/health", "/", "/api/v1/inbox"] {
+            assert_eq!(
+                status(&app.ask(0, "GET", path, "")),
+                "503",
+                "{path} after {after}"
+            );
+        }
+        assert_eq!(
+            status(&app.ask(0, "POST", "/use", "{\"unsent\":true}")),
+            "503"
+        );
+        assert_eq!(std::fs::read(desk.db()).unwrap(), before, "after {after}");
+
+        mac_json(&home, &records(TOWER, "Tower"));
+        assert_eq!(app.health().0, "200", "it is this Mac again");
+    }
+}
+
+#[test]
+fn a_copy_in_safe_mode_starts_as_any_mac_and_reads_no_role() {
+    let desk = Desk::new();
+    drop(desk.store());
+    let home = home();
+    mac_json(&home, &joined());
+    let app = start_with(
+        &desk,
+        home,
+        |command| {
+            command.env("MILLRYTE_SAFE_MODE", "1");
+        },
+        |line| {
+            line["mac"] = json!({ "id": LAPTOP, "name": "Laptop" });
+            line["changes"] = json!(false);
+        },
+    );
+    let health = app.health().1;
+    assert!(health.as_object().unwrap().contains_key("old_rows_mac"));
+    assert_eq!(health["old_rows_mac"], Value::Null);
+    assert!(macs(&desk).is_empty());
+}
+
+/// **Without Macs it asks Allele as ever, and with them Millryte**, which is told the Mac. Both
+/// sockets are there each time. Only a test build can be pointed at them.
+#[cfg(feature = "fake-allele")]
+#[test]
+fn it_asks_millryte_about_sessions_only_where_macs_are_joined() {
+    for mac in [None, Some(TOWER)] {
+        let desk = Desk::new();
+        ask_a_question(&desk);
+        let home = home();
+        let (heard, asked) = std::sync::mpsc::channel();
+        for name in [".allele/control.sock", ".millryte/sessions.sock"] {
+            let socket = home.path().join(name);
+            std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+            let listener = UnixListener::bind(&socket).unwrap();
+            std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let heard = heard.clone();
+            thread::spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    let mut line = String::new();
+                    std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line)
+                        .unwrap();
+                    let _ = heard.send((name, serde_json::from_str::<Value>(&line).unwrap()));
+                    let state = json!({ "session_id": "session-1", "state": "running" });
+                    let _ = writeln!(
+                        &stream,
+                        "{}",
+                        json!({ "result": "status", "session": state })
+                    );
+                }
+            });
+        }
+        // The store in the home folder that the sockets are in.
+        std::os::unix::fs::symlink(desk.dir(), home.path().join(".review-desk")).unwrap();
+        if mac.is_some() {
+            mac_json(&home, &records(TOWER, "Tower"));
+        }
+        let said = mac.map_or(Value::Null, |id| json!({ "id": id, "name": "Tower" }));
+        let app = start_with(
+            &desk,
+            home.clone(),
+            |_| {},
+            |line| {
+                if mac.is_some() {
+                    line["mac"] = said;
+                }
+            },
+        );
+        let shown = body(&app.ask(0, "GET", "/api/v1/reviews/1/session", ""));
+        assert_eq!(shown["reading"]["status"], "running", "{shown}");
+        let (name, request) = asked.recv().unwrap();
+        match mac {
+            None => {
+                assert_eq!(name, ".allele/control.sock");
+                assert!(request.get("mac").is_none() && shown.get("session_mac").is_none());
+            }
+            Some(id) => {
+                assert_eq!(name, ".millryte/sessions.sock");
+                assert_eq!(request["mac"], id);
+                assert_eq!(shown["session_mac"], "Tower");
+            }
+        }
+    }
+}
+
+/// Millryte, or Allele where no Macs are joined, is asked for the store in the user's own home
+/// folder alone, also when the socket is there.
+#[cfg(feature = "fake-allele")]
+#[test]
+fn a_server_with_another_store_calls_neither_millryte_nor_allele() {
+    for (joined, own_store) in [(true, false), (true, true), (false, false), (false, true)] {
+        let desk = Desk::new();
+        ask_a_question(&desk);
+        let home = home();
+        if joined {
+            mac_json(&home, &records(TOWER, "Tower"));
+        }
+        if own_store {
+            std::os::unix::fs::symlink(desk.dir(), home.path().join(".review-desk")).unwrap();
+        }
+        let socket = home.path().join(match joined {
+            true => ".millryte/sessions.sock",
+            false => ".allele/control.sock",
+        });
+        std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+        let listener = UnixListener::bind(&socket).unwrap();
+        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let (heard, asked) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                // Hung up at once: being called is what counts.
+                let _ = heard.send(stream.is_ok());
+            }
+        });
+
+        let mac = match joined {
+            true => json!({ "id": TOWER, "name": "Tower" }),
+            false => Value::Null,
+        };
+        let app = start_on(&desk, &home, mac, joined);
+        // The page's answer comes after the server has asked, if it asks anybody.
+        let shown = body(&app.ask(0, "GET", "/api/v1/reviews/1/session", ""));
+        assert_eq!(asked.try_recv().is_ok(), own_store, "{joined}: {shown}");
+        assert_eq!(shown["reading"].is_null(), !own_store, "{shown}");
+    }
+}
+
+/// Whom to ask about sessions is chosen at the start. **A server from before Macs were joined
+/// would ask Allele here about a session on another Mac**, and hear that it is gone.
+#[test]
+fn a_server_from_before_macs_were_joined_answers_nothing_until_it_is_started_again() {
+    let desk = Desk::new();
+    let home = home();
+    let app = start_with(&desk, home.clone(), |_| {}, |_| {});
+    assert_eq!(app.health().0, "200");
+    mac_json(&home, &records(TOWER, "Tower"));
+    for path in ["/health", "/api/v1/inbox"] {
+        assert_eq!(status(&app.ask(0, "GET", path, "")), "503", "{path}");
+    }
+    assert!(macs(&desk).is_empty());
+    drop(app);
+    let app = start_with(&desk, home.clone(), |_| {}, |_| {});
+    assert_eq!(app.health().1["old_rows_mac"], TOWER);
+}
+
+/// The app starts this and only then says the first line. **In between the Mac may have been
+/// joined to another**, and then no store is opened.
+#[test]
+fn a_mac_that_is_joined_before_the_start_line_opens_no_store() {
+    let desk = Desk::new();
+    let home = home();
+    let mut app = launch(&desk, home.clone(), |_| {});
+    app.wait_until_it_reads();
+    mac_json(&home, &joined());
+    let line = app.listeners.start_line();
+    app.say(&line);
+    assert_eq!(app.ended().0, Some(78), "{}", app.said());
+    assert!(!desk.db().exists());
 }

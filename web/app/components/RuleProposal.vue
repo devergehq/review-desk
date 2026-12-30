@@ -21,6 +21,7 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{ promote: [], dismiss: [] }>()
+const mayNot = useNoSignOff()
 </script>
 
 <template>
@@ -70,7 +71,10 @@ const emit = defineEmits<{ promote: [], dismiss: [] }>()
       </p>
     </div>
 
-    <div class="actions">
+    <div
+      v-if="!mayNot"
+      class="actions"
+    >
       <DeskButton
         kind="primary"
         arrow

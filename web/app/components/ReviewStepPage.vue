@@ -119,6 +119,14 @@ const stepName = computed(() => layerLabel(props.step))
         />
 
         <!--
+        Which dispatcher has the review. Draws nothing when none took it. Keyed as above.
+      -->
+        <TakenBy
+          :key="`taken-${detail.review.id}`"
+          :detail="detail"
+        />
+
+        <!--
         **The conversation with that session sits in the shell's right-hand column**, not
         here: DEV-1333 moved it out of the fold under the strip. The page draws it because
         the page holds the review, the step and the tab; the layout holds the column, so it

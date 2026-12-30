@@ -1269,8 +1269,10 @@ fn drafts_and_posts_survive_the_step_for_self_reviews() {
 
     let before = (every_value(), rows(schema));
 
-    let store = Store::open(&path).expect("the step runs");
+    // This step alone: a later one adds tables.
+    drop(Store::open_at_version(&path, 36).expect("the step runs"));
     assert_eq!((every_value(), rows(schema)), before);
+    let store = Store::open(&path).expect("and the later ones");
     assert!(rows("PRAGMA foreign_key_check").is_empty());
 
     let conn = rusqlite::Connection::open(&path).unwrap();

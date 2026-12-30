@@ -1,4 +1,4 @@
-//! Every one of the contract's forty operations is routed and answers.
+//! Every one of the contract's forty-one operations is routed and answers.
 //!
 //! This walks `Operation::ALL` rather than listing routes by hand, so an operation added
 //! to the contract and not to the server fails here instead of 404ing in a browser.
@@ -10,13 +10,14 @@ use std::collections::BTreeSet;
 use review_desk_server::route::Operation;
 use serde_json::Value;
 
-/// The forty operations. DEV-1346 added the thirty-first, `signIn`; DEV-1334 the
+/// The forty-one operations. DEV-1346 added the thirty-first, `signIn`; DEV-1334 the
 /// thirty-second and thirty-third, `addFinding` and `dismissSuggestion`; DEV-1550 the
 /// three evidence reads; DEV-1682 the thirty-seventh, `getDeveloper`; DEV-1776 the next two,
-/// `getDraftVersions` and `bringBackDraft`; DEV-2124 the last, `getWhosePullRequest`.
+/// `getDraftVersions` and `bringBackDraft`; DEV-2002
+/// `releaseReview`; DEV-2124 the last, `getWhosePullRequest`.
 #[test]
-fn the_contract_has_forty_operations() {
-    assert_eq!(Operation::ALL.len(), 40);
+fn the_contract_has_forty_one_operations() {
+    assert_eq!(Operation::ALL.len(), 41);
 }
 
 /// The contract's own `paths` and this crate's `Operation` name the same set.
@@ -173,6 +174,7 @@ fn an_unknown_review_is_not_found_on_every_operation_that_names_one() {
             Some(r#"{"reason":"the pull request was closed unmerged"}"#),
         ),
         ("POST", "/reviews/9001/restore", None),
+        ("POST", "/reviews/9001/release", Some(r#"{"taking_id":1}"#)),
         ("DELETE", "/reviews/9001", None),
     ];
 
@@ -338,6 +340,20 @@ pub fn call(
                 .dismiss_review(seeded.review_id, "the pull request was closed unmerged")
                 .expect("dismiss it so there is something to restore");
             path.to_string()
+        }
+        // Taken first, because there is nothing to release otherwise.
+        Operation::ReleaseReview { .. } => {
+            let caller = review_desk_store::Caller {
+                session: Some("s-1".to_string()),
+                ..Default::default()
+            };
+            let taken = harness
+                .store
+                .take_review(seeded.review_id, &caller, &Default::default(), None)
+                .expect("take it so there is something to release")
+                .taken;
+            let body = serde_json::json!({ "taking_id": taken.id }).to_string();
+            return harness.api(method, path, Some(&body));
         }
         // An extra unposted round holding nothing, which is the only thing a fold is for.
         // Written through `create_review` because `open_review` cannot make one any more —

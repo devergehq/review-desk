@@ -139,6 +139,13 @@ pub fn run_apart(cli: &Cli) -> Option<std::process::ExitCode> {
     }
 }
 
+impl Cli {
+    /// Whether this serves the agent tools rather than being one command.
+    pub fn is_agent_tools(&self) -> bool {
+        matches!(self.command, Command::Mcp)
+    }
+}
+
 /// Run whatever was asked for, and hand back what it has to say.
 pub fn run(cli: &Cli) -> Result<Report> {
     match &cli.command {

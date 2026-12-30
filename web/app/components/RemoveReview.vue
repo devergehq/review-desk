@@ -40,6 +40,7 @@ import type { ReviewDetail } from '~/types/desk'
 const props = defineProps<{ detail: ReviewDetail }>()
 
 const desk = useReviewDesk()
+const mayNot = useNoSignOff()
 
 /** Which control is open: the reason box, the delete confirmation, or neither. */
 const asking = ref<'dismiss' | 'delete' | null>(null)
@@ -182,7 +183,9 @@ async function remove() {
       </p>
 
       <div class="controls">
+        <SignOffWhy v-if="mayNot" />
         <DeskButton
+          v-else
           kind="secondary"
           :working="working"
           working-label="Bringing it back"
@@ -216,7 +219,9 @@ async function remove() {
         v-if="asking === null"
         class="controls"
       >
+        <SignOffWhy v-if="mayNot" />
         <DeskButton
+          v-else
           kind="secondary"
           @click="asking = 'dismiss'; said = null"
         >
@@ -240,7 +245,14 @@ async function remove() {
       something, the card says what, which is the same sentence the API's refusal carries.
     -->
     <div class="delete">
-      <template v-if="neverStarted">
+      <p
+        v-if="neverStarted && detail.taken"
+        class="rd-note rd-measure"
+      >
+        <strong>This review is taken on {{ detail.taken.mac_name }}.</strong>
+        Release it before you delete it.
+      </p>
+      <template v-else-if="neverStarted">
         <p
           v-if="!claimed"
           class="rd-note rd-measure"
@@ -261,7 +273,7 @@ async function remove() {
         </p>
 
         <div
-          v-if="asking === null"
+          v-if="asking === null && !mayNot"
           class="controls"
         >
           <DeskButton
@@ -281,7 +293,9 @@ async function remove() {
               A session is still at work on it.
             </template>
           </p>
+          <SignOffWhy v-if="mayNot" />
           <DeskButton
+            v-else
             kind="primary"
             :working="working"
             working-label="Deleting"

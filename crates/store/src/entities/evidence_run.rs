@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::caller::Caller;
 use crate::error::{Result, StoreError};
 use crate::evidence::{check_schema, count, find_secrets, named_files, SCHEMA_ID};
 use crate::model::{string_enum, Timestamp};
@@ -173,6 +174,18 @@ impl Store {
     /// there does not refuse the run: [`Store::evidence_files`] names it. **Unless the same run
     /// has a copy of it from before**: that may be the only one left, so nothing is replaced.
     pub fn put_evidence_run(&self, review_id: i64, new: &NewEvidenceRun) -> Result<EvidenceRun> {
+        self.put_evidence_run_from(review_id, new, &Caller::default())
+    }
+
+    /// The same for a call from any Mac. **A run from another Mac is recorded with all of its
+    /// files or not at all.** Only what was sent is here, so a file that is not may be one that
+    /// did not arrive, and that must never look like one that did not exist.
+    pub fn put_evidence_run_from(
+        &self,
+        review_id: i64,
+        new: &NewEvidenceRun,
+        caller: &Caller,
+    ) -> Result<EvidenceRun> {
         let document: Value = serde_json::from_str(&new.document).map_err(|error| {
             StoreError::NotTheEvidenceContract {
                 at: "$".to_string(),
@@ -266,6 +279,19 @@ impl Store {
             &named_files(&document),
             changed,
         )?;
+        if caller.mac.as_ref().is_some_and(|mac| !mac.here) {
+            let lost = |file: &&EvidenceFile| file.state == EvidenceFileState::NotKept;
+            if let Some(file) = files.iter().find(lost) {
+                return Err(StoreError::InvalidValue {
+                    field: "dir",
+                    value: file.path.clone(),
+                    expected: format!(
+                        "a file in the run's folder, which the document names ({})",
+                        file.why.as_deref().unwrap_or(NOT_THERE)
+                    ),
+                });
+            }
+        }
         if let Some(old) = &replaced {
             let copy = self.evidence_dir(old);
             let lost = only_in(&copy, &files)?;

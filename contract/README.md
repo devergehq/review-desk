@@ -5,7 +5,7 @@ holds no implementation of either.
 
 | File | What it is |
 |---|---|
-| `openapi.yaml` | OpenAPI 3.1 for the local JSON API. 36 operations. |
+| `openapi.yaml` | OpenAPI 3.1 for the local JSON API. 41 operations. |
 | `evidence-run.v1.schema.json` | Locus's `evidence-run/v1`, vendored. Never edited here: see below. |
 | `examples/` | One example response per endpoint, one request body per write, and the error shape. A `.<variant>.` form adds a second shape where one example cannot show an optional field both present and absent. `getReview.response.round-two.json` is the second round of the same pull request as the canonical one. |
 | `validate-examples.mjs` | Checks every example against its schema, and fails when an endpoint has no example. |
@@ -865,6 +865,7 @@ and the screen renders the ones that are present.
 | Rules | "Keep 60 more days" | `POST /rules/{ruleId}/defer` |
 | Reviews | repository picker, "In play" / "Dismissed" / "Finished" / "Everything" | `GET /reviews?repo=&show=` |
 | Understand | "Dismiss this review", with a reason | `POST /reviews/{reviewId}/dismiss` |
+| Every review tab | "Release it", on a review that a dispatcher took | `POST /reviews/{reviewId}/release` |
 | Understand | "Bring it back" | `POST /reviews/{reviewId}/restore` |
 | Understand | "Delete it" → "Delete it for good" | `DELETE /reviews/{reviewId}`, offered only for a review holding nothing: no brief, no findings, no draft, and no review posted on GitHub |
 | Reviews | "Tidy the duplicate rounds" | `GET /duplicate-rounds`, which decides nothing — it shows each pull request's extra unposted rounds and what would happen to each |

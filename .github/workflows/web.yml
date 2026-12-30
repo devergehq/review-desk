@@ -19,6 +19,8 @@ on:
       # The dashboard's types are generated from the contract and a test regenerates them
       # to compare, so a contract change can fail this workflow without touching `web/`.
       - 'contract/openapi.yaml'
+      # A test compares the page's buttons with the changes the server names here.
+      - 'crates/server/src/route.rs'
       - '.github/workflows/web.yml'
   workflow_dispatch:
 

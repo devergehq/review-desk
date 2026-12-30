@@ -1,10 +1,10 @@
 //! What each tool does: the same functions as the commands, with lists.
 
 use review_desk_store::{
-    DecidedBy, DiffAtHead, Disposition, DraftLint, DraftStatus, Finding, FindingCarry, NewBrief,
-    NewDraft, NewDraftSection, NewFinding, NewLayerFact, PostBasis, Review, ReviewFacts,
+    Caller, DecidedBy, DiffAtHead, Disposition, DraftLint, DraftStatus, Finding, FindingCarry,
+    NewBrief, NewDraft, NewDraftSection, NewFinding, NewLayerFact, PostBasis, Review, ReviewFacts,
     ReviewLayerName, ReviewLayerState, ReviewLinks, RoundStatus, SessionReply, Store, StoreError,
-    WorkFilter,
+    WorkFilter, WorkItem,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -127,8 +127,7 @@ fn find(store: &Store, given: &Value) -> Result<Value> {
                 review_id: None,
                 repo,
             })?;
-            let mut found =
-                json!({ "work": waiting.iter().map(work::document).collect::<Vec<_>>() });
+            let mut found = json!({ "work": at_work(store, &waiting)? });
             if waiting.is_empty() {
                 found["note"] = json!(format!(
                     "No review{place} is waiting for an agent. {LEFT_OUT}"
@@ -137,6 +136,19 @@ fn find(store: &Store, given: &Value) -> Result<Value> {
             Ok(found)
         }
     }
+}
+
+/// The items, each with the Mac its session is on where Macs are joined.
+fn at_work(store: &Store, items: &[WorkItem]) -> Result<Vec<Value>> {
+    let caller = Caller::of_this_command(None)?;
+    items
+        .iter()
+        .map(|item| {
+            let mut document = work::document(item);
+            work::say_where_the_session_is(store, item.review.id, &caller, &mut document)?;
+            Ok(document)
+        })
+        .collect()
 }
 
 fn read(store: &Store, given: &Value) -> Result<Value> {
@@ -287,23 +299,27 @@ fn summary(store: &Store, review: &Review) -> Result<Value> {
         .unread_messages(Some(id))?
         .iter()
         .map(|message| {
-            json!({
+            let mut short = json!({
                 "message": message.seq,
                 "step": message.step,
                 "kind": message.kind,
                 "body": clipped(&message.body),
-            })
+            });
+            message::mark_no_approval(message, &mut short);
+            short
         })
         .collect();
-    Ok(json!({
+    let mut summary = json!({
         "review": review,
         "brief": brief,
         "draft": draft,
         "steps": store.list_review_layers(id)?,
         "findings": shortened(store, &store.list_findings(id)?)?,
         "unread_messages": unread,
-        "work": waiting.iter().map(work::document).collect::<Vec<_>>(),
-    }))
+        "work": at_work(store, &waiting)?,
+    });
+    work::say_where_the_session_is(store, id, &Caller::of_this_command(None)?, &mut summary)?;
+    Ok(summary)
 }
 
 // -- writing -----------------------------------------------------------------------
@@ -318,8 +334,7 @@ fn open(store: &Store, given: &Value) -> Result<Value> {
     };
     let links = ReviewLinks {
         ledger_id: text(given, "ledger"),
-        session_id: text(given, "session"),
-        ..Default::default()
+        ..review::links_to(text(given, "session"))?
     };
     let repo = text(given, "repo").unwrap_or_default();
     let head = text(given, "head").unwrap_or_default();
@@ -749,6 +764,12 @@ fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
              them that the draft waits.",
             why.trim_end().trim_end_matches('.')
         ),
+        CliError::NotSignedOff => format!(
+            "The user has not approved the draft of review {id}, and the Mac you are on may not \
+             sign off. From there nothing is posted without their approval, not even a review of \
+             their own pull request. Nothing was posted. Only they can approve it, on the page: \
+             tell them that it waits."
+        ),
         CliError::NotOwnAnyMore => format!(
             "GitHub no longer says that the account that posts opened this pull request. So \
              review {id} is one of somebody else's and needs the user's approval. Nothing was \
@@ -794,10 +815,15 @@ fn not_posted(store: &Store, id: i64, error: &CliError) -> String {
                         "The draft of review {id} is not finished. Nothing was posted. Finish it."
                     ),
                 };
-                format!(
-                    "{why} If it is somebody else's pull request, the user has to approve it \
-                     after that."
-                )
+                // From a Mac that may not sign off, whose it is makes no difference.
+                let always = Caller::of_this_command(None).is_ok_and(|c| !c.may_sign_off());
+                match always {
+                    true => format!("{why} The user has to approve it after that."),
+                    false => format!(
+                        "{why} If it is somebody else's pull request, the user has to approve \
+                         it after that."
+                    ),
+                }
             }
             DraftStatus::Ready => {
                 let taken_off = store

@@ -29,6 +29,10 @@
 //! fifteen seconds a prompt may take ([`crate::allele::PROMPT_TIMEOUT`]) is never spent on a
 //! request someone is waiting for.
 //!
+//! **Where Macs are joined, each Mac has a thread of its own** ([`Lane`]), so that one that is
+//! slow does not hold up the questions for the others. The notice is written down before it is
+//! sent, and what the answer means for it is in [`Handover::send_notice`].
+//!
 //! What Allele answers decides what happens next ([`Handed`]): `prompted`, and any answer
 //! after the prompt was sent that does not say it was not delivered, is recorded;
 //! a busy session is tried again on the next sweep; a session waiting on a person, or one
@@ -40,16 +44,18 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::io::Write;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use review_desk_store::{Handover as Candidate, ReviewTab};
+use review_desk_store::{Handover as Candidate, MacName, Notice, NoticeEnd, ReviewTab};
 
-use crate::allele::{Allele, Handed};
+use crate::allele::{Allele, Handed, SessionStatus};
 use crate::shared::Shared;
 use crate::store::Records;
+use crate::this_mac::ThisMac;
 
 /// How often the sweep looks for a question to hand over again.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(15);
@@ -175,12 +181,48 @@ pub struct Handover {
     allele: Allele,
     say: Say,
     shared: Shared,
+    this_mac: ThisMac,
     /// Sessions Allele refused for a reason a retry will not change, each with the state
     /// Allele reported for it at the time. Nothing is recorded about them; a session leaves
     /// this once Allele reports any other state for it.
     held: HashMap<String, Option<String>>,
     /// Whether this server has said that its Allele has no `sessions_prompt`.
     said_older: bool,
+    /// One for each Mac with a question, by its id. Empty while no Macs are joined.
+    lanes: HashMap<String, Lane>,
+}
+
+/// The questions for the sessions of one Mac, asked one after the other on their own thread.
+/// It ends when this is dropped, after what it is asking just then. **Nobody waits for it**: a
+/// notice whose answer is not read stays open, and is asked about again.
+#[derive(Debug)]
+struct Lane {
+    sender: Sender<(i64, i64)>,
+    /// How many it has not finished. A sweep leaves out a Mac that is still busy with some.
+    waiting: Arc<AtomicUsize>,
+}
+
+impl Lane {
+    fn start(mut sending: Handover) -> Self {
+        let (sender, receiver) = mpsc::channel::<(i64, i64)>();
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let left = Arc::clone(&waiting);
+        thread::Builder::new()
+            .name("review-desk-notices".to_string())
+            .spawn(move || {
+                while let Ok((review_id, seq)) = receiver.recv() {
+                    sending.offer(review_id, seq);
+                    left.fetch_sub(1, Ordering::SeqCst);
+                }
+            })
+            .expect("spawning a thread for the notices of a Mac");
+        Lane { sender, waiting }
+    }
+
+    fn ask(&self, review_id: i64, seq: i64) {
+        self.waiting.fetch_add(1, Ordering::SeqCst);
+        let _ = self.sender.send((review_id, seq));
+    }
 }
 
 impl Handover {
@@ -190,9 +232,45 @@ impl Handover {
             allele,
             say,
             shared: Shared::default(),
+            this_mac: ThisMac::default(),
             held: HashMap::new(),
             said_older: false,
+            lanes: HashMap::new(),
         }
+    }
+
+    /// Give a question to the thread of its Mac.
+    fn give_to_its_mac(&mut self, review_id: i64, seq: i64) {
+        let Ok(Some(Candidate { mac: Some(mac), .. })) =
+            self.records.message_to_hand_over(review_id, seq)
+        else {
+            // Not noted yet which Mac the old rows belong to, or nothing to hand over.
+            return;
+        };
+        let lane = self.lanes.entry(mac.id).or_insert_with(|| {
+            Lane::start(
+                Handover::new(self.records.clone(), self.allele.clone(), self.say.clone())
+                    .heeding(self.shared.clone())
+                    .on_the_mac(self.this_mac.clone()),
+            )
+        });
+        lane.ask(review_id, seq);
+    }
+
+    /// Hand nothing over, and write nothing, once the records are not on this Mac any more.
+    pub fn on_the_mac(mut self, this_mac: ThisMac) -> Self {
+        self.this_mac = this_mac;
+        self
+    }
+
+    /// Whether something may be sent and written now: no update is running, the server is not
+    /// stopping, and the records are still here.
+    fn may_start(&self) -> bool {
+        self.shared.may_start_work() && self.is_the_right_mac()
+    }
+
+    fn is_the_right_mac(&self) -> bool {
+        self.this_mac.records_mac().is_ok()
     }
 
     /// Hand nothing over while this says that nothing may start.
@@ -225,7 +303,7 @@ impl Handover {
         loop {
             let wait = next_sweep.saturating_duration_since(Instant::now());
             match receiver.recv_timeout(wait) {
-                Ok(Nudge::Asked { review_id, seq }) => self.offer(review_id, seq),
+                Ok(Nudge::Asked { review_id, seq }) => self.asked(review_id, seq),
                 Ok(Nudge::Stop) | Err(RecvTimeoutError::Disconnected) => return,
                 Err(RecvTimeoutError::Timeout) => {
                     if self.sweep_listening(receiver) == Heard::Stop {
@@ -254,12 +332,24 @@ impl Handover {
         let Ok(candidates) = self.records.messages_to_hand_over() else {
             return Heard::Nothing;
         };
+        // Decided for each Mac before any is given one, or it would only ever get its first.
+        let busy: Vec<String> = self
+            .lanes
+            .iter()
+            .filter(|(_, lane)| lane.waiting.load(Ordering::SeqCst) > 0)
+            .map(|(mac, _)| mac.clone())
+            .collect();
         for candidate in candidates {
             if self.answer_nudges(receiver) == Heard::Stop {
                 return Heard::Stop;
             }
-            // Asked again, under the rule, because the one before may have changed it.
-            self.offer(candidate.message.review_id, candidate.message.seq);
+            let (review_id, seq) = (candidate.message.review_id, candidate.message.seq);
+            if !self.allele.is_across_macs() {
+                // Asked again, under the rule, because the one before may have changed it.
+                self.offer(review_id, seq);
+            } else if candidate.mac.is_some_and(|mac| !busy.contains(&mac.id)) {
+                self.asked(review_id, seq);
+            }
         }
         self.answer_nudges(receiver)
     }
@@ -268,39 +358,60 @@ impl Handover {
     fn answer_nudges(&mut self, receiver: &Receiver<Nudge>) -> Heard {
         loop {
             match receiver.try_recv() {
-                Ok(Nudge::Asked { review_id, seq }) => self.offer(review_id, seq),
+                Ok(Nudge::Asked { review_id, seq }) => self.asked(review_id, seq),
                 Ok(Nudge::Stop) | Err(TryRecvError::Disconnected) => return Heard::Stop,
                 Err(TryRecvError::Empty) => return Heard::Nothing,
             }
         }
     }
 
+    /// Hand over a question here, or leave it to the thread of its Mac.
+    fn asked(&mut self, review_id: i64, seq: i64) {
+        if self.allele.is_across_macs() {
+            self.give_to_its_mac(review_id, seq);
+        } else {
+            self.offer(review_id, seq);
+        }
+    }
+
     /// Hand over one question, if the record says it may be handed over now.
     pub fn offer(&mut self, review_id: i64, seq: i64) {
-        // An update is running, or the server is stopping. The question stays unread, and
+        // An update is running, the server is stopping, or another Mac has the records. The question stays unread, and
         // the next sweep finds it.
-        if !self.shared.may_start_work() {
+        if !self.may_start() {
             return;
         }
-        // No Allele here: nothing is attempted, and nothing is said.
-        if !self.allele.socket().is_some_and(|socket| socket.exists()) {
+        // No Allele here: nothing is attempted, and nothing is said. Millryte is asked in any
+        // case, and what cannot be asked waits.
+        if !self.allele.is_across_macs()
+            && !self.allele.socket().is_some_and(|socket| socket.exists())
+        {
             return;
         }
         let Ok(Some(candidate)) = self.records.message_to_hand_over(review_id, seq) else {
             return;
         };
-        if self.still_held(&candidate.session_id) {
+        if self.still_held(&candidate.session_id, candidate.mac.as_ref()) {
             return;
         }
-        self.hand_over(&candidate);
+        // Asking may have taken seconds, and all that may have changed in them. A notice written
+        // and typed now would be missing from a copy of the store, and be typed again.
+        if !self.may_start() {
+            return;
+        }
+        if self.allele.is_across_macs() {
+            self.send_notice(&candidate);
+        } else {
+            self.hand_over(&candidate);
+        }
     }
 
     /// Whether the session is held, after asking Allele whether its state has moved on.
-    fn still_held(&mut self, session_id: &str) -> bool {
+    fn still_held(&mut self, session_id: &str, mac: Option<&MacName>) -> bool {
         let Some(held) = self.held.get(session_id) else {
             return false;
         };
-        let now = self.state_of(session_id);
+        let now = self.state_of(session_id, mac);
         if &now == held {
             return true;
         }
@@ -308,9 +419,9 @@ impl Handover {
         false
     }
 
-    fn state_of(&self, session_id: &str) -> Option<String> {
+    fn state_of(&self, session_id: &str, mac: Option<&MacName>) -> Option<String> {
         self.allele
-            .read(session_id)
+            .read(session_id, mac)
             .and_then(|reading| reading.allele_state)
     }
 
@@ -324,10 +435,13 @@ impl Handover {
             // An uncertain answer is recorded too: the notice may be in front of the
             // session, so the two minutes and the three times apply to it (review, F1).
             Handed::Prompted | Handed::Uncertain(_) => {
+                if !self.is_the_right_mac() {
+                    return;
+                }
                 let _ = self.records.record_handover(message.review_id, message.seq);
             }
             Handed::AwaitingPerson | Handed::NotLive(_) => {
-                let state = self.state_of(&candidate.session_id);
+                let state = self.state_of(&candidate.session_id, None);
                 self.held.insert(candidate.session_id.clone(), state);
             }
             Handed::OlderAllele(why) => {
@@ -339,8 +453,70 @@ impl Handover {
                     ));
                 }
             }
-            Handed::Busy | Handed::Unreachable(_) | Handed::Refused(_) => {}
+            Handed::Busy
+            | Handed::Unreachable(_)
+            | Handed::Refused(_)
+            | Handed::NotKnown(_)
+            | Handed::MacLeft => {}
         }
+    }
+
+    /// The same through Millryte, for a session on any Mac.
+    ///
+    /// The notice is written down before it is sent and stays open until the answer says what
+    /// became of it. So every way out of here that does not end it sends **the same id and the
+    /// same text** next time: nothing is typed twice, and a Mac that is away gets it later.
+    fn send_notice(&mut self, candidate: &Candidate) {
+        // Not noted yet which Mac the old rows belong to. The next sweep asks again.
+        let Some(mac) = &candidate.mac else {
+            return;
+        };
+        let message = &candidate.message;
+        let text = notice(message.review_id, message.seq, message.about.tab);
+        let Ok(notice) = self.records.notice_for(candidate, &mac.id, &text) else {
+            return;
+        };
+        match self.allele.send(&notice) {
+            Handed::Prompted => self.end(&notice, NoticeEnd::Delivered),
+            Handed::Uncertain(_) => self.end(&notice, NoticeEnd::Unconfirmed),
+            Handed::MacLeft => self.end(&notice, NoticeEnd::Dropped),
+            Handed::NotLive(_) => match self.allele.read(&notice.session_id, Some(mac)) {
+                // Suspended sessions run again, and the ended ones do not.
+                Some(now)
+                    if now.status == SessionStatus::Gone
+                        && now.allele_state.as_deref() != Some("suspended") =>
+                {
+                    self.end(&notice, NoticeEnd::Dropped);
+                }
+                Some(now) if now.allele_state.is_some() => {
+                    self.held
+                        .insert(notice.session_id.clone(), now.allele_state);
+                }
+                _ => {}
+            },
+            Handed::AwaitingPerson => {
+                let state = self.state_of(&notice.session_id, Some(mac));
+                if state.is_some() {
+                    self.held.insert(notice.session_id.clone(), state);
+                }
+            }
+            Handed::Busy
+            | Handed::Unreachable(_)
+            | Handed::NotKnown(_)
+            | Handed::Refused(_)
+            | Handed::OlderAllele(_) => {}
+        }
+    }
+
+    /// If it cannot be written, the notice stays open and is asked about again. **So it is not
+    /// written while no changes are taken, or once another Mac has the records**: an answer may
+    /// come a minute after that began. The Mac with the records then asks with the same id, and
+    /// hears that it was typed.
+    fn end(&self, notice: &Notice, end: NoticeEnd) {
+        if !self.shared.changes() || !self.is_the_right_mac() {
+            return;
+        }
+        let _ = self.records.end_notice(notice, end);
     }
 }
 

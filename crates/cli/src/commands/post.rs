@@ -29,7 +29,8 @@
 //! feedback to themselves and GitHub takes nothing but a comment there. GitHub alone says that
 //! it is one: the account that `gh` posts as opened the pull request. That is asked before the
 //! attempt and once more directly before the send, and any doubt means somebody else's. No
-//! argument, and nothing that is stored, can say it.
+//! argument, and nothing that is stored, can say it. **Where Macs are joined, one that may not
+//! sign off cannot post it like this either**: it posts what the user signed off and nothing else.
 //!
 //! **It signs nothing off.** The draft was approved in the dashboard before this ran, and
 //! `crates/cli/tests/signoff.rs` still holds that line over this file.
@@ -46,8 +47,8 @@ use review_desk_harvest::{GitHub, HarvestError};
 use review_desk_server::allele::GoAhead;
 use review_desk_server::Allele;
 use review_desk_store::{
-    same_commit, tag, DraftStatus, HeadUpdateKind, PendingPost, PostBasis, PostRequest, PostedTag,
-    Review, Store, StoreError,
+    same_commit, tag, Caller, DraftStatus, HeadUpdateKind, PendingPost, PostBasis, PostRequest,
+    PostedTag, Review, Store, StoreError,
 };
 use serde_json::json;
 
@@ -191,14 +192,35 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
     // this at another one: the session whose word is being checked would be choosing who
     // checks it. `own_socket` reads the passwd entry, and `verify_go_ahead` also refuses a
     // socket that is not the owner's alone (0600).
-    let allele = Allele::own_socket().map_or_else(Allele::none, Allele::at);
+    //
+    // **Where Macs are joined, Millryte asks the Mac that the session is on.** The post has to
+    // come from that Mac too, and a yes from one that may not sign off is no go-ahead of the
+    // developer's: whatever is typed there counts as the weaker label.
+    let caller = Caller::of_this_command(None)?;
+    let mac = store.session_mac(id)?;
+    let allele = match &caller.mac {
+        Some(_) => Allele::millryte_socket().map_or_else(Allele::none, Allele::across_macs),
+        None => Allele::own_socket().map_or_else(Allele::none, Allele::at),
+    };
+    let elsewhere = caller
+        .mac
+        .as_ref()
+        .is_some_and(|calling| mac.as_ref().map(|mac| &mac.id) != Some(&calling.id));
     let (basis, basis_because) = match line.as_deref().map(str::trim) {
         None | Some("") => (PostBasis::Desk, "no go-ahead line was given".to_string()),
         Some(_) if review.session_id.as_deref() != Some(session.trim()) => (
             PostBasis::Desk,
             "the session posting is not the session this review is linked to".to_string(),
         ),
-        Some(text) => match allele.verify_go_ahead(&session, text, at) {
+        Some(_) if elsewhere => (
+            PostBasis::Desk,
+            "the session this review is linked to is on another Mac than this one".to_string(),
+        ),
+        Some(_) if !caller.may_sign_off() => (
+            PostBasis::Desk,
+            "the Mac this was typed on may not sign off".to_string(),
+        ),
+        Some(text) => match allele.verify_go_ahead(&session, mac.as_ref(), text, at) {
             GoAhead::Typed => (PostBasis::Typed, "Allele saw it typed".to_string()),
             GoAhead::Unconfirmed(why) => (PostBasis::Desk, why),
         },
@@ -238,6 +260,17 @@ pub(crate) fn post(store: &Store, id: i64, brought: Brought) -> Result<Done> {
     // **Asked only of a draft that could go out.** Whatever else it is, the store refuses it.
     let status = store.find_draft(id)?.map(|draft| draft.status);
     let own = match status {
+        // **A Mac that may not sign off sends only what the user signed off**, also on their own
+        // pull request. GitHub is not asked, and the store is told that it is somebody else's:
+        // so an approval that is taken off in this moment does not turn it into a self-review.
+        _ if !caller.may_sign_off() => {
+            if status == Some(DraftStatus::Ready) {
+                // What is up already, or may be, is told first.
+                store.refuse_if_sent(id)?;
+                return Err(CliError::NotSignedOff);
+            }
+            false
+        }
         Some(DraftStatus::Ready | DraftStatus::Approved) => {
             match gh.whose(&review.repo, review.pr) {
                 Ok(whose) => whose.is_own(),
@@ -371,7 +404,7 @@ fn last_look(
         Err(error) => {
             let why = format!("{}: {error}", CliError::HeadUnknown);
             return Err(Stopped {
-                error: CliError::HeadUnknown,
+                error: CliError::HeadUnknown.into(),
                 failure: Some(why),
             });
         }
@@ -381,7 +414,7 @@ fn last_look(
         Ok(false) => {
             let elsewhere = |error: CliError| {
                 Err(Stopped {
-                    error,
+                    error: error.into(),
                     failure: Some("the pull request is at another commit".to_string()),
                 })
             };
@@ -499,7 +532,8 @@ fn send(
 
 /// Why an attempt ended without a review that is up and recorded.
 struct Stopped {
-    error: CliError,
+    /// In a box, because an error is large and this is handed on at each step.
+    error: Box<CliError>,
     /// What the record says of the attempt, when GitHub certainly has nothing of it. `None` when
     /// the review is up or may be, and when the attempt is not ours to end.
     failure: Option<String>,
@@ -509,13 +543,13 @@ impl Stopped {
     fn nothing_sent(error: CliError) -> Self {
         Stopped {
             failure: Some(error.to_string()),
-            error,
+            error: error.into(),
         }
     }
 
     fn as_it_is(error: CliError) -> Self {
         Stopped {
-            error,
+            error: error.into(),
             failure: None,
         }
     }
@@ -540,7 +574,7 @@ fn settle(
 ) -> CliError {
     // The review is on GitHub or may be, and needs its screenshots.
     let Some(failure) = failure else {
-        return error;
+        return *error;
     };
     let left = to_take_back.and_then(|screenshots| {
         crate::assets::take_back(&pending.review.repo, pending.review.pr, screenshots).err()
@@ -549,7 +583,7 @@ fn settle(
         return error.into();
     }
     match left {
-        None => error,
+        None => *error,
         Some(left) => CliError::PicturesLeft {
             why: error.to_string(),
             detail: match left {

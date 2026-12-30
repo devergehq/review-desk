@@ -25,7 +25,7 @@ use review_desk_store::{
     LeftTheDesk, NitTicket, NotForSigning, Outcome, PostedReview, ProblemStatement, RepoSummary,
     Review, ReviewAtStep, ReviewLayer, ReviewLayerName, ReviewLayerRun, ReviewProvenance,
     ReviewSource, ReviewTimings, RoundCommit, RoundRef, RoundStatusCounts, RoundSummary, Rule,
-    RuleCounts, RuleScope, RuleStage, RulesSummary, Severity, Timestamp,
+    RuleCounts, RuleScope, RuleStage, RulesSummary, Severity, Taken, Timestamp,
 };
 use serde_json::{json, Value};
 
@@ -122,6 +122,19 @@ pub fn review(review: &Review) -> Value {
     })
 }
 
+/// The contract's `Taken`: which dispatcher has a review. The Mac's id stays out: it is for
+/// comparing, and nothing on the page compares.
+pub fn taken(taken: &Taken) -> Value {
+    json!({
+        "id": taken.id,
+        "mac_name": taken.mac_name,
+        "project": taken.project,
+        "workspace": taken.workspace,
+        "session": taken.session,
+        "taken_at": rfc3339(taken.taken_at),
+    })
+}
+
 /// The contract's `InboxPostedItem`: a posted review whose pull request is still open.
 ///
 /// **Where the three counts are decided**, and the one thing this function is really
@@ -193,7 +206,7 @@ pub fn inbox_posted(posted: &PostedReview) -> Value {
 /// The step's three fields are absent together, for a review nothing has reported on at
 /// all. Absent rather than a number: "nothing has started" and "the lint is pending" are
 /// different sentences, and the page draws the first in words.
-pub fn review_list_item(at: &ReviewAtStep) -> Value {
+pub fn review_list_item(at: &ReviewAtStep, taken_on: Option<&String>) -> Value {
     let mut item = json!({
         "review": review(&at.review),
         "rounds_on_pr": at.rounds_on_pr,
@@ -227,6 +240,9 @@ pub fn review_list_item(at: &ReviewAtStep) -> Value {
     // one file is how the one that can panic ends up copied. The match always holds — the
     // `json!` above is an object literal — which is exactly why nothing should panic if it
     // somehow did not.
+    if let Some(mac) = taken_on {
+        item["taken_on"] = json!(mac);
+    }
     if let (Some(step), Value::Object(object)) = (&at.step, &mut item) {
         object.insert("step_number".to_string(), json!(step.number));
         object.insert("step_name".to_string(), json!(step.name.as_str()));
@@ -400,7 +416,7 @@ pub fn brief_disagreement(clash: &BriefDisagreement) -> Value {
 /// accident.
 /// One message in a review's conversation.
 pub fn message(message: &review_desk_store::ReviewMessage) -> Value {
-    json!({
+    let mut document = json!({
         "review_id": message.review_id,
         "seq": message.seq,
         "step": message.step.as_str(),
@@ -425,7 +441,13 @@ pub fn message(message: &review_desk_store::ReviewMessage) -> Value {
         // DEV-1334: filled in by `message_list`, which reads them once for the review. A
         // message served on its own has just been written, so nothing has answered it.
         "suggestion_answers": [],
-    })
+    });
+    // Only on a message from a Mac that might not sign off when it was sent.
+    if let Some(approval) = message.approval {
+        document["approval"] = json!(approval);
+        document["mac_name"] = json!(message.mac_name);
+    }
+    document
 }
 
 /// `GET /reviews/{id}/messages`.
@@ -477,12 +499,13 @@ pub fn suggestion_answer(answer: &review_desk_store::SuggestionAnswer) -> Value 
 /// answer, read at `read_at`; nothing inside it is the record's.
 pub fn review_session(
     review: &review_desk_store::Review,
+    mac: Option<&review_desk_store::MacName>,
     reading: Option<&crate::allele::Reading>,
     fresh: Option<&review_desk_store::FreshSessionRequest>,
     messages_checked_at: Option<Timestamp>,
     read_at: Timestamp,
 ) -> Value {
-    json!({
+    let mut document = json!({
         "review_id": review.id,
         "session_id": review.session_id,
         // The record's: when `message list --unread --review` last ran for this review,
@@ -503,7 +526,12 @@ pub fn review_session(
             "detail": reading.detail,
             "read_at": rfc3339(read_at),
         })),
-    })
+    });
+    // The Mac it is on, by its newest name. Left out while no Macs are joined.
+    if let Some(mac) = mac {
+        document["session_mac"] = json!(mac.name);
+    }
+    document
 }
 
 pub fn problem_statement(statement: &ProblemStatement) -> Value {

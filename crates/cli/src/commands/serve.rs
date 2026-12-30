@@ -29,8 +29,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use review_desk_server::guard::names_a_copy;
-use review_desk_server::{Allele, Github, Hostname, Records, Rulebook, Server, DEFAULT_PORT};
-use review_desk_store::{Store, StoreError};
+use review_desk_server::{
+    Allele, Github, Hostname, Records, Rulebook, Server, ThisMac, DEFAULT_PORT,
+};
+use review_desk_store::{MacFile, Store, StoreError};
 use serde_json::json;
 
 use crate::error::{CliError, Result};
@@ -62,12 +64,13 @@ pub struct ServeArgs {
 
     /// Where to ask Allele what each review's session is doing.
     ///
-    /// Defaults to Allele's own socket, `~/.allele/control.sock`. **Optional in every
-    /// sense**: when nothing is there, the review pages draw no session strip and nothing
-    /// else changes. The server asks `sessions_status`, and, when the developer asks a
-    /// question, asks Allele to hand the session a notice pointing at it (DEV-1383).
-    /// `crates/server/src/allele.rs` says what it asks and how it answers when Allele does
-    /// not; `crates/server/src/handover.rs` says what is handed over.
+    /// Defaults to Allele's own socket, `~/.allele/control.sock`, for the default store, and to
+    /// none for another one. **Optional in every sense**: when nothing is there, the review
+    /// pages draw no session strip and nothing else changes. The server asks
+    /// `sessions_status`, and, when the developer asks a question, asks Allele to hand the
+    /// session a notice pointing at it (DEV-1383). `crates/server/src/allele.rs` says what it
+    /// asks and how it answers when Allele does not; `crates/server/src/handover.rs` says what
+    /// is handed over.
     #[arg(long, value_name = "PATH")]
     allele_socket: Option<PathBuf>,
 
@@ -108,20 +111,27 @@ pub fn run_from_app(args: &ServeArgs) -> Option<ExitCode> {
         Ok(None) => return Some(ExitCode::SUCCESS),
         Err(why) => return fail(&why, EXIT_WRONG_START),
     };
-    let opened = Store::open_default().and_then(|store| {
-        store.remove_unfinished_copies()?;
-        Ok(store)
-    });
-    let store = match opened {
+    if let Some(why) = start.wrong_mac() {
+        return fail(&why, EXIT_STORE_REFUSED);
+    }
+    let store = match Store::open_for_pages() {
         Ok(store) => store,
-        Err(error @ (StoreError::SafeMode { .. } | StoreError::FromTheFuture { .. })) => {
-            return fail(&error, EXIT_STORE_REFUSED)
-        }
+        Err(
+            error @ (StoreError::SafeMode { .. }
+            | StoreError::FromTheFuture { .. }
+            | StoreError::OfATestBuild { .. }),
+        ) => return fail(&error, EXIT_STORE_REFUSED),
+        Err(error) if error.is_wrong_place() => return fail(&error, EXIT_STORE_REFUSED),
         // Anything else is worth another try, so it ends as a crash does.
         Err(error) => return fail(&error, crate::EXIT_BROKEN),
     };
-    let allele = Allele::default_socket().map_or_else(Allele::none, Allele::at);
-    start.serve(Records::new(store), Github::new(Gh::new()), allele);
+    let joined = start.is_joined();
+    let allele = if joined {
+        Allele::millryte_for(store.path())
+    } else {
+        Allele::default_for(store.path())
+    };
+    start.serve(Records::new(store), Github::new(Gh::new()), allele, joined);
     Some(ExitCode::SUCCESS)
 }
 
@@ -181,18 +191,26 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
     let store = Store::open_default()?;
     store.remove_unfinished_copies()?;
     let database = store.path().display().to_string();
-    let allele = args
-        .allele_socket
-        .clone()
-        .or_else(Allele::default_socket)
-        .map_or_else(Allele::none, Allele::at);
+    let joined = review_desk_store::this_mac()?.is_some();
+    let allele = match &args.allele_socket {
+        Some(_) if joined => {
+            return Err(CliError::bad_input(
+                "--allele-socket",
+                "Macs are joined, so Millryte is asked about sessions and not one Allele",
+            ))
+        }
+        Some(socket) => Allele::at(socket),
+        None if joined => Allele::millryte_for(store.path()),
+        None => Allele::default_for(store.path()),
+    };
     let allele_socket = allele.socket().map(|path| path.display().to_string());
 
     let server = Server::bind(args.port, Records::new(store), Github::new(Gh::new()))
         .map_err(|error| CliError::bad_input("cannot start the server", error))?
         .also_answering_to(args.hostname.clone())
         .reading_sessions_from(allele.clone())
-        .reading_rules_from(Rulebook::installed());
+        .reading_rules_from(Rulebook::installed())
+        .on_the_mac(ThisMac::new(MacFile::of_this_user(), None, joined));
 
     let url = server.url();
     if json {
@@ -219,6 +237,8 @@ pub fn run(args: &ServeArgs, json: bool) -> Result<Report> {
         println!("  database: {database}");
         if let Some(socket) = &allele_socket {
             println!("  session state from Allele at {socket}, when it is running");
+        } else {
+            println!("  no session is asked and no notice is sent: this is not the default store");
         }
         if !review_desk_server::assets::embedded() {
             println!("  the front end is not built into this binary; the API is serving");

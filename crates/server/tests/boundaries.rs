@@ -78,16 +78,62 @@ fn an_over_long_body_is_refused_rather_than_truncated() {
     );
     let answer = harness.api("POST", "/reviews", Some(&body));
 
-    assert_eq!(answer.status, 400, "{}", answer.text());
-    let message = answer.json()["message"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
-    assert!(
-        message.contains("limit"),
-        "an over-long body is refused for its size, not for the shape it was cut into: \
-         {message:?}"
+    assert_too_large(answer.status, &answer.json());
+}
+
+fn assert_too_large(status: u16, said: &serde_json::Value) {
+    assert_eq!(status, 413, "{said}");
+    assert_eq!(said["code"], "too_large");
+    assert_eq!(
+        said["message"],
+        "This is too large: at most 4 MB. Nothing was recorded."
     );
+}
+
+/// Send a body in chunks, which states no length, and leave its end off.
+fn in_chunks(harness: &common::Harness, chunks: &[u8]) -> (u16, serde_json::Value) {
+    use std::io::{Read, Write};
+
+    let base = harness.running.base();
+    let host = base.trim_start_matches("http://");
+    let mut socket = std::net::TcpStream::connect(host).unwrap();
+    socket
+        .set_read_timeout(Some(std::time::Duration::from_secs(20)))
+        .unwrap();
+    let head = format!(
+        "POST /api/v1/reviews HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\n\
+         Cookie: rd_developer={}\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n",
+        harness.cookie
+    );
+    socket.write_all(head.as_bytes()).unwrap();
+    socket.write_all(chunks).unwrap();
+    let mut answer = String::new();
+    socket.read_to_string(&mut answer).expect("an answer");
+    let (head, body) = answer.split_once("\r\n\r\n").expect("a head");
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, serde_json::from_str(body).expect(body))
+}
+
+#[test]
+fn an_over_long_body_that_states_no_length_is_too_large_as_well() {
+    let harness = common::start_with_no_github();
+
+    // One byte over, and nothing after it: the server has read all of it when it answers, so
+    // the answer cannot be lost with a reset connection.
+    let size = 4 * 1024 * 1024 + 1;
+    let mut chunk = format!("{size:x}\r\n").into_bytes();
+    chunk.resize(chunk.len() + size, b'a');
+    let (status, said) = in_chunks(&harness, &chunk);
+    assert_too_large(status, &said);
+}
+
+#[test]
+fn a_body_that_breaks_off_is_a_bad_request_and_not_too_large() {
+    let harness = common::start_with_no_github();
+
+    let (status, said) = in_chunks(&harness, b"2\r\n{}\r\nno size\r\n");
+    assert_eq!(status, 400, "{said}");
+    assert_eq!(said["code"], "bad_request");
 }
 
 #[test]

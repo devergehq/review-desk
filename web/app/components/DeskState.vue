@@ -20,6 +20,7 @@
  * | Nothing answered at all | Review Desk is not running, and the command that starts it |
  * | Nothing answered in time | Something is in front of it, or it is stuck — a different fix |
  * | The Millryte app answered for it | Review Desk is not running, and where to start it |
+ * | Millryte answered for another Mac | This page cannot be loaded, and Millryte's own sentence |
  * | The answer was not this contract's | Something else is answering on this address |
  * | `store_unavailable` | Review Desk is broken, loudly — the brief's "broken is loud" |
  * | `not_found` | This review, draft or rule is not on the desk, in the server's own words |
@@ -103,6 +104,16 @@ const problem = computed(() => {
     return {
       heading: 'Review Desk is not running',
       body: 'Start it from the Millryte menu. The record is where it was.',
+      command: null,
+      tone,
+    }
+  }
+
+  if (error.code === 'millryte') {
+    return {
+      heading: 'This page cannot be loaded right now',
+      /* As it is, and no command: Review Desk does not run on this Mac. */
+      body: error.message,
       command: null,
       tone,
     }

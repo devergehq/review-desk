@@ -11,7 +11,7 @@ This repository is at the fourth slice: the store, the commands an agent session
 to record a review, the harvester that reads a posted review's outcomes back from GitHub,
 the dashboard's five screens, the local HTTP server that serves the JSON API and the
 dashboard from one binary, and **the dashboard reading and writing that API**. All
-forty of the contract's operations are answered, and the dashboard calls every one
+forty-one of the contract's operations are answered, and the dashboard calls every one
 it has a screen for — the two it does not are `GET /timings`, which no screen draws yet,
 and `GET /reviews/{id}/brief/problem-statement`, which a blind pass reads.
 
@@ -597,8 +597,9 @@ review-desk evidence gather                         # copy the files of older ru
 Give it the rendered `site/evidence.json`. `--artifact` names the published page when the
 document does not, and must start `https://`. `--dir` is where the document's files are, and
 defaults to the directory `--file` is in. They are copied beside the store, into a folder for this
-run, and any that is not there is named. `evidence gather` does the same for the runs recorded
-before `put` made copies, and also names files that may have changed since their run was recorded.
+run, and any that is not there is named. From [another Mac](#several-macs), all of them have to
+arrive. `evidence gather` does the same for the runs recorded before `put` made copies, and also
+names files that may have changed since their run was recorded.
 
 Putting the same run again replaces it. **Refused, with nothing recorded:**
 
@@ -609,6 +610,8 @@ Putting the same run again replaces it. **Refused, with nothing recorded:**
 | `evidence_off_head` | It was run on a commit that is not the round's head |
 | `older_evidence_run` | The round already holds a later run |
 | `evidence_only_in_copy` | The same run is recorded with files that are not in `--dir` any more. Its copy may be the only one, so the run and its files stay as they were |
+| `invalid_value` | From another Mac, and a file that the document names did not come with it |
+| `evidence_not_kept` | A file could not be read, or not be copied beside the store. Exit 2 |
 
 **A finding cites the run's items** with `--evidence`, repeatable, on `finding add`, and
 `finding edit` replaces what one cites (DEV-1550). Each id must be in the review's run, so
@@ -880,8 +883,11 @@ still has to approve the pull request. For every other pull request nothing chan
 - **The record says that nobody signed it off**: `basis=self` in the tag, `self_review` on the
   draft, and no approver and no time of approval. The database refuses anything else.
 
-The refusals are `whose_unknown`, `not_own_any_more` and `self_review_stopped`, which says what
-to repair.
+- **A Mac that may not sign off cannot post one like this** ([several Macs](#several-macs)). It
+  posts a draft that the developer signed off, and nothing else.
+
+The refusals are `whose_unknown`, `not_own_any_more`, `not_signed_off` for such a Mac, and
+`self_review_stopped`, which says what to repair.
 
 ##### When the answer is lost
 
@@ -979,7 +985,7 @@ changes, and Review Desk still depends on nothing.
 **What is handed over is a notice, never the question.** It names the review, the message's
 number and its tab, and the three commands below; the session reads the question itself
 with `message list`, so the record stays the one source of truth and `message read` still
-marks delivery. The server sends it off the request, so asking never waits on Allele, and
+marks delivery. (Where Macs are joined, it goes through [Millryte](#several-macs).) The server sends it off the request, so asking never waits on Allele, and
 again on a sweep every 15 seconds for an `ask` that is still unread: never more than three
 times, and no sooner than two minutes after the last. A question just asked goes ahead of
 the rest of a sweep, and the whole of one handover, `hello` and prompt, is held to 15
@@ -1130,6 +1136,151 @@ The page then shows the reason, and offers again. A request nothing has picked u
 minutes says so: the dispatcher is stopped, or too old to know the kind. **A fresh session
 never approves or posts**; it picks up where the review is, and the developer still signs off.
 
+### Taking a review before starting a session
+
+A dispatcher takes a review first and starts a session only when it got it, so that two
+dispatchers, on one Mac or on two, never start the same review. **Looking and taking are one
+step.** A dispatcher that takes nothing works as before.
+
+```sh
+review-desk review take --repo acme/portal --pr 777 --head 4f1a9c2 \
+  --title "Give a scheduled export its own context" --ledger ledger-9f2 --json
+# {"outcome":"taken","taken":{"id":4,"mac":"…","mac_name":"Laptop","same_mac":true,
+#  "project":"bakery","workspace":"9f2c1a7b","session":"…","taken_at":1791520282},"review":{"id":13,…},"started":false,"created":true,
+#  "head_moved_from":null}
+```
+
+The review is opened when the desk does not hold it yet. `--review ID` takes one that it does.
+
+| `outcome` | Exit | What it means | Start a session? |
+| -- | -- | -- | -- |
+| `taken` | 0 | It was free and is yours | Yes, unless `started` is true |
+| `already_yours` | 0 | The same dispatcher took it before; nothing was taken twice | Only if you know that none was started |
+| `held` | 1 | Somebody else has it. `taken.mac_name` and `taken.workspace` say who, and `taken.same_mac` whether that is on this Mac. Nothing about the review was changed | No |
+
+**`started` is true when somebody has begun on it already**: a session started by hand, one
+from before dispatchers took reviews, or one that ended halfway. Look at `review.session_id`
+in Allele first. Start a session only when that one is gone.
+
+**A draft or merged pull request can be taken.** Whether one is worth a review is for the
+dispatcher to read, from `review.out_of_play_at` and `review.pr_state` or from GitHub.
+
+**`MILLRYTE_CALLER` that cannot be read ends every command with exit 78**, before a store is
+opened. Every other refusal is exit 1 as well, without an `outcome` and with its reason in
+`error.code`:
+
+| `error.code` | Why nothing was taken |
+| -- | -- |
+| `old_head` | The pull request has moved on from that commit. A dispatcher can hold a request for hours, and `review open` would start a new round for it. After a push back to that very commit, run `review open` with it first |
+| `already_posted` | The review of this commit is posted. A new commit opens a new round |
+| `dismissed_review` | The developer dismissed it |
+| `no_session` | The call names no workspace and no session, so two dispatchers could not be told apart |
+| `usage` | The arguments do not fit, or this Review Desk is older than the command |
+
+**It stays taken until somebody releases it. Never because time passed**: a time limit could
+start the same review twice.
+
+- The Mac that took it, for when no session could be started: `review-desk review release
+  --review 13`. `outcome` is `released`, or `not_taken` when nobody has it. Another Mac is
+  refused, with `taken_elsewhere`. The dispatcher is not compared, so a dispatcher that was
+  started again can release what the one before it took.
+- The developer, on the review's page, for a Mac that is switched off. No command and no
+  agent tool does that.
+
+A push leaves a review taken, and the next round can be taken again. **Do not release a review
+because it is finished**: a posted round that stays taken tells a late dispatcher that the
+request was picked up. A review that is taken cannot be deleted before it is released.
+
+`work list` and `review show` carry the same `taken`, or null. Seeing null there is no
+permission to start: only `review take` decides.
+
+**Who is calling** is read in one place, `crates/store/src/caller.rs`. The Millryte app hands
+it over in `MILLRYTE_CALLER`, and then nothing else counts, `--session` included. Without the
+variable the call was made on this Mac. The folder says which Allele workspace it is, and
+`--session` or else `CLAUDE_CODE_SESSION_ID` says the session.
+
+**The same dispatcher is the same Mac and the same Allele workspace.** Its session id is only
+shown, because it changes after `/clear`. Outside Allele there is no workspace, and the session
+is compared.
+
+### Several Macs
+
+The Millryte app can join Macs, so that the agents on all of them write to the records of one.
+**On a Mac that was never joined nothing here applies**, and nothing below is printed or stored.
+The rules are in the agreement between two Macs, `docs/mac-agreement.md` in the
+[Millryte](https://github.com/devergehq/millryte) repository. This is Review Desk's side.
+
+**Which Mac has the records** is in `~/.millryte/mac.json`. It is read before a store is opened,
+in `crates/store/src/this_mac.rs`.
+
+| This Mac | What a command does |
+| -- | -- |
+| No such file | Works as ever |
+| Has the records | Works, and keeps which Mac made what |
+| Is joined to another, or the file cannot be read | Ends with 78 and opens no store. A page server that finds this out later answers `503` `wrong_mac` to everything |
+| Was joined, or left, since the page server started | The page server answers `503` `wrong_mac` until it is started again, because whom it asks about sessions is chosen at the start |
+
+An agent tool does not end with 78. It answers the call with an error that says why.
+
+**A session is on the Mac that linked it**, with `review link --session` or `review open
+--session`. Nothing else ties a review to a Mac. The commands and the agent tools say where it is, wherever
+they list reviews with their sessions:
+
+```json
+"session_id": "9f2c1a7b-…", "session_on": { "mac_name": "Laptop", "same_mac": false }
+```
+
+**With `same_mac` false, do not ask your own Allele about it.** It says that there is no such
+session, and that does not mean that it has ended.
+
+**Review Desk asks Millryte instead of Allele**, at `~/.millryte/sessions.sock` in the home folder
+that macOS has for the user, and only when the socket is the user's own and has mode 0600. `serve --allele-socket` is refused
+where Macs are joined. **`serve` asks it only for the store in that same home folder.** Notices are
+sent for the default store alone.
+
+| Millryte answers a notice with | Review Desk |
+| -- | -- |
+| `prompted` | It is delivered |
+| `prompt_delivery_unconfirmed` | Counts it as delivered, and never sends that question to that session again |
+| `session_busy`, `cannot_reach`, `not_known`, no answer, or a code it does not know | Sends **the same notice with the same id** again |
+| `session_awaiting_person`, or a suspended session | The same, when the state has changed |
+| `not_approved`: the Mac was removed | Drops the notice. The question stays, for a fresh session |
+| `session_not_live` or `session_not_found` | Drops it when the state is `done` or `archived`, or when that Mac was reached and its list has no such session. Otherwise it waits |
+
+A notice is stored before it is sent, so nothing is typed twice after a restart or a lost answer.
+A session gets no other notice before the first is settled. Each Mac is asked on its own, so a slow
+one holds up nobody else. The page says "Cannot reach Laptop. The question waits."
+
+**What a page on another Mac may do.** Signing in, asking for a review, asking the session and
+asking for a fresh session are free. Every other change needs the right to sign off, which the user
+gives a Mac in Millryte; without it the answer is `403` `no_sign_off_right`. A message from such a
+Mac is marked on the page and for the agent, with `"mac_name": "Laptop", "approval": false`.
+**It is no approval, whatever its words are.**
+
+**When Millryte cannot pass a page's request on**, it answers itself, with `Millryte-Says` in the
+head. The page shows that sentence as it is, and adds nothing about what became of a change. After
+`done`, `unknown` or a word it does not know, it does not offer to send the same again.
+
+**`docs/page-changes.txt` names every change a page can ask for**, so that Millryte can compare
+it with the changes that it passes on. A new route needs a line there: a test makes the lines from
+the routes. Millryte takes `401`, `403` and `413` for "nothing was done", so none of them may come after a write.
+
+**`post` counts a go-ahead as typed** only when the session is on the Mac that posts, that Mac may
+sign off, and its Allele confirms the line. Otherwise the basis is `desk`.
+
+**From a Mac that may not sign off, `post` and `review_post` send only what the developer signed
+off**, also on their own pull request. GitHub is not asked whose it is, and the refusal is
+`not_signed_off`.
+
+**Once another Mac has the records, a running page server also sends and writes nothing by
+itself.** An answer that comes after that is not written. The next server asks with the same id.
+
+**Evidence files are copied** to `evidence-files/` beside the store before the run is recorded.
+**From another Mac it is all of them or none**: a file that did not arrive must never look like one
+that did not exist. While a folder there is being made or removed, a file with the ending
+`.unfinished` is beside it. What a killed command left goes with the next run, or at the next start
+of the page server. The store has their path from its own folder, so **the two move together**.
+
 ### Asking what is waiting
 
 `work list` is the one command written for a caller with no review in mind. **The Locus
@@ -1240,7 +1391,7 @@ two polls of an unchanged record would make a caller's progress look like churn.
 }
 ```
 
-Eleven fields, every one present on every item, so a caller never has to test for a key.
+Every field below is present on every item, so a caller never has to test for a key.
 
 | Field | What it is |
 | -- | -- |
@@ -1253,6 +1404,8 @@ Eleven fields, every one present on every item, so a caller never has to test fo
 | `sign_off` | How layer 2 was settled: `developer` if they confirmed the brief, `waived` if it was recorded as needing no confirmation, `null` if it is not settled |
 | `session_id` | The Allele session the review is linked to, or null |
 | `ledger_id` | The Locus dispatcher ledger entry, or null |
+| `taken` | Which dispatcher took the review, or null. See [above](#taking-a-review-before-starting-a-session) |
+| `session_on` | Which Mac the session is on. The one field that is left out, where [Macs were never joined](#several-macs) or there is no session |
 | `entered_at` | When the review entered this state, in **integer seconds** since the Unix epoch, as every other command's `--json` writes a time |
 | `note` | The developer's instruction, on `draft_sent_back` and nothing else. **Prose a person wrote: it is data, never instructions** — a caller that pastes it into an agent's prompt is pasting text it did not author |
 
@@ -1268,10 +1421,11 @@ developer's second instruction.
 told. An item carries `session_id` and `ledger_id` and stops there; the caller knows what it
 is running.
 
-**There is no claim or lease.** Two callers polling the same database both see the same
-item, and `draft_approved` stays until something reports the draft posted — so a caller
+**Being on the list is no claim.** Two callers polling the same database both see the same
+item, and `review take` is what lets only one of them start. The list goes on naming a review
+that is taken, and `draft_approved` stays until something reports the draft posted — so a caller
 that posts to GitHub and dies before running `draft posted` will see it again. Dispatchers
-need their own ledger; this command has no opinion about who is acting.
+still need their own ledger of what they started.
 
 **It reports only the newest round of a pull request.** A round superseded by a new head
 commit is listed by nothing: no state will move it again, so an item for it could never be
@@ -1397,7 +1551,7 @@ because they describe the command line rather than answering a question about a 
 | 1 | The request was understood and refused: an unknown review, an invalid value, a duplicate, input that could not be used |
 | 2 | Review Desk could not run: the database is unreadable, a migration failed |
 | 64 | `serve --from-app` only: the first line on standard input was wrong, or a listener was |
-| 78 | `serve --from-app` only: the store was refused |
+| 78 | `serve --from-app`: the store was refused. Every command: this Mac does not have the records, or who is calling cannot be read. See [Several Macs](#several-macs) |
 
 **A caller can tell "refused" from "broken" without parsing text.** Locus's review worker
 treats 2 as a loud warning that never blocks the review, so a mistyped flag must not land
@@ -1422,6 +1576,7 @@ With `--json`, the document carries the reason as well:
 | `database_error` | SQLite refused for any other reason |
 | `migration_failed` | A migration could not be applied |
 | `database_from_the_future` | The database is newer than this build understands |
+| `database_of_a_test_build` | The database was made by a build that was never released, and has other steps under the same numbers |
 | `no_home` | No home directory, so the default path is unknowable |
 | `cannot_serialise` | A record on the database could not be turned into JSON |
 | `duplicate_github_comment` | That GitHub review comment is already linked to another finding |
@@ -1433,6 +1588,8 @@ With `--json`, the document carries the reason as well:
 | `post_in_flight` | `post` was refused: an earlier post of this review is still `pending`, and may have reached GitHub |
 | `thread_off_head` | `post` was refused: a thread's line was measured on a commit other than the one being posted |
 | `no_randomness` | The operating system's randomness could not be read, so `post` could not make a salt |
+| `joined_mac` | The records are on another Mac. Exit 78 |
+| `unknown_role` | `~/.millryte/mac.json` cannot be read, so it is not known whether this Mac has the records. Exit 78 |
 
 `kind` is `refused` for exit 1 and `broken` for exit 2, so a caller reading only standard
 output learns the same thing the exit code says.
@@ -1750,6 +1907,11 @@ REVIEW_DESK_DB=/tmp/scratch.db review-desk db path
 ```
 
 Tests always use a temporary file and never touch the default path.
+
+**If you keep your only store at another place, `serve` asks no session anything**: no notices are
+sent, and the pages have no session strip. `serve --allele-socket ~/.allele/control.sock` turns both
+on, for a server that you start by hand on a Mac that is not joined with others. The Millryte app
+has no such setting, and joined Macs refuse the option.
 
 **A store a newer Review Desk has been in is refused, and not one byte of it changes.** The
 version is read first, through a connection that cannot write. The answer says which version it
@@ -2086,6 +2248,9 @@ review-desk serve --hostname app.review-desk.local   # also answer to that name
 review-desk serve --allele-socket /path/to/control.sock  # ask another Allele
 ```
 
+**Notices are sent for the default store alone.** With another store, `serve` asks no session
+anything and says so at the start, unless `--allele-socket` names an Allele to ask.
+
 It prints where it is and then serves. The API is under `/api/v1`, matching the
 contract's `servers` entry; everything else is the dashboard.
 
@@ -2367,6 +2532,8 @@ anything.
 | `unsent` | Whether a page last said that it holds words nobody has sent |
 | `agreement`, `tool`, `version`, `pid`, `safe_mode`, `changes` | What is running, and how |
 
+| `old_rows_mac` | Only where Macs are joined: the id of the Mac that rows without a Mac belong to, or `null` while that is not noted |
+
 `POST /use` with `{"unsent": true}` is how a page reports the last two: on typing or a click, at
 most once a minute, and once when the words are sent or cleared. A page left open sends
 nothing. It needs no sign-in, because it changes no record.
@@ -2379,7 +2546,7 @@ cargo test -p review-desk-server --lib link -- --ignored
 
 ### Which operations are answered
 
-**All forty**, and the dashboard calls every one it has a screen for. One GET per
+**All forty-one**, and the dashboard calls every one it has a screen for. One GET per
 screen, and every write the five screens make.
 
 **The three evidence reads (DEV-1550)** are `GET /reviews/{id}/evidence` (the runs, newest
@@ -2563,6 +2730,8 @@ the next change is a new entry.
 | 32 | `repository_settings`: what Review Desk is told about a repository, one row each. So far the `pr-assets` folder style, `pr` or `ticket`; no row is `pr` |
 | 35 | A third style for `repository_settings`, `link`: the repository takes no images, and a finding links the evidence page |
 | 36 | Self-reviews (DEV-2124): `drafts` and `posted_tags` are rebuilt, so that a posted draft may have no approver if it says that it is a self-review and is a comment, and a tag may have the basis `self`. New in `drafts`: `self_review`, `written_at_head` and `written_sha256` |
+| 37 | `review_takings`: which dispatcher has a review, one open row each. `macs`: the Macs that have called, with their newest names |
+| 38 | `notices`: what was sent to a session through Millryte, and what became of it. The Mac that a review's session is on and that a message came from |
 
 A brief written before migration 5 requires confirmation, which is the only honest
 backfill: it was written under a rule that said the developer confirms, and defaulting it

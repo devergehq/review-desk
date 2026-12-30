@@ -82,6 +82,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ decide: [request: DecideFindingRequest] }>()
+const mayNot = useNoSignOff()
 
 /** The block this draft holds for this finding, if any. */
 const block = computed(() =>
@@ -108,6 +109,7 @@ const refusal = computed<string | null>(() => {
   if (props.draftStatus === 'posted') {
     return 'This review is posted. What the author made of it is on the Replies tab.'
   }
+  if (mayNot.value) return mayNot.value
   if (props.sections == null) {
     return (
       'There is no draft yet, so a decision would have nothing to change. Step 6 is where '
@@ -397,6 +399,7 @@ const sessionSaid = computed(() => {
       </div>
       <div class="actions">
         <DeskButton
+          v-if="!mayNot"
           kind="primary"
           :working="working"
           working-label="Regrading"
@@ -440,6 +443,7 @@ const sessionSaid = computed(() => {
       </p>
       <div class="actions">
         <DeskButton
+          v-if="!mayNot"
           kind="primary"
           :working="working"
           working-label="Editing"
@@ -473,6 +477,7 @@ const sessionSaid = computed(() => {
       </p>
       <div class="actions">
         <DeskButton
+          v-if="!mayNot"
           kind="primary"
           :working="working"
           working-label="Recording"

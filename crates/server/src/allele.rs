@@ -25,12 +25,20 @@
 //!   drives Claude. What it sends is a notice that points at the record, never the
 //!   developer's words: see [`crate::handover`].
 //!
+//! **Where Macs are joined, Millryte is asked instead** ([`Allele::across_macs`]), in the same
+//! words, at a socket of its own that covers the sessions of every Mac, this one's too. Each
+//! request then names the Mac. What Millryte adds to the answers is in the agreement between
+//! two Macs: `cannot_reach`, `not_known` and `not_approved`. **A Mac that is away is never read
+//! as a session that is gone.**
+//!
 //! The wire is Allele's (`src/dispatch/protocol.rs` there): one JSON object per line each
 //! way, over a Unix socket at `~/.allele/control.sock`, mode 0600. Allele keeps those wire
 //! types apart from its internal ones on purpose, so an outside reader is what they are for.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use review_desk_store::{is_store_of, users_home, MacName, Notice};
 
 /// How long a read may take, from connecting to the last byte of the answer.
 ///
@@ -39,6 +47,10 @@ use std::time::Duration;
 /// slower than this is not an answer worth waiting for; it is a stuck Allele, and saying
 /// so is the useful thing to show.
 pub const TIMEOUT: Duration = Duration::from_secs(1);
+
+/// The same, through Millryte, whose answer may come from another Mac. One that is not
+/// connected is answered for at once, so this is for a slow network and not for one that is away.
+pub const TIMEOUT_ACROSS: Duration = Duration::from_secs(3);
 
 /// How long a handover may take, from connecting to Allele's answer — DEV-1383.
 ///
@@ -51,6 +63,10 @@ pub const TIMEOUT: Duration = Duration::from_secs(1);
 /// [`Handed::Uncertain`], the same as Allele's `prompt_delivery_unconfirmed`: waiting the
 /// whole 30 s would hold every question behind it on the handover thread.
 pub const PROMPT_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The same, through Millryte. The Mac with the session may take a minute, because its Allele
+/// waits until it has seen the session start, and its answer still has to come back.
+pub const PROMPT_TIMEOUT_ACROSS: Duration = Duration::from_secs(65);
 
 /// The `allele.ext/1` contract a handover asks for.
 const CONTRACT: &str = "allele.ext/1";
@@ -134,13 +150,15 @@ impl Reading {
 #[derive(Debug, Clone, Default)]
 pub struct Allele {
     socket: Option<PathBuf>,
+    /// Whether that is Millryte's socket, for the sessions of several Macs.
+    across: bool,
 }
 
 impl Allele {
     /// Never ask. Every review reads as having no Allele, which is what the tests that are
     /// not about Allele want, and what a machine without it is.
     pub fn none() -> Self {
-        Allele { socket: None }
+        Allele::default()
     }
 
     /// Ask the socket at `path`. Its absence at the time of asking is not an error.
@@ -153,14 +171,54 @@ impl Allele {
         }
         Allele {
             socket: Some(path.into()),
+            across: false,
         }
     }
 
-    /// Allele's own socket, `~/.allele/control.sock`, or none when there is no home.
-    pub fn default_socket() -> Option<PathBuf> {
+    /// Ask Millryte about the sessions of several Macs, at its socket `path`. Nobody in safe
+    /// mode, as [`Allele::at`].
+    pub fn across_macs(path: impl Into<PathBuf>) -> Self {
+        let mut allele = Allele::at(path);
+        allele.across = allele.socket.is_some();
+        allele
+    }
+
+    /// Millryte, for a server that keeps `store`. **Only for the store in the user's own home
+    /// folder**: notices are sent for the default store alone.
+    ///
+    /// That home folder is the one [`Allele::millryte_socket`] is in, so neither `HOME` nor a
+    /// path given for the store brings the two together.
+    pub fn millryte_for(store: &Path) -> Self {
+        match (own_home(), Allele::millryte_socket()) {
+            (Some(home), Some(socket)) if is_store_of(&home, store) => Allele::across_macs(socket),
+            _ => Allele::none(),
+        }
+    }
+
+    /// Whether this asks about the sessions of several Macs.
+    pub fn is_across_macs(&self) -> bool {
+        self.across
+    }
+
+    /// Millryte's socket for sessions, under the developer's own home directory, found as
+    /// [`Allele::own_socket`] is and for the same reason.
+    pub fn millryte_socket() -> Option<PathBuf> {
+        own_home().map(|home| home.join(".millryte").join("sessions.sock"))
+    }
+
+    /// Allele at its own socket, `~/.allele/control.sock`, for a server that keeps `store`.
+    /// **Only for the default store of that same home folder**, as in [`Allele::millryte_for`].
+    ///
+    /// Both go by `HOME`, and not by the passwd entry as Millryte's do: the socket comes from
+    /// there, so the socket and the store always belong together.
+    pub fn default_for(store: &Path) -> Self {
         std::env::var_os("HOME")
             .filter(|home| !home.is_empty())
-            .map(|home| Path::new(&home).join(".allele").join("control.sock"))
+            .map(PathBuf::from)
+            .filter(|home| is_store_of(home, store))
+            .map_or_else(Allele::none, |home| {
+                Allele::at(home.join(".allele").join("control.sock"))
+            })
     }
 
     /// Allele's socket under the developer's own home directory — the one place a go-ahead
@@ -171,11 +229,7 @@ impl Allele {
     /// socket of its own would be enough to have its go-ahead vouched for. A test build with
     /// `fake-allele` reads [`FAKE_ALLELE_HOME`] instead; a release build cannot have that.
     pub fn own_socket() -> Option<PathBuf> {
-        #[cfg(feature = "fake-allele")]
-        if let Some(home) = std::env::var_os(FAKE_ALLELE_HOME).filter(|home| !home.is_empty()) {
-            return Some(Path::new(&home).join(".allele").join("control.sock"));
-        }
-        passwd_home().map(|home| home.join(".allele").join("control.sock"))
+        own_home().map(|home| home.join(".allele").join("control.sock"))
     }
 
     /// The socket this asks, if any.
@@ -184,32 +238,93 @@ impl Allele {
     }
 
     /// What Allele says about `session_id`, or `None` when there is no Allele to ask.
-    pub fn read(&self, session_id: &str) -> Option<Reading> {
+    ///
+    /// `mac` is the one the session is on. Across Macs it is asked for by name, and there is
+    /// always an answer: without one, nobody could be reached.
+    pub fn read(&self, session_id: &str, mac: Option<&MacName>) -> Option<Reading> {
         let socket = self.socket.as_deref()?;
-        if !socket.exists() {
+        let mut request = serde_json::json!({ "op": "sessions_status", "session_id": session_id });
+        if self.across {
+            let Some(mac) = mac else {
+                return Some(Reading::because(
+                    SessionStatus::Unknown,
+                    "it is not known which Mac this session is on",
+                ));
+            };
+            request["mac"] = mac.id.clone().into();
+            if let Err(detail) = owners_socket(socket) {
+                return Some(Reading::because(SessionStatus::Unreachable, detail));
+            }
+        } else if !socket.exists() {
             return None;
         }
-        Some(ask(socket, session_id))
+        let across = mac.filter(|_| self.across);
+        Some(match self.exchange(socket, &request) {
+            Ok(line) => match across {
+                Some(mac) if is_not_found(&line) => self.look_in_the_list(socket, session_id, mac),
+                _ => answer(&line, across),
+            },
+            Err(detail) => Reading::because(SessionStatus::Unreachable, detail),
+        })
+    }
+
+    /// Whether a session that was not found has ended. **`session_not_found` alone proves
+    /// nothing across Macs.** Only the list of a Mac that was reached does.
+    fn look_in_the_list(&self, socket: &Path, session_id: &str, mac: &MacName) -> Reading {
+        let request = serde_json::json!({ "op": "sessions_list" });
+        let listed = match self.exchange(socket, &request) {
+            Ok(line) => parsed(&line).unwrap_or_default(),
+            Err(detail) => return Reading::because(SessionStatus::Unreachable, detail),
+        };
+        let (Some(macs), Some(sessions)) =
+            (listed["macs"].as_array(), listed["sessions"].as_array())
+        else {
+            return Reading::because(
+                SessionStatus::Unknown,
+                "the answer had no list of sessions and Macs",
+            );
+        };
+        let of_it =
+            |one: &&serde_json::Value| one["session_id"] == session_id && one["mac"] == *mac.id;
+        match macs.iter().find(|one| one["id"] == *mac.id) {
+            Some(one) if one["reached"] != true => Reading::because(
+                SessionStatus::Unreachable,
+                format!("{} cannot be reached", mac.name),
+            ),
+            None => Reading::because(
+                SessionStatus::Unknown,
+                format!("{} is not in the list of Macs", mac.name),
+            ),
+            Some(_) if sessions.iter().any(|one| of_it(&one)) => Reading::because(
+                SessionStatus::Unknown,
+                "the session is in the list, and its state was not found",
+            ),
+            Some(_) => Reading::because(
+                SessionStatus::Gone,
+                format!("{} has no session with this id", mac.name),
+            ),
+        }
+    }
+
+    /// Send one request line and read one answer line, or say what went wrong.
+    fn exchange(&self, socket: &Path, request: &serde_json::Value) -> Result<String, String> {
+        let timeout = if self.across { TIMEOUT_ACROSS } else { TIMEOUT };
+        Connection::open(socket, timeout)?.ask(request)
     }
 }
 
-fn ask(socket: &Path, session_id: &str) -> Reading {
-    let request = serde_json::json!({ "op": "sessions_status", "session_id": session_id });
-    match exchange(socket, &request) {
-        Ok(line) => answer(&line),
-        Err(detail) => Reading::because(SessionStatus::Unreachable, detail),
+/// The developer's own home directory, from the passwd entry. See [`Allele::own_socket`].
+fn own_home() -> Option<PathBuf> {
+    #[cfg(feature = "fake-allele")]
+    if let Some(home) = std::env::var_os(FAKE_ALLELE_HOME).filter(|home| !home.is_empty()) {
+        return Some(PathBuf::from(home));
     }
-}
-
-/// Send one request line and read one answer line, or say what went wrong reaching Allele.
-fn exchange(socket: &Path, request: &serde_json::Value) -> Result<String, String> {
-    let mut connection = Connection::open(socket, TIMEOUT)?;
-    connection.ask(request)
+    users_home()
 }
 
 /// The longest answer line read from Allele. Its answers are a few hundred bytes; anything
 /// past this is not an answer, and reading it would let a broken socket grow a buffer forever.
-const MOST_ANSWER_BYTES: usize = 64 * 1024;
+const MOST_ANSWER_BYTES: usize = 1024 * 1024;
 
 /// One connection to Allele's socket, on which each request line is answered by one line.
 ///
@@ -331,10 +446,14 @@ impl Connection {
 /// file standing in for Allele.
 #[cfg(unix)]
 fn owners_socket(socket: &Path) -> Result<(), String> {
-    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
     let metadata = std::fs::metadata(socket).map_err(|error| error.to_string())?;
     if !metadata.file_type().is_socket() {
         return Err(format!("{} is not a socket", socket.display()));
+    }
+    // SAFETY: `geteuid` takes nothing and cannot fail.
+    if metadata.uid() != unsafe { libc::geteuid() } {
+        return Err(format!("{} belongs to somebody else", socket.display()));
     }
     let mode = metadata.permissions().mode() & 0o777;
     if mode != 0o600 {
@@ -363,39 +482,6 @@ compile_error!(
      go-ahead, and is never built in release"
 );
 
-/// The current user's home directory, as the passwd entry names it.
-#[cfg(unix)]
-fn passwd_home() -> Option<PathBuf> {
-    use std::ffi::{CStr, OsStr};
-    use std::os::unix::ffi::OsStrExt;
-
-    let mut buffer = vec![0 as libc::c_char; 16 * 1024];
-    // SAFETY: `getpwuid_r` is the re-entrant lookup. It writes only into `entry` and into
-    // `buffer`, whose length is passed with it; `found` is set to `&entry` on success and to
-    // null otherwise. `pw_dir` points into `buffer`, which outlives the copy taken below.
-    unsafe {
-        let mut entry: libc::passwd = std::mem::zeroed();
-        let mut found: *mut libc::passwd = std::ptr::null_mut();
-        let status = libc::getpwuid_r(
-            libc::geteuid(),
-            &mut entry,
-            buffer.as_mut_ptr(),
-            buffer.len(),
-            &mut found,
-        );
-        if status != 0 || found.is_null() || entry.pw_dir.is_null() {
-            return None;
-        }
-        let dir = CStr::from_ptr(entry.pw_dir).to_bytes();
-        (!dir.is_empty()).then(|| PathBuf::from(OsStr::from_bytes(dir)))
-    }
-}
-
-#[cfg(not(unix))]
-fn passwd_home() -> Option<PathBuf> {
-    None
-}
-
 /// Whether Allele confirms that the developer typed a go-ahead in a session — DEV-1347.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GoAhead {
@@ -414,20 +500,36 @@ impl Allele {
     /// is not JSON, and an answer in any shape but `{"result": "prompt_verified", "typed":
     /// true}`. The basis a post records falls toward the weaker label on every one of
     /// them; it is never guessed upward.
-    pub fn verify_go_ahead(&self, session_id: &str, line: &str, at: Option<i64>) -> GoAhead {
+    ///
+    /// `mac` is the one the session is on, which is asked for by name across Macs.
+    pub fn verify_go_ahead(
+        &self,
+        session_id: &str,
+        mac: Option<&MacName>,
+        line: &str,
+        at: Option<i64>,
+    ) -> GoAhead {
         let Some(socket) = self.socket.as_deref().filter(|socket| socket.exists()) else {
             return GoAhead::Unconfirmed("there is no Allele on this machine to ask".to_string());
         };
         if let Err(why) = owners_socket(socket) {
             return GoAhead::Unconfirmed(why);
         }
-        let request = serde_json::json!({
+        let mut request = serde_json::json!({
             "op": "prompts_verify",
             "session_id": session_id,
             "text": line,
             "typed_at": at,
         });
-        let line = match exchange(socket, &request) {
+        if self.across {
+            let Some(mac) = mac else {
+                return GoAhead::Unconfirmed(
+                    "it is not known which Mac the session is on".to_string(),
+                );
+            };
+            request["mac"] = mac.id.clone().into();
+        }
+        let line = match self.exchange(socket, &request) {
             Ok(line) => line,
             Err(detail) => return GoAhead::Unconfirmed(detail),
         };
@@ -481,6 +583,11 @@ pub enum Handed {
     /// an Allele that is not one, or a `bad_request`. Nothing is recorded and the next sweep
     /// tries again.
     Refused(String),
+    /// Across Macs: `not_known`, no answer, or one this cannot read. The same notice is asked
+    /// about again, under the same id, and nothing else goes to that session before.
+    NotKnown(String),
+    /// Across Macs: `not_approved`. That Mac is not joined any more, so nothing will deliver it.
+    MacLeft,
 }
 
 impl Allele {
@@ -499,12 +606,58 @@ impl Allele {
         if let Err(why) = owners_socket(socket) {
             return Some(Handed::Refused(why));
         }
-        Some(hand_over(socket, session_id, notice))
+        let request = serde_json::json!({
+            "op": "sessions_prompt",
+            "session_id": session_id,
+            "prompt": notice,
+        });
+        Some(hand_over(
+            socket,
+            PROMPT_TIMEOUT,
+            &request,
+            refusal,
+            Handed::Uncertain,
+        ))
+    }
+
+    /// Ask Millryte to hand `notice` to its session, whichever Mac that is on.
+    ///
+    /// **The id is what makes it once.** The Mac with the session notes it before it types, so
+    /// the same notice may be sent again whenever its answer was lost.
+    pub fn send(&self, notice: &Notice) -> Handed {
+        let Some(socket) = self.socket.as_deref() else {
+            return Handed::Unreachable("nobody is asked here".to_string());
+        };
+        if let Err(why) = owners_socket(socket) {
+            return Handed::Unreachable(why);
+        }
+        let request = serde_json::json!({
+            "op": "sessions_prompt",
+            "session_id": notice.session_id,
+            "mac": notice.mac,
+            "notice": notice.id,
+            "prompt": notice.text,
+        });
+        hand_over(
+            socket,
+            PROMPT_TIMEOUT_ACROSS,
+            &request,
+            refusal_across,
+            Handed::NotKnown,
+        )
     }
 }
 
-fn hand_over(socket: &Path, session_id: &str, notice: &str) -> Handed {
-    let mut connection = match Connection::open(socket, PROMPT_TIMEOUT) {
+/// Say hello, then send `request`. `refused` reads an error answer, and `lost` is what it means
+/// that the request went out and nothing that can be read came back.
+fn hand_over(
+    socket: &Path,
+    timeout: Duration,
+    request: &serde_json::Value,
+    refused: fn(&serde_json::Value) -> Handed,
+    lost: fn(String) -> Handed,
+) -> Handed {
+    let mut connection = match Connection::open(socket, timeout) {
         Ok(connection) => connection,
         Err(detail) => return Handed::Unreachable(detail),
     };
@@ -542,21 +695,16 @@ fn hand_over(socket: &Path, session_id: &str, notice: &str) -> Handed {
         return Handed::OlderAllele("Allele did not grant the prompt capability".to_string());
     }
 
-    let request = serde_json::json!({
-        "op": "sessions_prompt",
-        "session_id": session_id,
-        "prompt": notice,
-    });
     // From here the notice may be in front of the session, so nothing below is "not sent".
-    let answered = match connection.ask(&request).map(|line| parsed(&line)) {
+    let answered = match connection.ask(request).map(|line| parsed(&line)) {
         Ok(Some(value)) => value,
-        Ok(None) => return Handed::Uncertain("Allele's answer was not JSON".to_string()),
-        Err(detail) => return Handed::Uncertain(detail),
+        Ok(None) => return lost("Allele's answer was not JSON".to_string()),
+        Err(detail) => return lost(detail),
     };
     match answered["result"].as_str() {
         Some("prompted") => Handed::Prompted,
-        Some("error") => refusal(&answered),
-        _ => Handed::Uncertain("Allele's answer was not prompted or an error".to_string()),
+        Some("error") => refused(&answered),
+        _ => lost("Allele's answer was not prompted or an error".to_string()),
     }
 }
 
@@ -599,8 +747,34 @@ fn refusal(value: &serde_json::Value) -> Handed {
     }
 }
 
-/// Read one line of Allele's answer.
-fn answer(line: &str) -> Reading {
+/// The same through Millryte, where only `prompt_delivery_unconfirmed` leaves it open whether
+/// the notice was typed. **A code this does not know is asked about again**: the id keeps the
+/// notice from being typed twice, and a guess could lose it.
+fn refusal_across(value: &serde_json::Value) -> Handed {
+    match value["code"].as_str().unwrap_or_default() {
+        "cannot_reach" => Handed::Unreachable(said(value)),
+        "not_approved" => Handed::MacLeft,
+        "prompt_delivery_unconfirmed" => Handed::Uncertain(said(value)),
+        "session_busy" | "session_awaiting_person" | "session_not_live" | "session_not_found" => {
+            refusal(value)
+        }
+        _ => Handed::NotKnown(said(value)),
+    }
+}
+
+/// Whether an answer says that there is no session with that id.
+fn is_not_found(line: &str) -> bool {
+    parsed(line).is_some_and(|value| {
+        value["code"] == "session_not_found"
+            || (value["code"] == "bad_request"
+                && value["message"]
+                    .as_str()
+                    .is_some_and(|message| message.starts_with(NOT_FOUND_MESSAGE)))
+    })
+}
+
+/// Read one line of Allele's answer. `across` is the Mac that was asked for, through Millryte.
+fn answer(line: &str, across: Option<&MacName>) -> Reading {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
         return Reading::because(SessionStatus::Unknown, "Allele's answer was not JSON");
     };
@@ -619,10 +793,18 @@ fn answer(line: &str) -> Reading {
         Some("error") => {
             let code = value["code"].as_str().unwrap_or_default();
             let message = value["message"].as_str().unwrap_or_default();
-            if code == "session_not_found"
-                || (code == "bad_request" && message.starts_with(NOT_FOUND_MESSAGE))
-            {
+            if is_not_found(line) {
                 Reading::because(SessionStatus::Gone, "Allele has no session with this id")
+            } else if let (Some(mac), "cannot_reach") = (across, code) {
+                Reading::because(
+                    SessionStatus::Unreachable,
+                    format!("{} cannot be reached: {message}", mac.name),
+                )
+            } else if let (Some(mac), "not_approved") = (across, code) {
+                Reading::because(
+                    SessionStatus::Gone,
+                    format!("{} is not joined any more", mac.name),
+                )
             } else {
                 Reading::because(
                     SessionStatus::Unknown,
@@ -647,7 +829,7 @@ fn status_of(state: &str) -> SessionStatus {
         "running" => SessionStatus::Running,
         "awaiting_input" => SessionStatus::AwaitingInput,
         "response_ready" | "idle" => SessionStatus::Finished,
-        "suspended" | "done" => SessionStatus::Gone,
+        "suspended" | "done" | "archived" => SessionStatus::Gone,
         _ => SessionStatus::Unknown,
     }
 }
@@ -665,7 +847,7 @@ mod tests {
     /// builds Allele's socket under whatever `HOME` says.
     #[test]
     fn the_passwd_entry_names_an_absolute_home() {
-        let home = passwd_home().expect("the current user has a passwd entry");
+        let home = users_home().expect("the current user has a passwd entry");
         assert!(home.is_absolute(), "{}", home.display());
     }
 
@@ -960,7 +1142,7 @@ mod tests {
             "{\"result\":\"status\",\"session\":{\"session_id\":\"s1\",\"state\":\"awaiting_input\"}}\n",
         );
         let wrong: Vec<_> = (0..RACES)
-            .map(|_| ask(&path, "s1"))
+            .map(|_| Allele::at(&path).read("s1", None).unwrap())
             .filter(|reading| reading.status != SessionStatus::AwaitingInput)
             .collect();
         assert!(
@@ -1005,8 +1187,8 @@ mod tests {
     #[test]
     fn no_socket_file_is_no_allele_and_no_answer() {
         let allele = Allele::at("/tmp/review-desk-no-such-allele.sock");
-        assert_eq!(allele.read("s1"), None);
-        assert_eq!(Allele::none().read("s1"), None);
+        assert_eq!(allele.read("s1", None), None);
+        assert_eq!(Allele::none().read("s1", None), None);
     }
 
     #[test]
@@ -1024,7 +1206,7 @@ mod tests {
             let line = format!(
                 r#"{{"result":"status","session":{{"session_id":"s1","state":"{state}","state_age_secs":372,"reply_to":"uds:/tmp/x.sock"}}}}"#
             );
-            let reading = answer(&line);
+            let reading = answer(&line, None);
             assert_eq!(reading.status, status, "{state}");
             assert_eq!(reading.allele_state.as_deref(), Some(state));
             assert_eq!(reading.state_age_secs, Some(372));
@@ -1036,7 +1218,7 @@ mod tests {
         let (_dir, path) = allele_answering(
             r#"{"result":"status","session":{"session_id":"s1","state":"awaiting_input","state_age_secs":372}}"#,
         );
-        let reading = Allele::at(&path).read("s1").expect("an answer");
+        let reading = Allele::at(&path).read("s1", None).expect("an answer");
         assert_eq!(reading.status, SessionStatus::AwaitingInput);
         assert_eq!(reading.state_age_secs, Some(372));
     }
@@ -1045,24 +1227,29 @@ mod tests {
     fn an_id_allele_has_never_heard_of_is_gone_under_either_code() {
         let today = answer(
             r#"{"result":"error","code":"bad_request","message":"no session with id nope"}"#,
+            None,
         );
         assert_eq!(today.status, SessionStatus::Gone);
 
         let with_its_own_code = answer(
             r#"{"result":"error","code":"session_not_found","message":"no session with id nope"}"#,
+            None,
         );
         assert_eq!(with_its_own_code.status, SessionStatus::Gone);
     }
 
     #[test]
     fn any_other_refusal_is_unknown_and_says_what_allele_said() {
-        let reading = answer(r#"{"result":"error","code":"internal","message":"it broke"}"#);
+        let reading = answer(
+            r#"{"result":"error","code":"internal","message":"it broke"}"#,
+            None,
+        );
         assert_eq!(reading.status, SessionStatus::Unknown);
         assert_eq!(
             reading.detail.as_deref(),
             Some("Allele answered internal: it broke")
         );
-        assert_eq!(answer("not json").status, SessionStatus::Unknown);
+        assert_eq!(answer("not json", None).status, SessionStatus::Unknown);
     }
 
     #[test]
@@ -1076,7 +1263,7 @@ mod tests {
         // The file is left behind and nothing accepts on it, which is what a crashed
         // Allele leaves.
         assert!(path.exists());
-        let reading = Allele::at(&path).read("s1").expect("an answer");
+        let reading = Allele::at(&path).read("s1", None).expect("an answer");
         assert_eq!(reading.status, SessionStatus::Unreachable);
     }
 
@@ -1096,7 +1283,7 @@ mod tests {
         });
 
         let started = Instant::now();
-        let reading = Allele::at(&path).read("s1").expect("an answer");
+        let reading = Allele::at(&path).read("s1", None).expect("an answer");
         let took = started.elapsed();
 
         assert_eq!(reading.status, SessionStatus::Unreachable);

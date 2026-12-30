@@ -16,9 +16,10 @@
 //! methods and no write in it.
 
 use review_desk_store::{
-    About, Actor, Decision, Disposition, DraftSectionKind, DraftStatus, FindingDecision, NewDraft,
-    NewDraftSection, NewOutcome, OutcomeKind, ReviewEvent, ReviewFacts, ReviewLayerName, ReviewTab,
-    ReviewsShown, RuleStage, Severity, DEVELOPER_DECISIONS,
+    About, Actor, Caller, CallingMac, Decision, Disposition, DraftSectionKind, DraftStatus,
+    FindingDecision, MacName, NewDraft, NewDraftSection, NewOutcome, OutcomeKind, ReviewEvent,
+    ReviewFacts, ReviewLayerName, ReviewTab, ReviewsShown, RuleStage, Severity,
+    DEVELOPER_DECISIONS,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -32,6 +33,7 @@ use crate::route::{match_route, Operation, Target};
 use crate::rulebook::Rulebook;
 use crate::shared::Shared;
 use crate::store::{now, Records};
+use crate::this_mac::ThisMac;
 use crate::{assets, wire};
 
 /// The path every operation in the contract sits under, from the contract's `servers`.
@@ -63,6 +65,8 @@ pub struct Api {
     shared: Shared,
     /// Whether the Millryte app runs this, which decides where a sign-in link comes from.
     from_app: bool,
+    /// Whether this is still the Mac with the records.
+    this_mac: ThisMac,
 }
 
 /// One answer: a status, a document, and the cookie to set when the answer is a sign-in.
@@ -94,7 +98,51 @@ impl Api {
             rulebook: Rulebook::none(),
             shared: Shared::default(),
             from_app: false,
+            this_mac: ThisMac::default(),
         }
+    }
+
+    /// Answer only while `this_mac` says that the records are here.
+    pub fn on_the_mac(mut self, this_mac: ThisMac) -> Self {
+        self.this_mac = this_mac;
+        self
+    }
+
+    pub(crate) fn this_mac(&self) -> &ThisMac {
+        &self.this_mac
+    }
+
+    /// See [`ThisMac::records_mac`]. Asked before every answer, `/health` too, so that the app
+    /// starts this again when the Mac it was started for is not this one any more.
+    pub fn records_mac(&self) -> Result<Option<MacName>, ApiError> {
+        self.this_mac.records_mac()
+    }
+
+    /// Note which Mac the rows without a Mac belong to. Only once changes are taken: before that
+    /// nothing may be written, because the store may still be put back.
+    pub fn note_this_mac(&self) -> Result<(), ApiError> {
+        match self.records_mac()? {
+            Some(mac) if self.shared.changes() => self.records.note_mac(&Caller {
+                mac: Some(CallingMac {
+                    id: mac.id,
+                    name: mac.name,
+                    here: true,
+                    sign_off: true,
+                }),
+                ..Caller::default()
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    /// Remove the copies of evidence files that a killed command left. Only once changes are
+    /// taken, as above, and never when another Mac has the records.
+    pub fn remove_unfinished_copies(&self) -> Result<(), ApiError> {
+        self.records_mac()?;
+        if !self.shared.changes() {
+            return Ok(());
+        }
+        self.records.remove_unfinished_copies()
     }
 
     /// Say that the Millryte app runs this.
@@ -137,7 +185,8 @@ impl Api {
     }
 
     /// Answer one request. `path` is the part after [`API_PREFIX`], `query` the part
-    /// after the `?`, and `cookie` the developer cookie's value if the request sent one.
+    /// after the `?`, `cookie` the developer cookie's value if the request sent one, and
+    /// `caller` what the Millryte app says about a request from another Mac.
     pub fn answer(
         &self,
         method: &str,
@@ -145,9 +194,30 @@ impl Api {
         query: &str,
         body: &[u8],
         cookie: Option<&str>,
+        caller: Option<&str>,
     ) -> Answered {
         let mut set_cookie = None;
         let mut file = None;
+        let known = self.records_mac().and_then(|records| {
+            // One that cannot be read is never taken for a request from this Mac.
+            let caller = Caller::of_this_request(caller, records)
+                .map_err(|error| ApiError::bad_request(error.to_string()))?;
+            if self.shared.changes() {
+                self.records.note_mac(&caller)?;
+            }
+            Ok(caller)
+        });
+        let caller = match known {
+            Ok(caller) => caller,
+            Err(error) => {
+                return Answered {
+                    status: error.status(),
+                    document: error.document(),
+                    set_cookie: None,
+                    file: None,
+                };
+            }
+        };
         let answered = match match_route(method, path) {
             Target::Operation(Operation::GetEvidenceFile { review_id, run }) => self
                 .evidence_file(review_id, run, path)
@@ -162,7 +232,7 @@ impl Api {
                     (status, doc)
                 })
             }
-            Target::Operation(Operation::GetDeveloper) => Ok((200, self.who(cookie))),
+            Target::Operation(Operation::GetDeveloper) => Ok((200, self.who(cookie, &caller))),
             Target::Operation(operation)
                 if operation.is_developer_act() && !self.shared.changes() =>
             {
@@ -181,7 +251,12 @@ impl Api {
                      `review-desk serve` printed in its own terminal"
                 }))
             }
-            Target::Operation(operation) => self.operation(operation, query, body),
+            Target::Operation(operation)
+                if operation.needs_sign_off_right() && !caller.may_sign_off() =>
+            {
+                Err(ApiError::no_sign_off_right(&caller))
+            }
+            Target::Operation(operation) => self.operation(operation, query, body, &caller),
             Target::WrongMethod => Err(ApiError::bad_request(format!(
                 "{path} does not answer {method}"
             ))),
@@ -248,12 +323,17 @@ impl Api {
     ///
     /// Sign-ins are kept in memory, so a cookie this run does not know is one that a restart
     /// ended. No cookie at all is somebody who never signed in, and nothing has ended.
-    fn who(&self, cookie: Option<&str>) -> Value {
+    ///
+    /// `no_sign_off` is the sentence a change would be refused with, so that the page can show
+    /// it in place of the buttons.
+    fn who(&self, cookie: Option<&str>, caller: &Caller) -> Value {
         let developer = self.developer.recognises(cookie);
         json!({
             "developer": developer,
             "ended": cookie.is_some() && !developer,
             "app": self.from_app,
+            "no_sign_off": (!caller.may_sign_off())
+                .then(|| ApiError::no_sign_off_right(caller).message),
         })
     }
 
@@ -342,6 +422,10 @@ impl Api {
         if let Some(error) = error {
             document["error"] = json!(error);
         }
+        // Only where Macs are joined. A move of the records starts when this is an id.
+        if matches!(self.records_mac(), Ok(Some(_))) {
+            document["old_rows_mac"] = json!(self.records.old_rows_mac().ok().flatten());
+        }
         (status, document)
     }
 
@@ -358,13 +442,14 @@ impl Api {
         operation: Operation,
         query: &str,
         body: &[u8],
+        caller: &Caller,
     ) -> Result<(u16, Value), ApiError> {
         match operation {
-            Operation::GetInbox => self.inbox(),
+            Operation::GetInbox => self.inbox(caller),
             Operation::ListRepos => self.repos(),
-            Operation::ListReviews => self.reviews(query),
+            Operation::ListReviews => self.reviews(query, caller),
             Operation::StartReview => self.start_review(body),
-            Operation::GetReview { review_id } => self.review(review_id),
+            Operation::GetReview { review_id } => self.review(review_id, caller),
             Operation::ListEvidenceRuns { review_id } => self.evidence_runs(review_id),
             Operation::GetEvidenceRun { review_id, run } => self.evidence_run(review_id, run),
             Operation::GetEvidenceFile { .. } => Err(ApiError::not_found(
@@ -372,6 +457,7 @@ impl Api {
             )),
             Operation::DismissReview { review_id } => self.dismiss_review(review_id, body),
             Operation::RestoreReview { review_id } => self.restore_review(review_id),
+            Operation::ReleaseReview { review_id } => self.release_review(review_id, body),
             Operation::DeleteReview { review_id } => self.delete_review(review_id),
             Operation::ListDuplicateRounds => self.duplicate_rounds(query),
             Operation::FoldRound { review_id } => self.fold_round(review_id),
@@ -380,7 +466,7 @@ impl Api {
             Operation::GetReviewSession { review_id } => self.review_session(review_id),
             Operation::GetWhosePullRequest { review_id } => self.whose_pull_request(review_id),
             Operation::ListMessages { review_id } => self.messages(review_id),
-            Operation::AskSession { review_id } => self.ask_session(review_id, body),
+            Operation::AskSession { review_id } => self.ask_session(review_id, body, caller),
             Operation::RequestFreshSession { review_id } => self.request_fresh_session(review_id),
             Operation::SetFindingDisposition { review_id, seq } => {
                 self.set_finding_disposition(review_id, seq, body)
@@ -427,7 +513,7 @@ impl Api {
     // -- inbox --------------------------------------------------------------------
 
     /// `GET /inbox`: everything waiting on the developer, in one call.
-    fn inbox(&self) -> Result<(u16, Value), ApiError> {
+    fn inbox(&self, caller: &Caller) -> Result<(u16, Value), ApiError> {
         let briefs = self.records.reviews_with_unconfirmed_brief()?;
         let drafts = self.records.reviews_with_draft_status(DraftStatus::Ready)?;
         let replies = self.records.reviews_with_author_activity()?;
@@ -458,6 +544,7 @@ impl Api {
         // from. Read with the rest rather than later: it is the same kind of fact as the
         // five above and belongs in the same place as them.
         let on_the_desk = self.records.newest_rounds_in_play()?;
+        let taken = self.records.taken_on(caller)?;
 
         let briefs_to_confirm = briefs
             .iter()
@@ -808,7 +895,7 @@ impl Api {
             .iter()
             .filter(|review| !drawn.contains(&(review.repo.as_str(), review.pr)))
             .map(|review| {
-                json!({
+                let mut item = json!({
                     // **The newest round, so the row needs no `newest_round` of its own.**
                     // This group holds only that round — `newest_rounds_in_play` is what
                     // says so — and DEV-983's rule is that the queue's row for a pull
@@ -830,7 +917,11 @@ impl Api {
                     // DEV-962 the author pushing again moves an unposted round's head
                     // rather than opening another, so it is not disturbed by that either.
                     "requested_at": wire::rfc3339(review.created_at),
-                })
+                });
+                if let Some(mac) = taken.get(&review.id) {
+                    item["taken_on"] = json!(mac);
+                }
+                item
             })
             .collect();
 
@@ -1003,7 +1094,7 @@ impl Api {
     /// `listReviewTimings` check the same parameter: an unchecked filter answers a
     /// mistyped repository with an empty list, which reads as "no reviews there" rather
     /// than "there is no such repository".
-    fn reviews(&self, query: &str) -> Result<(u16, Value), ApiError> {
+    fn reviews(&self, query: &str, caller: &Caller) -> Result<(u16, Value), ApiError> {
         // **Normalised once, here, so the rows and the echo are about one repository.**
         // The store keys on the canonical spelling and every list below normalises for
         // itself, so the rows were always right — but the answer echoed the query, and
@@ -1069,11 +1160,12 @@ impl Api {
             })?,
         };
 
+        let taken = self.records.taken_on(caller)?;
         let reviews: Vec<Value> = self
             .records
             .reviews_at_step(repo.as_deref(), shown)?
             .iter()
-            .map(wire::review_list_item)
+            .map(|at| wire::review_list_item(at, taken.get(&at.review.id)))
             .collect();
 
         Ok((
@@ -1275,6 +1367,17 @@ impl Api {
         Ok((200, wire::review(&review)))
     }
 
+    /// `POST /reviews/{reviewId}/release`: the developer frees a review that a dispatcher took.
+    ///
+    /// The way out when the Mac that took it is switched off, because nothing frees a review
+    /// by itself. The body names the taking the page drew, and the store refuses any other.
+    fn release_review(&self, review_id: i64, body: &[u8]) -> Result<(u16, Value), ApiError> {
+        self.records.review(review_id)?;
+        let request: ReleaseReviewRequest = read_body(body)?;
+        let released = self.records.release_taking(review_id, request.taking_id)?;
+        Ok((200, json!({ "released": wire::taken(&released) })))
+    }
+
     /// `DELETE /reviews/{reviewId}`: remove a review that never got past being requested.
     ///
     /// **Offered only for a review that holds nothing** — no brief, no finding, no
@@ -1356,7 +1459,7 @@ impl Api {
     /// screen could render side by side are two records that will eventually say different
     /// things, so this handler picks one — `coverage.source` — and serves the other as
     /// null. See [`wire::coverage_source`] and [`wire::not_checked`].
-    fn review(&self, review_id: i64) -> Result<(u16, Value), ApiError> {
+    fn review(&self, review_id: i64, caller: &Caller) -> Result<(u16, Value), ApiError> {
         let full = self.records.full_review(review_id)?;
         let ticket = self.records.nit_ticket(review_id)?;
         let provenance = self.records.review_provenance(review_id)?;
@@ -1389,6 +1492,15 @@ impl Api {
                 "not_for_signing": wire::not_for_signing(
                     self.records.not_for_signing(review_id)?,
                 ),
+                // Which dispatcher has it, or null.
+                "taken": self
+                    .records
+                    .taken(review_id, caller)?
+                    .as_ref()
+                    .map_or(Value::Null, wire::taken),
+                // Why the page may not release it from the Mac it is open on, or null.
+                "release_refused": (!caller.may_sign_off())
+                    .then(|| ApiError::no_sign_off_right(caller).message),
                 "layers": full.layers.iter().map(wire::review_layer).collect::<Vec<_>>(),
                 "brief": full.brief.as_ref().map_or(Value::Null, wire::brief),
                 "findings": findings.iter().map(wire::finding_in_round).collect::<Vec<_>>(),
@@ -1490,15 +1602,23 @@ impl Api {
     /// only other program this server ever asks is Allele, and only here.
     fn review_session(&self, review_id: i64) -> Result<(u16, Value), ApiError> {
         let review = self.records.review(review_id)?;
+        let mac = self.records.session_mac(review_id)?;
         let reading = review
             .session_id
             .as_deref()
-            .and_then(|session_id| self.allele.read(session_id));
+            .and_then(|session_id| self.allele.read(session_id, mac.as_ref()));
         let fresh = self.records.fresh_session_request(review_id)?;
         let checked = self.records.messages_checked_at(review_id)?;
         Ok((
             200,
-            wire::review_session(&review, reading.as_ref(), fresh.as_ref(), checked, now()),
+            wire::review_session(
+                &review,
+                mac.as_ref(),
+                reading.as_ref(),
+                fresh.as_ref(),
+                checked,
+                now(),
+            ),
         ))
     }
 
@@ -1543,12 +1663,21 @@ impl Api {
                  work list for whichever session starts it",
             ));
         };
-        let Some(reading) = self.allele.read(session_id) else {
+        let mac = self.records.session_mac(review_id)?;
+        let Some(reading) = self.allele.read(session_id, mac.as_ref()) else {
             return Err(ApiError::conflict(
                 "there is no Allele on this machine to say whether the session is gone, so \
                  nothing was asked",
             ));
         };
+        // A Mac that is away proves nothing about its session, which may well be working.
+        if let (SessionStatus::Unreachable, Some(mac)) = (reading.status, &mac) {
+            return Err(ApiError::conflict(format!(
+                "{} cannot be reached, so it is not known whether the session there is gone. \
+                 Nothing was asked",
+                mac.name
+            )));
+        }
         if reading.status != SessionStatus::Gone {
             return Err(ApiError::conflict(format!(
                 "Allele says {session_id} is {}, not gone, so nothing was asked",
@@ -1562,7 +1691,14 @@ impl Api {
         let checked = self.records.messages_checked_at(review_id)?;
         Ok((
             200,
-            wire::review_session(&review, Some(&reading), Some(&fresh), checked, now()),
+            wire::review_session(
+                &review,
+                mac.as_ref(),
+                Some(&reading),
+                Some(&fresh),
+                checked,
+                now(),
+            ),
         ))
     }
 
@@ -1626,7 +1762,12 @@ impl Api {
     /// handover thread, and answers: with Allele present the question is handed to the
     /// session from that thread (DEV-1383), and the 201 never waits on Allele. Without it,
     /// the review worker's watcher reads it with `review-desk message list --unread`.
-    fn ask_session(&self, review_id: i64, body: &[u8]) -> Result<(u16, Value), ApiError> {
+    fn ask_session(
+        &self,
+        review_id: i64,
+        body: &[u8],
+        caller: &Caller,
+    ) -> Result<(u16, Value), ApiError> {
         let request: AskSessionRequest = read_body(body)?;
         let step: ReviewLayerName = request.step.parse().map_err(ApiError::from)?;
         let words = trimmed(Some(request.body)).ok_or_else(|| {
@@ -1645,7 +1786,9 @@ impl Api {
                     .map_err(ApiError::from)
             })
             .transpose()?;
-        let message = self.records.ask_session(review_id, step, about, &words)?;
+        let message = self
+            .records
+            .ask_session(review_id, step, about, &words, caller)?;
         self.handover.asked(message.review_id, message.seq);
         Ok((201, wire::message(&message)))
     }
@@ -2444,6 +2587,13 @@ struct StartReviewRequest {
 #[serde(deny_unknown_fields)]
 struct DismissReviewRequest {
     reason: String,
+}
+
+/// `ReleaseReviewRequest` from the contract.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReleaseReviewRequest {
+    taking_id: i64,
 }
 
 /// `SetFindingDispositionRequest` from the contract.

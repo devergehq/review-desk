@@ -22,6 +22,7 @@
 #![deny(missing_debug_implementations)]
 
 pub mod answer;
+mod caller;
 pub mod clock;
 mod entities;
 pub mod error;
@@ -32,6 +33,7 @@ pub mod normalise;
 pub mod path;
 mod safe_mode;
 pub mod tag;
+mod this_mac;
 mod write;
 
 use std::path::{Path, PathBuf};
@@ -42,6 +44,7 @@ pub use crate::answer::{
     About, Accepting, Answer, AnswerAbout, AnswerKind, Basis, FindingNumber, Point, ReplyCall,
     ReviewTab, Suggestion, SuggestionType,
 };
+pub use crate::caller::{Caller, CallingMac, CALLER_ENV_VAR, CALLER_HEADER};
 pub use crate::clock::Clock;
 pub use crate::entities::brief_structure::{
     BlindPassState, BriefBlindPass, BriefDisagreement, BriefFlowBox, BriefFlowRow, BriefOpenChoice,
@@ -55,7 +58,9 @@ pub use crate::entities::evidence_run::{
     EvidenceScope, GatherOutcome, GatheredRun, NewEvidenceRun, ReviewEvidence,
 };
 pub use crate::entities::house_style::thread_marker;
+pub use crate::entities::mac::SessionOn;
 pub use crate::entities::message::{Handover, HANDOVER_AGAIN_AFTER_SECS, HANDOVER_AT_MOST};
+pub use crate::entities::notice::{Notice, NoticeEnd};
 pub use crate::entities::posted::{same_commit, PendingPost, PostRequest};
 pub use crate::entities::pr_assets::{PostedShot, PrAssetsFolder, PR_ASSETS_BRANCH};
 pub use crate::entities::provenance::{
@@ -86,13 +91,15 @@ pub use crate::model::{
     ReviewRequest, ReviewStep, ReviewTimings, ReviewWork, ReviewsShown, RoundCommit, RoundRef,
     RoundStatus, RoundStatusCounts, RoundSummary, Rule, RuleCounts, RuleException, RuleScope,
     RuleStage, RulesSummary, Severity, SignOff, SuggestionAnswer, SuggestionVerdict, TagReading,
-    TidyAct, Timestamp, Verification, WorkFilter, WorkItem, WorkKind, ACTIVE_RULES_CAP,
+    TakeOutcome, Taken, TakenReview, TidyAct, Timestamp, Verification, WorkFilter, WorkItem,
+    WorkKind, ACTIVE_RULES_CAP,
 };
 /// Whether a string is a repository name — the one copy of that rule. See
 /// [`normalise::is_repo_name`].
 pub use crate::normalise::is_repo_name;
-pub use crate::path::{default_db_path, resolve_db_path, DB_ENV_VAR};
+pub use crate::path::{default_db_path, is_store_of, resolve_db_path, DB_ENV_VAR};
 pub use crate::safe_mode::{safe_mode, SAFE_MODE_ENV_VAR};
+pub use crate::this_mac::{is_mac_id, this_mac, users_home, MacFile, MacName};
 
 /// A repository name as the record spells it: trimmed and lower-cased.
 ///
@@ -140,7 +147,21 @@ impl Store {
 
     /// Open the database the environment points at: `REVIEW_DESK_DB` if set, else
     /// `~/.review-desk/review-desk.db`.
+    ///
+    /// **The door of every command and agent tool**, so what holds for each of them is here:
+    /// nothing is opened for a caller that cannot be read or on a Mac whose records are
+    /// elsewhere, and the calling Mac is noted whatever the call is for.
     pub fn open_default() -> Result<Self> {
+        let caller = Caller::of_this_command(None)?;
+        let store = Self::open_for_pages()?;
+        store.note_mac(&caller)?;
+        Ok(store)
+    }
+
+    /// The same database for a page server, which notes a Mac only once it may write: see
+    /// [`Store::note_mac`].
+    pub fn open_for_pages() -> Result<Self> {
+        this_mac()?;
         Self::open(resolve_db_path()?)
     }
 

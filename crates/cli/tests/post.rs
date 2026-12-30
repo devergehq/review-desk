@@ -1388,6 +1388,71 @@ mod allele {
         let done = document(&post(&desk, &gh, review, &Some(socket)).assert().success());
         assert_eq!(done["posted"]["basis"], "desk", "{done}");
     }
+
+    const TOWER: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const LAPTOP: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    /// **From a joined Mac the proof is the same**: Millryte asks the Allele there. What is
+    /// typed on a Mac that may not sign off, or on another than the session's, is no go-ahead.
+    #[test]
+    fn a_post_from_another_mac_is_typed_when_that_mac_may_sign_off() {
+        for (from, sign_off, basis) in [
+            (LAPTOP, true, "typed"),
+            (LAPTOP, false, "desk"),
+            (TOWER, true, "desk"),
+        ] {
+            let desk = Desk::new();
+            let gh = FakeGh::new();
+            let review = approved(&desk);
+            let calling = |mac: &str, sign_off: bool| {
+                serde_json::json!({ "format": 1, "mac": mac, "mac_name": "A Mac",
+                    "here": mac == TOWER, "session": "session-1", "sign_off": sign_off })
+                .to_string()
+            };
+            desk.command()
+                .env("MILLRYTE_CALLER", calling(LAPTOP, false))
+                .args(["review", "link", "--review", &review.to_string()])
+                .args(["--session", "session-1"])
+                .assert()
+                .success();
+
+            // Allele's own socket is there too, and nobody asks it.
+            let sockets = TempDir::new().unwrap();
+            let yes = r#"{"result": "prompt_verified", "typed": true}"#;
+            let _own = allele(sockets.path(), r#"{"result": "error", "code": "asked"}"#);
+            let folder = sockets.path().join(".millryte");
+            std::fs::create_dir_all(&folder).unwrap();
+            let listener = UnixListener::bind(folder.join("sessions.sock")).unwrap();
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let owner_only = std::fs::Permissions::from_mode(0o600);
+                std::fs::set_permissions(folder.join("sessions.sock"), owner_only).unwrap();
+            }
+            let (heard, asked) = std::sync::mpsc::channel();
+            thread::spawn(move || {
+                let (stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                heard.send(line).unwrap();
+                writeln!(&stream, "{yes}").unwrap();
+            });
+
+            let mut command = post(&desk, &gh, review, &Some(sockets.path().to_path_buf()));
+            command.env("MILLRYTE_CALLER", calling(from, sign_off));
+            let done = document(&command.assert().success());
+            assert_eq!(done["posted"]["basis"], basis, "{from} {sign_off}: {done}");
+            match asked.try_recv() {
+                Ok(line) => {
+                    assert_eq!(basis, "typed", "nobody needed to be asked");
+                    let asked: Value = serde_json::from_str(&line).unwrap();
+                    assert_eq!(asked["op"], "prompts_verify");
+                    assert_eq!(asked["mac"], LAPTOP);
+                    assert_eq!(asked["session_id"], "session-1");
+                }
+                Err(_) => assert_eq!(basis, "desk"),
+            }
+        }
+    }
 }
 
 // -- a review of the user's own pull request (DEV-2124) -----------------------------
@@ -1505,6 +1570,93 @@ fn the_command_posts_a_self_review_without_a_go_ahead() {
             .success(),
     );
     assert_eq!(done["posted"]["basis"], "self", "{done}");
+}
+
+/// A call that came from another Mac, which may sign off or not.
+fn from_a_laptop(sign_off: bool) -> String {
+    serde_json::json!({ "format": 1, "mac": "b".repeat(64), "mac_name": "Laptop", "here": false,
+        "session": "session-1", "sign_off": sign_off })
+    .to_string()
+}
+
+/// **A Mac that may not sign off posts what the user signed off and nothing else**, by the
+/// command and by the tool. One that may, and one that was never joined, post a self-review.
+#[test]
+fn a_mac_that_may_not_sign_off_posts_no_self_review_without_a_sign_off() {
+    for by_command in [true, false] {
+        let desk = Desk::new();
+        let gh = FakeGh::new();
+        gh.whose(&own_at("9535132"));
+        let review = ready(&desk);
+        let given = serde_json::json!({ "review": review, "session": "session-1" });
+
+        let refuse = || {
+            if by_command {
+                let mut command = post(&desk, &gh, review, &no_allele(&desk));
+                command.env("MILLRYTE_CALLER", from_a_laptop(false));
+                let refused = document(&command.assert().code(1));
+                assert_eq!(refused["error"]["code"], "not_signed_off", "{refused}");
+            } else {
+                let mut command = mcp(&desk, &gh);
+                command.env("MILLRYTE_CALLER", from_a_laptop(false));
+                let (said, failed) = tool_with(&mut command, &given);
+                assert!(failed && said.contains("may not sign off"), "{said}");
+                assert!(said.contains("Nothing was posted"), "{said}");
+            }
+        };
+        refuse();
+        assert_eq!(gh.asks(), 0, "nobody needed to ask whose it is");
+        nothing_went_out(&desk, &gh, review);
+        assert!(desk.store().posted_tags(review).unwrap().is_empty());
+
+        // The user signs it off, and then it goes out from there as from anywhere.
+        let store = desk.store();
+        let shown = store.draft_shown(review).unwrap();
+        store
+            .approve_draft(review, ReviewEvent::Comment, Actor::Developer, &shown)
+            .unwrap();
+        let mut command = post(&desk, &gh, review, &no_allele(&desk));
+        command.env("MILLRYTE_CALLER", from_a_laptop(false));
+        let done = document(&command.assert().success());
+        assert_eq!(done["posted"]["basis"], "desk", "{done}");
+        assert_eq!(gh.payload()["event"], "COMMENT");
+        let draft = desk.store().get_draft(review).unwrap();
+        assert_eq!(draft.approved_by, Some(Actor::Developer));
+        assert!(!draft.self_review);
+    }
+
+    for caller in [None, Some(from_a_laptop(true))] {
+        let desk = Desk::new();
+        let gh = FakeGh::new();
+        gh.whose(&own_at("9535132"));
+        let review = ready(&desk);
+        let mut command = post(&desk, &gh, review, &no_allele(&desk));
+        if let Some(caller) = &caller {
+            command.env("MILLRYTE_CALLER", caller);
+        }
+        let done = document(&command.assert().success());
+        assert_eq!(done["posted"]["basis"], "self", "{caller:?}: {done}");
+        assert_eq!(gh.asks(), 2, "{caller:?}");
+        assert!(desk.store().get_draft(review).unwrap().self_review);
+    }
+}
+
+/// What is on GitHub already is told before the refusal, which says that nothing was posted.
+#[test]
+fn a_mac_that_may_not_sign_off_hears_of_an_attempt_without_an_answer() {
+    let desk = Desk::new();
+    let gh = FakeGh::new();
+    gh.whose(&own_at("9535132"));
+    let review = ready(&desk);
+    gh.fail(Some("gh: HTTP 502: Bad Gateway"));
+    post(&desk, &gh, review, &no_allele(&desk))
+        .assert()
+        .failure();
+    let mut command = post(&desk, &gh, review, &no_allele(&desk));
+    command.env("MILLRYTE_CALLER", from_a_laptop(false));
+    let refused = document(&command.assert().code(1));
+    assert_eq!(refused["error"]["code"], "post_in_flight", "{refused}");
+    assert_eq!(gh.calls().len(), 1);
 }
 
 /// Whatever is not GitHub's plain "this is yours" needs the sign-off.
@@ -1697,6 +1849,19 @@ fn a_draft_that_is_not_ready_is_not_called_somebody_elses() {
     let said = tool_refuses(&desk, &gh, review);
     assert!(said.contains("is not finished"), "{said}");
     assert!(!said.contains("not of their own"), "{said}");
+    assert!(said.contains("If it is somebody else's"), "{said}");
+
+    // From a Mac that may not sign off, the user has to approve it whosever it is.
+    let given = serde_json::json!({ "review": review, "session": "session-1" });
+    let mut command = mcp(&desk, &gh);
+    command.env("MILLRYTE_CALLER", from_a_laptop(false));
+    let (said, failed) = tool_with(&mut command, &given);
+    assert!(failed && said.contains("is not finished"), "{said}");
+    assert!(
+        said.contains("The user has to approve it after that"),
+        "{said}"
+    );
+    assert!(!said.contains("somebody else's"), "{said}");
     assert_eq!(gh.asks(), 0);
 
     // Signed off on the own pull request, and a new commit took that off.

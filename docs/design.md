@@ -82,7 +82,7 @@ conversation has no handle; under 700px nothing does, and the phone's sidebar is
 `web/test/columns.spec.ts` the rules, and `web/e2e/shell.spec.ts` drags each handle.
 
 **How it is built** (DEV-1323). `web/app/layouts/default.vue` is the grid; `AppSidebar` is the
-first column. Eight rules it keeps, each in the file that holds it:
+first column. Nine rules it keeps, each in the file that holds it:
 
 - **The groups are read off the record**, never worked out by the page: *Waiting on you* (which
   S1 and S2 draw first and open), *Being reviewed* and *Waiting on the author* from `GET /inbox`'s
@@ -110,6 +110,9 @@ first column. Eight rules it keeps, each in the file that holds it:
   look: on a row of its own under the wordmark, and in the bar under 700px. It is the server's last answer, asked
   every five seconds, and nothing at all while there is none. *Not signed in* is pressed to read
   how to sign in. It decides nothing: the server checks every sign-off. `SignInTag.vue`.
+- **Who took a review is one line under the session's**, on every tab (DEV-2002): *Taken on*
+  the Mac, since when, and *Release it*, which asks once more. Nothing at all when nobody took
+  it. `TakenBy.vue`.
 - **The conversation's column holds *Ask this review*** on a review's pages (DEV-1333): the
   layout draws the column and the review's page teleports `ConversationPanel` into it. Between
   700 and 1,100px it sits under the page, at the main column's width. Under 700px the shell is
@@ -652,3 +655,6 @@ Neither of these is a decision against; both are waiting on real use.
 | 18 Dec 2026 | An evidence run is a band inside the steps, never a tab; stale says what a re-run repeats | *What the change did when it was run*; `EvidenceBand.vue`, `evidence.ts` |
 | 15 Nov 2026 | Review Desk never starts, resumes or drives Claude itself; without Allele the conversation is one way | *The application shell*; S11 |
 | 23 Nov 2026 | With Allele, an asked question is handed to the session through Allele, and its line says when | *The application shell*; S11; `deliveryLine` |
+| 28 Dec 2026 | A session on a Mac that is away is "Cannot reach Laptop", never gone; a message from a Mac that may not sign off says so beside *You* | `sessionLine`, `deliveryLine`; *Ask this review* |
+| 29 Dec 2026 | "Nothing was recorded" only where that is known: a change without an answer says that it is not known, and Millryte's own sentence stands alone | `refusal`, `mayBeSentAgain`; `DeskState.vue` |
+| 29 Dec 2026 | On a Mac that may not sign off, the reason stands where the button would be; an open form keeps its words and loses only the button that sends them | `SignOffWhy.vue`, `useNoSignOff` |

@@ -22,6 +22,15 @@
     "out_of_play_at": null
   },
   "not_for_signing": null,
+  "taken": {
+    "id": 4,
+    "mac_name": "Laptop",
+    "project": "bakery",
+    "workspace": "9f2c1a7b",
+    "session": "0b6c2f1e-6a55-4c39-9d3e-2f1f5f0f6a10",
+    "taken_at": "2026-10-08T09:30:00Z"
+  },
+  "release_refused": null,
   "layers": [
     {
       "number": 1,

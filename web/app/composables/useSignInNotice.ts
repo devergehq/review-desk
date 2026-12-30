@@ -18,3 +18,12 @@ export function useSignInState() {
 export function useSignInEnded() {
   return useState<string | null>('sign-in-ended', () => null)
 }
+
+/**
+ * Why nothing can be signed off from the Mac this page is open on, as the desk itself last said
+ * it -- DEV-2056. `<SignOffWhy>` shows it in place of a button. Null: it may. Undefined: not
+ * asked yet. An answer that does not come changes nothing here.
+ */
+export function useNoSignOff() {
+  return useState<string | null | undefined>('no-sign-off', () => undefined)
+}
