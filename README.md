@@ -1910,7 +1910,8 @@ Tests always use a temporary file and never touch the default path.
 
 **If you keep your only store at another place, `serve` asks no session anything**: no notices are
 sent, and the pages have no session strip. `serve --allele-socket ~/.allele/control.sock` turns both
-on.
+on, for a server that you start by hand on a Mac that is not joined with others. The Millryte app
+has no such setting, and joined Macs refuse the option.
 
 **A store a newer Review Desk has been in is refused, and not one byte of it changes.** The
 version is read first, through a connection that cannot write. The answer says which version it
