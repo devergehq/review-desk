@@ -172,6 +172,25 @@ impl App {
         writeln!(self.pipe.as_mut().unwrap(), "{line}").unwrap();
     }
 
+    /// The start line, for a program that may refuse before it reads one. If it has ended
+    /// already this fails, and its exit code says why, as for the real app.
+    fn say_if_it_still_runs(&mut self, line: &Value) {
+        let line = format!("{line}\n");
+        match self.pipe.as_mut().unwrap().write_all(line.as_bytes()) {
+            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
+            written => written.unwrap(),
+        }
+    }
+
+    /// Return once the program waits for its start line, however long it took to get there. By
+    /// then it has looked at `mac.json`, as every command does first, and listens to SIGTERM.
+    fn wait_until_it_reads(&mut self) {
+        // More than a pipe holds, so somebody has to read. JSON may begin with spaces.
+        let spaces = " ".repeat(1 << 20);
+        let pipe = self.pipe.as_mut().unwrap();
+        pipe.write_all(spaces.as_bytes()).unwrap();
+    }
+
     fn host(&self) -> String {
         format!("review-desk.localhost:{}", self.listeners.port)
     }
@@ -647,7 +666,7 @@ fn it_ends_with_0_when_the_app_goes_before_a_start_line() {
     assert_eq!(app.ended().0, Some(0), "a line cut off is no line");
 
     let mut app = launch(&desk, home(), |_| {});
-    thread::sleep(Duration::from_millis(500));
+    app.wait_until_it_reads();
     app.signal(libc::SIGTERM);
     assert_eq!(app.ended().0, Some(0));
     assert!(!desk.db().exists());
@@ -1115,7 +1134,7 @@ fn a_start_line_for_another_mac_or_a_malformed_one_opens_no_store() {
         let mut app = launch(&desk, home, |_| {});
         let mut line = app.listeners.start_line();
         line["mac"] = mac;
-        app.say(&line);
+        app.say_if_it_still_runs(&line);
         let code = app.ended().0;
         assert!(!desk.db().exists(), "a store was made");
         code
@@ -1324,11 +1343,7 @@ fn a_mac_that_is_joined_before_the_start_line_opens_no_store() {
     let desk = Desk::new();
     let home = home();
     let mut app = launch(&desk, home.clone(), |_| {});
-    // More than a pipe holds, so this returns only once the program reads its start line. By
-    // then it has looked at `mac.json`, as every command does first. JSON may begin with spaces.
-    let spaces = " ".repeat(1 << 20);
-    let pipe = app.pipe.as_mut().unwrap();
-    pipe.write_all(spaces.as_bytes()).unwrap();
+    app.wait_until_it_reads();
     mac_json(&home, &joined());
     let line = app.listeners.start_line();
     app.say(&line);
