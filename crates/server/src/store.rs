@@ -494,7 +494,7 @@ impl Records {
         self.with(|store| store.list_evidence_runs(review_id))
     }
 
-    /// One run, its document parsed, and those of its files that may show a later run.
+    /// One run, its document parsed, and what is known of its files.
     pub fn evidence_run_whole(
         &self,
         review_id: i64,
@@ -503,7 +503,7 @@ impl Records {
         (
             review_desk_store::EvidenceRun,
             serde_json::Value,
-            Option<Vec<String>>,
+            review_desk_store::ChangedFiles,
         ),
         ApiError,
     > {

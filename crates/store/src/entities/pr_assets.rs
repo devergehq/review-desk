@@ -32,7 +32,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::entities::evidence_run::{evidence_dir, may_have_changed};
+use crate::entities::evidence_run::{changed_files, evidence_dir};
 use crate::error::{Result, StoreError, GIVE_THE_TICKET};
 use crate::evidence::find_secrets;
 use crate::Store;
@@ -262,8 +262,10 @@ pub(crate) fn shots_by_finding(
             run,
             head_sha: heads.get(&run).copied().unwrap_or(&row_head).to_string(),
             caption,
-            may_have_changed: may_have_changed(conn, &stored, put_at, &[file.to_string()])
-                .map(|changed| !changed.is_empty()),
+            may_have_changed: {
+                let told = changed_files(conn, &stored, put_at, &[file.to_string()]);
+                told.unknown.is_empty().then_some(!told.changed.is_empty())
+            },
             file: file.to_string(),
             source,
             asset_path,

@@ -2614,9 +2614,14 @@ fn every_response_example_can_be_produced_from_the_store() {
             .unwrap()
             .set_modified(later)
             .unwrap();
-        whole["files_that_may_have_changed"] = json!(store
+        // And one that nobody can look at, because it points at itself.
+        let round = evidence_dir.path().join("shots/f1-apply-code-02.png");
+        std::os::unix::fs::symlink(&round, &round).unwrap();
+        let told = store
             .evidence_files_changed(at_run, run.run_n)
-            .expect("its files"));
+            .expect("its files");
+        whole["files_that_may_have_changed"] = json!(told.changed);
+        whole["files_not_checked"] = json!(told.unknown);
         fields += check("getEvidenceRun", &whole);
     }
 

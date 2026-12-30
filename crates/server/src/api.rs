@@ -271,7 +271,8 @@ impl Api {
     fn evidence_run(&self, review_id: i64, run: i64) -> Result<(u16, Value), ApiError> {
         let (row, document, changed) = self.records.evidence_run_whole(review_id, run)?;
         let mut answer = wire::evidence_run(&row);
-        answer["files_that_may_have_changed"] = json!(changed);
+        answer["files_that_may_have_changed"] = json!(changed.changed);
+        answer["files_not_checked"] = json!(changed.unknown);
         answer["document"] = document;
         Ok((200, answer))
     }

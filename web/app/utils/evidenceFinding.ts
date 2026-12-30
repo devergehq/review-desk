@@ -11,6 +11,7 @@
  * to the problem. Read from the run's document; nothing here is written by Review Desk.
  */
 
+import { pictureFile } from '~/utils/evidence'
 import type { EvidenceDocument } from '~/types/desk'
 import { RUN_STATUS_WORDS, runAcceptance, specDrifts } from '~/utils/evidenceCase'
 
@@ -58,8 +59,8 @@ export interface ProofShot {
   /** The one line the run wrote about what the screen showed. */
   observed: string | null
   path: string | null
-  /** Every file the run kept of it: the whole picture and its small version. */
-  files: string[]
+  /** The file that says whether the picture may have changed: see `pictureFile`. */
+  original: string | null
   closeUp: boolean
 }
 
@@ -158,7 +159,7 @@ export function findingProof(document: EvidenceDocument | null | undefined, ids:
         caption: item.caption ?? id,
         observed: item.observed ?? null,
         path: item.file ?? null,
-        files: [item.file, item.thumb].filter(file => file != null),
+        original: pictureFile(item),
         closeUp: item.shot === 'element',
       })
       continue

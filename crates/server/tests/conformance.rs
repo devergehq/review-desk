@@ -1610,6 +1610,19 @@ fn a_run_on_the_head_is_served_fresh_with_its_counts() {
         None,
     );
     assert_eq!(run.json()["files_that_may_have_changed"], json!([shot]));
+    assert_eq!(run.json()["files_not_checked"], json!([]));
+
+    // Without that list nothing is known of any of them.
+    std::fs::write(&list, "{").unwrap();
+    let run = harness.api(
+        "GET",
+        &format!("/reviews/{}/evidence/2", seeded.review_id),
+        None,
+    );
+    assert_valid("EvidenceRun", &run.json());
+    assert_eq!(run.json()["files_that_may_have_changed"], json!([]));
+    let unknown = run.json()["files_not_checked"].as_array().unwrap().clone();
+    assert!(unknown.contains(&json!(shot)), "{unknown:?}");
 }
 
 #[test]

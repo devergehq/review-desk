@@ -2775,7 +2775,7 @@ export function sampleBackend(): DeskBackend {
       const evidence = reviewById(id)?.evidence
       if (!evidence || evidence.run !== run) throw notFound(`evidence run ${run} of review ${id}`)
       const { stale: _stale, stale_rows: _rows, stale_files: _files, ...row } = evidence
-      return answered({ ...row, files_that_may_have_changed: [], document: sampleEvidence as unknown as EvidenceRun['document'] })
+      return answered({ ...row, files_that_may_have_changed: [], files_not_checked: [], document: sampleEvidence as unknown as EvidenceRun['document'] })
     },
     getDraft: async (id) => {
       const detail = draftById(id)

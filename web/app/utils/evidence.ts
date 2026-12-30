@@ -8,7 +8,7 @@
  * figures never are. See `docs/evidence-runs.md`, "What the dashboard draws".
  */
 
-import type { EvidenceDocument, Finding, ReviewEvidence } from '~/types/desk'
+import type { EvidenceDocument, EvidenceRun, Finding, ReviewEvidence } from '~/types/desk'
 
 /** The verdict's decision, in words. */
 export const DECISION_WORDS: Record<string, string> = {
@@ -219,10 +219,20 @@ export function changeNote(mayHaveChanged: boolean | null): string | null {
 }
 
 /**
- * The line for an item's picture. **Either of its files is enough**: a card draws the small
- * version, and a click opens the whole one. `changed` is `files_that_may_have_changed`, where
- * null is *not known*.
+ * The file that tells whether an item's picture may have changed: **the whole picture**, and its
+ * small version only when that is all there is. Rendering the run's page once more makes every
+ * small version anew from the same picture, so a newer one says nothing about it.
  */
-export function pictureNote(files: readonly string[], changed: readonly string[] | null): string | null {
-  return changeNote(changed && files.some(file => changed.includes(file)))
+export function pictureFile(item: { file?: string, thumb?: string }): string | null {
+  return item.file ?? item.thumb ?? null
+}
+
+/** What is known of a run's files. Null is a run that said nothing, so nothing was checked. */
+export type ChangedFiles = Pick<EvidenceRun, 'files_that_may_have_changed' | 'files_not_checked'> | null
+
+/** The line for an item's picture. */
+export function pictureNote(file: string | null, changed: ChangedFiles): string | null {
+  if (file === null) return null
+  if (!changed || changed.files_not_checked.includes(file)) return NOT_CHECKED
+  return changeNote(changed.files_that_may_have_changed.includes(file))
 }

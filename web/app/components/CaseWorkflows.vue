@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { EvidenceDocument } from '~/types/desk'
+import type { ChangedFiles } from '~/utils/evidence'
 import type { FlowCard } from '~/utils/evidenceCase'
 
 /**
@@ -25,8 +26,8 @@ const { reviewId, run, document, changed, page = null } = defineProps<{
   /** The run the document is, for its files' addresses. */
   run: number
   document: EvidenceDocument
-  /** `files_that_may_have_changed`: null when that is not known. */
-  changed: readonly string[] | null
+  /** What the run's answer says of its files. */
+  changed: ChangedFiles
   page?: string | null
 }>()
 
@@ -125,11 +126,11 @@ const broken = ref(new Set<string>())
             </span>
           </p>
           <p
-            v-if="pictureNote(shot.files, changed)"
+            v-if="!broken.has(shot.id) && pictureNote(shot.original, changed)"
             class="changed"
             data-testid="shot-changed"
           >
-            {{ pictureNote(shot.files, changed) }}
+            {{ pictureNote(shot.original, changed) }}
           </p>
         </li>
       </ol>

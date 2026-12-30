@@ -50,6 +50,8 @@ describe('the screenshots a draft carries (DEV-1554, S25)', () => {
     ])
     expect(check!.changed).toEqual(['E-1: This picture may have been replaced by a later run.'])
     expect(check!.value).toBe('2 to attach, 1 not')
+    // A linked one is not sent from this machine.
+    expect(shotsCheck([{ ...shot('E-1', 1), ...later, page_url: 'https://example.com/#E-1' }])!.changed).toEqual([])
     expect(shotsCheck([{ ...shot('E-1', 1), may_have_changed: null }])!.changed)
       .toEqual(['E-1: Review Desk could not check whether this picture has changed.'])
   })

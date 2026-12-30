@@ -1973,15 +1973,20 @@ components:
       allOf:
         - $ref: '#/components/schemas/EvidenceRunCounts'
       unevaluatedProperties: false
-      required: [document, files_that_may_have_changed]
+      required: [document, files_that_may_have_changed, files_not_checked]
       properties:
         files_that_may_have_changed:
-          type: [array, 'null']
+          type: array
           items: { type: string }
           description: |
             The files, as the document names them, that were written after this run was
-            recorded, so each may show a later run. Null when that cannot be told, which is
-            not the same as none.
+            recorded, so each may show a later run.
+        files_not_checked:
+          type: array
+          items: { type: string }
+          description: |
+            The files of which that cannot be told: every one when the list of the run's
+            copies cannot be read, and one that cannot be looked at.
         document:
           $ref: './evidence-run.v1.schema.json'
           description: |

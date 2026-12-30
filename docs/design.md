@@ -486,9 +486,12 @@ before the basis so the basis chips stay aligned.
 **A picture that may show a later run says so** under its caption, in `--rd-warn-ink`: *This
 picture may have been replaced by a later run.* Its file was written after its run was recorded,
 and nothing older says what it held. When that could not be looked up, the line is *Review Desk
-could not check whether this picture has changed*, never nothing. The same line stands on Understanding and Findings, and on
-Draft, with the screenshot's id, under the check: signing off sends that picture. No wash and no
-icon, because it is a doubt about one picture and not a finding.
+could not check whether this picture has changed*, never nothing. Only the whole picture counts,
+not its small version, which every render of the run's page makes anew. A picture that does not
+load says only that. The line stands on Understanding and Findings, and on Draft, with the
+screenshot's id, under the check: signing off sends that picture. A linked screenshot has no line
+there, because nothing from this machine is sent. No wash and no icon: it is a doubt about one
+picture and not a finding.
 
 **Draft** shows the screenshots where they will post (S25): in the body, under the finding's
 prose, at the column's width and never wider. The note saying what signing off commits, and to

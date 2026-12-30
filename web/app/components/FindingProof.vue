@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { EvidenceDocument } from '~/types/desk'
+import type { ChangedFiles } from '~/utils/evidence'
 
 /**
  * **From the evidence run**, under a finding's code — DEV-1553, S22 and S22b.
@@ -19,8 +20,8 @@ const { reviewId, run, document, changed, ids, words = null, page = null } = def
   reviewId: number
   run: number
   document: EvidenceDocument
-  /** `files_that_may_have_changed`: null when that is not known. */
-  changed: readonly string[] | null
+  /** What the run's answer says of its files. */
+  changed: ChangedFiles
   ids: readonly string[]
   /** The finding's own words, where it may name the run finding it restates (`run F-3`). */
   words?: string | null
@@ -128,10 +129,10 @@ const KIND_WORDS: Record<string, string> = {
       <figcaption class="caption">
         <span class="caption-title">{{ shot.caption }}</span>
         <span
-          v-if="pictureNote(shot.files, changed)"
+          v-if="!missing.has(shot.id) && pictureNote(shot.original, changed)"
           class="changed"
           data-testid="shot-changed"
-        >{{ pictureNote(shot.files, changed) }}</span>
+        >{{ pictureNote(shot.original, changed) }}</span>
         <span
           v-if="shot.observed"
           class="observed"

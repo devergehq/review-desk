@@ -2437,11 +2437,11 @@ function ofFigure(value: number | null | undefined, of: number | null | undefine
   gap: 8px;
 }
 
-/* S25's notice: what signing off commits, in the info wash. */
 .shot-changed {
   color: var(--rd-warn-ink);
 }
 
+/* S25's notice: what signing off commits, in the info wash. */
 .shots-notice {
   margin: 0 0 16px;
   padding: 10px 14px;

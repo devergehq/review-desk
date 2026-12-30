@@ -122,7 +122,7 @@ const evidenceAt = computed(() => {
 })
 const evidenceRun = desk.evidenceRun(evidenceAt)
 const runDocument = computed(() => evidenceRun.data.value?.document ?? null)
-const runChanged = computed(() => evidenceRun.data.value?.files_that_may_have_changed ?? null)
+const runChanged = computed(() => evidenceRun.data.value ?? null)
 const runPage = computed(() => detail.data.value?.evidence?.artifact_url ?? null)
 
 /** Every field a finding may name the run finding it restates in (`run F-3`). */

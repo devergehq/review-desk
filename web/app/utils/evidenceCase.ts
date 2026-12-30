@@ -8,6 +8,7 @@
  * `docs/evidence-runs.md`, "What the dashboard draws".
  */
 
+import { pictureFile } from '~/utils/evidence'
 import type { AcceptanceCriterion, EvidenceDocument } from '~/types/desk'
 
 /* ----------------------------------- The document's shapes ------------------------------- */
@@ -181,8 +182,8 @@ export interface FlowShot {
   caption: string
   /** The file to draw: the thumbnail when the run made one, except for a close-up. */
   path: string | null
-  /** Every file the run kept of it: the whole picture and its small version. */
-  files: string[]
+  /** The file that says whether the picture may have changed: see `pictureFile`. */
+  original: string | null
   /** A close-up of one element, which is not the screen. */
   closeUp: boolean
   /** The last screen a not-met row of this flow cites: outlined. */
@@ -295,7 +296,7 @@ export function flowCards(document: EvidenceDocument | null | undefined): FlowCa
         caption: item.caption,
         /* A close-up is a small crop already, and its thumbnail is that crop shrunk again. */
         path: (item.shot === 'element' ? item.file ?? item.thumb : item.thumb ?? item.file) ?? null,
-        files: [item.file, item.thumb].filter(file => file != null),
+        original: pictureFile(item),
         closeUp: item.shot === 'element',
         failing: item.id === failing,
       })),
