@@ -28,9 +28,13 @@ function render(markdown: string): string {
 
 <template>
   <div class="rd-md">
+    <!--
+      A figure decides once, when it is mounted, whether and how its text is drawn. So a
+      diagram whose text changed is a new figure, and prose stays the same element.
+    -->
     <template
       v-for="(block, index) in blocks"
-      :key="index"
+      :key="block.kind === 'mermaid' ? `${index} ${block.content}` : index"
     >
       <!--
         `declared`, because this block came out of a ```mermaid fence: the session said it

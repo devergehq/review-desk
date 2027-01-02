@@ -5,7 +5,9 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { defineComponent, h } from 'vue'
 
+import MarkdownView from '../app/components/MarkdownView.vue'
 import MermaidFigure from '../app/components/MermaidFigure.vue'
+import { DIAGRAM_LIMIT } from '../app/utils/diagramLimit'
 
 /*
  * What a diagram leaves behind, and what a reader sees when it is not a diagram at all.
@@ -208,6 +210,83 @@ describe('a diagram mermaid knows and cannot draw', () => {
     await settled(page)
     expect(page.find('pre.fallback').exists()).toBe(true)
     nothingEscaped()
+  })
+})
+
+describe('a diagram that is too long to draw', () => {
+  /*
+   * What is measured is that mermaid is not called. The text is an ordinary diagram made long
+   * with a comment. That no other file loads mermaid is held by `step-pages.nuxt.spec.ts`.
+   */
+  const ofLength = (length: number, start = 'flowchart LR\n  A[Flour] --> B[Bread]\n%% ') =>
+    start + 'x'.repeat(length - start.length)
+
+  async function mounted(source: string, declared: boolean) {
+    const mermaid = (await import('mermaid')).default
+    const calls = [
+      vi.spyOn(mermaid, 'initialize'),
+      vi.spyOn(mermaid, 'parse'),
+      vi.spyOn(mermaid, 'render'),
+    ]
+    try {
+      const page = await mountSuspended(MermaidFigure, { props: { source, declared } })
+      await settled(page)
+      return { page, called: calls.map(call => call.mock.calls.length) }
+    }
+    finally {
+      calls.forEach(call => call.mockRestore())
+    }
+  }
+
+  it.each([true, false])('never reaches mermaid (declared: %s)', async (declared) => {
+    const { called } = await mounted(ofLength(DIAGRAM_LIMIT + 1), declared)
+    expect(called).toEqual([0, 0, 0])
+  })
+
+  it('never reaches mermaid when the length is in the front matter', async () => {
+    const title = '---\ntitle: '
+    const source = `${ofLength(DIAGRAM_LIMIT, title)}\n---\nflowchart LR\n  A --> B`
+    const { called } = await mounted(source, true)
+    expect(called).toEqual([0, 0, 0])
+  })
+
+  it('says so above the text, with both numbers, and shows all of the text', async () => {
+    const source = ofLength(60_000)
+    const { page } = await mounted(source, true)
+    expect(page.findAll('figcaption').map(note => note.text())).toEqual([
+      'This diagram is too long to draw. Its text has 60,000 characters, '
+      + 'and this page draws up to 50,000. The text is below.',
+    ])
+    expect(page.find('figcaption + pre.fallback').element.textContent).toBe(source)
+  })
+
+  it('is looked at again when a draft on the page changes, in both directions', async () => {
+    const fence = (source: string) => `\`\`\`mermaid\n${source}\n\`\`\``
+    const long = ofLength(DIAGRAM_LIMIT + 1)
+    const page = await mountSuspended(MarkdownView, { props: { source: fence(long) } })
+    await settled(page)
+    expect(page.find('figcaption').text()).toContain('too long to draw')
+
+    await page.setProps({ source: fence(BROKEN) })
+    await settled(page)
+    expect(page.find('figcaption').text()).toContain('could not be drawn')
+
+    await page.setProps({ source: fence(long) })
+    await settled(page)
+    expect(page.find('figcaption').text()).toContain('too long to draw')
+  })
+
+  it('still hands mermaid a text of exactly the limit, front matter and all', async () => {
+    const source = ofLength(DIAGRAM_LIMIT, '---\ntitle: Bread\n---\nflowchart LR\n  A --> B\n%% ')
+    const mermaid = (await import('mermaid')).default
+    const parse = vi.spyOn(mermaid, 'parse')
+    try {
+      await settled(await mountSuspended(MermaidFigure, { props: { source } }))
+      expect(parse).toHaveBeenCalledWith(source)
+    }
+    finally {
+      parse.mockRestore()
+    }
   })
 })
 
