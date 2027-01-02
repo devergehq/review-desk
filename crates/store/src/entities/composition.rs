@@ -349,7 +349,7 @@ fn resolve_titles(
         // The finding's title, else its claim. A finding with neither is a finding whose
         // claim is the empty string, and a heading reading `### Nit · F1 ·` is posted to
         // GitHub verbatim — so it is refused here rather than composed.
-        let title = found.title.unwrap_or(found.claim);
+        let title = found.name().to_string();
         if title.trim().is_empty() {
             return Err(StoreError::InvalidValue {
                 field: "sections",

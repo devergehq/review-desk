@@ -1,4 +1,4 @@
-//! `review-desk mcp`: nine tools that do what a session's commands do, and nothing that is
+//! `review-desk mcp`: ten tools that do what a session's commands do, and nothing that is
 //! the developer's alone.
 //!
 //! Two walls keep that true. The first reads the source for the functions that sign off
@@ -271,6 +271,7 @@ fn every_call(id: i64) -> Vec<(&'static str, Value)> {
     vec![
         ("review_find", json!({})),
         ("review_find", json!({ "repo": "acme/portal", "pr": 7 })),
+        ("review_search", json!({ "words": "first" })),
         (
             "review_read",
             json!({ "review": id, "parts": ["problem", "brief", "findings", "draft", "evidence", "sources", "messages", "rounds"] }),
@@ -1110,7 +1111,7 @@ fn the_definitions_keep_to_the_agreement() {
 
     let desk = Desk::new();
     let tools = tools(&desk);
-    assert_eq!(tools.len(), 9);
+    assert_eq!(tools.len(), 10);
     for tool in &tools {
         let name = tool["name"].as_str().unwrap();
         assert!(name.starts_with("review_"), "{name}");

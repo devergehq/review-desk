@@ -161,6 +161,7 @@ const COMMANDS: &[&str] = &[
     "finding carry --review 1 --from 1 --finding F1 --status fixed --by session",
     "finding became --review 1 --finding F1 --status fixed --by session",
     "finding set --review 1 --finding F1 --disposition held_back",
+    "finding search --rule R7 --repo acme/portal",
     "outcome add --review 1 --finding F1 --kind posted --by session",
     "provenance sources --review 1 --file -",
     "provenance criteria --review 1 --file -",

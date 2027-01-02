@@ -1479,6 +1479,36 @@ refused. A rulebook that is installed and fails is an error, never an empty list
 here are still listed when the rulebook answers, under `kept_here` with `--json`.
 `REVIEW_DESK_RULEBOOK` names another command, and set to nothing it turns the rulebook off.
 
+### Searching the findings of earlier reviews
+
+`finding search` looks through the findings of all reviews, so that a reviewer can tell whether a
+mistake has been made before.
+
+```sh
+review-desk finding search "retry key"
+# acme/harbour#8 92/14 R7 should fixed — The retry has no key
+# acme/bakery#3 71/6 - nit new, held_back — A label is printed again without its key
+# 2 found in 104 reviews
+
+review-desk finding search retry --repo acme/bakery
+review-desk finding search --rule R7
+```
+
+A result is the pull request, the finding as `rules propose --finding` takes it, its rule or `-`, its
+severity, what became of it and its title, or the start of its claim if it has none. **All the words
+have to be in the title or the claim.** Case does not matter, and a part of a word counts. The same
+mistake is often put in other words, so an empty answer says how many reviews were searched and to
+try others. Without words it needs `--rule`, and an empty search is refused.
+
+`--rule` takes a name that `rules list` shows: `R7` for the rulebook's, `12` for one in this record. The
+rulebook is not asked, so a rule that is no longer in force can be looked for, and one that no finding
+names is an empty answer.
+
+A finding that was carried into later rounds comes once, as it stands in the newest. Dismissed reviews
+and findings that were held back or suppressed are searched too. **Two results are a repeated mistake
+only on two pull requests, and whether they are the same mistake is the reviewer's to judge.** The
+search writes nothing and marks nothing as read.
+
 ### Reading the outcomes back
 
 Once a review has been posted, `finding link` records which GitHub review comment each
@@ -1499,13 +1529,14 @@ running it twice records nothing twice, is [below](#harvesting).
 
 ### The same, as MCP tools
 
-`review-desk mcp` answers an agent's MCP client on standard input and output. Nine tools do what
+`review-desk mcp` answers an agent's MCP client on standard input and output. Ten tools do what
 a review's session does with the commands above, through the same functions, and take lists where
 the commands take one thing at a time:
 
 | Tool | Does what |
 | -- | -- |
 | `review_find` | `work list`, `review find` |
+| `review_search` | `finding search` |
 | `review_open` | `review open`; findings to carry come in a line each |
 | `review_read` | a summary, or the parts it is asked for |
 | `review_brief` | `brief put`, `provenance sources`, `criteria`, `changes` and `lint` |

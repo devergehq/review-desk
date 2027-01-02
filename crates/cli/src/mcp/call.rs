@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use super::{check, tools};
 use crate::commands::{finding, layer, message, post, review, rules, work};
 use crate::error::{CliError, Result};
+use crate::report::clipped;
 
 /// The most characters in one answer. Claude Code puts one above 50,000 in a file.
 const MOST: usize = 48_000;
@@ -49,6 +50,13 @@ fn done(name: &str, given: &Value) -> Result<String> {
     let store = Store::open_default()?;
     let answer = match name {
         "review_find" => find(&store, given)?,
+        "review_search" => finding::search(
+            &store,
+            text(given, "words"),
+            text(given, "repo"),
+            given["rule"].as_str(),
+        )?
+        .into_document(),
         "review_open" => open(&store, given)?,
         "review_read" => read(&store, given)?,
         "review_brief" => brief(&store, given)?,
@@ -253,7 +261,7 @@ fn short(store: &Store, finding: &Finding) -> Result<Value> {
     Ok(json!({
         "finding": finding.seq,
         "severity": finding.severity,
-        "title": clipped(finding.title.as_deref().unwrap_or(&finding.claim)),
+        "title": finding::title_of(finding),
         "disposition": finding.disposition,
         "became": finding.round_status,
         "user_decided": store.developer_decided(finding.review_id, finding.seq)?,
@@ -265,13 +273,6 @@ fn shortened(store: &Store, findings: &[Finding]) -> Result<Vec<Value>> {
         .iter()
         .map(|finding| short(store, finding))
         .collect()
-}
-
-fn clipped(words: &str) -> String {
-    if words.chars().count() <= 200 {
-        return words.to_string();
-    }
-    words.chars().take(199).chain(['…']).collect()
 }
 
 fn summary(store: &Store, review: &Review) -> Result<Value> {

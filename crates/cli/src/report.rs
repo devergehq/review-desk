@@ -85,3 +85,11 @@ impl Report {
         }
     }
 }
+
+/// A text for a list: its first 200 characters, with a mark where it was cut.
+pub(crate) fn clipped(words: &str) -> String {
+    if words.chars().count() <= 200 {
+        return words.to_string();
+    }
+    words.chars().take(199).chain(['…']).collect()
+}

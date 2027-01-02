@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use clap::{Args, Subcommand};
 use review_desk_server::Rulebook;
-use review_desk_store::{Rule, Store, StoreError};
+use review_desk_store::{NamedRule, Rule, Store, StoreError};
 use serde_json::{json, Value};
 
 use crate::error::{CliError, Result};
@@ -91,51 +91,56 @@ fn in_force(store: &Store, repo: &str) -> Result<InForce> {
     })
 }
 
-/// A rule a finding names.
-pub(crate) enum Named {
-    /// One kept in this record, by its number.
-    Here(i64),
-    /// One in the rulebook, by its key.
-    InTheRulebook(String),
+/// Which rule a name means, whether or not there is one.
+///
+/// `12` is how `rules list` shows a rule kept here, and `R-12` is how the page does. Anything
+/// else is a key of the rulebook.
+pub(crate) fn named(name: &str) -> NamedRule {
+    let name = name.trim();
+    match name.strip_prefix("R-").unwrap_or(name).parse() {
+        Ok(id) => NamedRule::Here(id),
+        Err(_) => NamedRule::InTheRulebook(name.to_string()),
+    }
 }
 
 /// The rule that `rules list` shows by this name, if it is in force for this repository.
-pub(crate) fn in_force_by_name(store: &Store, repo: &str, named: &str) -> Result<Named> {
-    let named = named.trim();
+pub(crate) fn in_force_by_name(store: &Store, repo: &str, name: &str) -> Result<NamedRule> {
     let InForce {
         repo,
         kept_here,
         rulebook,
     } = in_force(store, repo)?;
-    let refused = |why: String| Err(CliError::bad_input(format!("rule {named:?}"), why));
+    let refused = |why: String| Err(CliError::bad_input(format!("rule {:?}", name.trim()), why));
 
-    // `12` is how `rules list` shows a rule kept here, and `R-12` is how the page does.
-    if let Ok(id) = named.strip_prefix("R-").unwrap_or(named).parse::<i64>() {
-        return if kept_here.iter().any(|rule| rule.id == id) {
-            Ok(Named::Here(id))
-        } else {
-            refused(match store.find_rule(id)? {
-                Some(rule) => format!(
-                    "it is {} for {}, so it is not in force for {repo}",
-                    rule.stage,
-                    rule.scope.repo().unwrap_or("everywhere")
-                ),
-                None => "there is no rule with this number in this record".to_string(),
-            })
-        };
-    }
+    let named = match named(name) {
+        NamedRule::InTheRulebook(key) => key,
+        NamedRule::Here(id) => {
+            return if kept_here.iter().any(|rule| rule.id == id) {
+                Ok(NamedRule::Here(id))
+            } else {
+                refused(match store.find_rule(id)? {
+                    Some(rule) => format!(
+                        "it is {} for {}, so it is not in force for {repo}",
+                        rule.stage,
+                        rule.scope.repo().unwrap_or("everywhere")
+                    ),
+                    None => "there is no rule with this number in this record".to_string(),
+                })
+            };
+        }
+    };
 
     let Some(rulebook) = rulebook else {
         return refused("there is no rulebook here to look it up in".to_string());
     };
     let rows = |name: &str| rulebook[name].as_array().cloned().unwrap_or_default();
-    if rows("rules").iter().any(|rule| rule["key"] == named) {
-        return Ok(Named::InTheRulebook(named.to_string()));
+    if rows("rules").iter().any(|rule| rule["key"] == *named) {
+        return Ok(NamedRule::InTheRulebook(named));
     }
-    if rows("unsigned").iter().any(|key| key == named) {
+    if rows("unsigned").iter().any(|key| *key == *named) {
         return refused("the developer did not sign its last decision, so it is ignored".into());
     }
-    match Rulebook::installed().run(&["show", "--", named]) {
+    match Rulebook::installed().run(&["show", "--", &named]) {
         Ok(Some(answer)) => refused(format!(
             "it is {} in the rulebook, and not in force for reviewing {repo}",
             answer["rule"]["state"].as_str().unwrap_or("there")
@@ -256,7 +261,7 @@ fn propose(args: &ProposeArgs) -> Result<Report> {
         let finding = store.get_finding(review_id, seq)?;
         let review = store.get_review(review_id)?;
         let place = format!("{}#{}", review.repo, review.pr);
-        let claim = finding.title.as_deref().unwrap_or(&finding.claim);
+        let claim = finding.name();
         evidence.push(format!(
             "--evidence={place} | {} (Review Desk finding {named})",
             claim.split_whitespace().collect::<Vec<_>>().join(" ")

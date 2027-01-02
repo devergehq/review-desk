@@ -1,4 +1,5 @@
-//! `finding add`, `finding edit`, `finding carry`, `finding became`, `finding set` and `finding link`.
+//! `finding add`, `finding edit`, `finding carry`, `finding became`, `finding set`, `finding link`
+//! and `finding search`.
 //!
 //! **None of these signs anything off.** Only the developer does that, in the dashboard.
 //! `carry` and `became` record what became of a finding and who said so, which is a
@@ -8,15 +9,14 @@ use std::path::PathBuf;
 
 use clap::Subcommand;
 use review_desk_store::{
-    DecidedBy, Disposition, Finding, FindingCarry, HunkLineMarker, NewFinding, RoundStatus,
-    Severity, Store, Verification,
+    DecidedBy, Disposition, Finding, FindingCarry, FindingSearch, FoundFinding, HunkLineMarker,
+    NamedRule, NewFinding, RoundStatus, Severity, Store, Verification,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 
-use crate::commands::rules::Named;
 use crate::error::{CliError, Result};
 use crate::input::read_json;
-use crate::report::Report;
+use crate::report::{clipped, Report};
 
 #[derive(Debug, Subcommand)]
 pub enum FindingCommand {
@@ -228,6 +228,28 @@ pub enum FindingCommand {
         #[arg(long, value_name = "TEXT")]
         reason: Option<String>,
     },
+
+    /// Search the findings of all reviews, to see whether a mistake has been made before.
+    ///
+    /// Prints the findings that have **all** the words in their title or claim, newest review
+    /// first. Case does not matter and a part of a word counts, so `retr` finds "retry" and
+    /// "retries". The same mistake is often put in other words: search again with others.
+    ///
+    /// A finding carried over several rounds is printed once, as it stands in the newest. Two
+    /// results are a repeated mistake only if they are on two pull requests, and whether they
+    /// are the same one is yours to judge. This reads only: nothing is marked as read.
+    Search {
+        /// The words, in one pair of quotes: `"retry key"`. They may be left out with `--rule`.
+        #[arg(value_name = "WORDS", required_unless_present = "rule")]
+        words: Option<String>,
+        /// Only this repository.
+        #[arg(long, value_name = "OWNER/REPO")]
+        repo: Option<String>,
+        /// Only findings that name this rule, as `rules list` shows it: `R7`, or `12` for a
+        /// rule kept in this record. It need not be in force any more.
+        #[arg(long, value_name = "RULE")]
+        rule: Option<String>,
+    },
 }
 
 pub fn run(command: &FindingCommand) -> Result<Report> {
@@ -372,7 +394,120 @@ pub fn run(command: &FindingCommand) -> Result<Report> {
 
             Ok(Report::new(json!({ "finding": changed }), plain))
         }
+
+        FindingCommand::Search { words, repo, rule } => search(
+            &Store::open_default()?,
+            words.clone(),
+            repo.clone(),
+            rule.as_deref(),
+        ),
     }
+}
+
+/// `finding search`, on a store that is open.
+pub(crate) fn search(
+    store: &Store,
+    words: Option<String>,
+    repo: Option<String>,
+    rule: Option<&str>,
+) -> Result<Report> {
+    let by_words = words.is_some();
+    let found = store.search_findings(&FindingSearch {
+        words,
+        repo: repo.clone(),
+        rule: rule.map(super::rules::named),
+    })?;
+    let searched = match found.reviews_searched {
+        1 => "1 review".to_string(),
+        many => format!("{many} reviews"),
+    };
+    let place = repo
+        .map(|repo| format!(" of {}", review_desk_store::normalised_repo(&repo)))
+        .unwrap_or_default();
+
+    let mut documents = Vec::new();
+    let mut lines = Vec::new();
+    for one in &found.findings {
+        let decided = store.developer_decided(one.finding.review_id, one.finding.seq)?;
+        lines.push(found_line(one, decided.as_deref()));
+        documents.push(found_document(one, decided));
+    }
+    let mut document = json!({
+        "reviews_searched": found.reviews_searched,
+        "findings": documents,
+    });
+    if found.findings.is_empty() {
+        let mut note = format!("No finding fits, in {searched}{place}.");
+        if by_words {
+            note.push_str(
+                " All the words have to be in one finding's title or claim, so try fewer or \
+                 others before you say that it is new.",
+            );
+        }
+        document["note"] = json!(note);
+        lines.push(note);
+    } else {
+        lines.push(format!(
+            "{} found in {searched}{place}",
+            found.findings.len()
+        ));
+    }
+    Ok(Report::new(document, lines.join("\n")))
+}
+
+/// The finding's name, short enough for a list.
+pub(crate) fn title_of(finding: &Finding) -> String {
+    clipped(finding.name())
+}
+
+/// The rule as `rules list` shows it.
+fn rule_of(finding: &Finding) -> Option<String> {
+    let here = || finding.rule_id.map(|id| id.to_string());
+    finding.rule_key.clone().or_else(here)
+}
+
+fn found_document(found: &FoundFinding, decided: Option<String>) -> Value {
+    let finding = &found.finding;
+    json!({
+        "repo": found.repo,
+        "pr": found.pr,
+        "review": finding.review_id,
+        "round": found.round,
+        "finding": finding.seq,
+        "rule": rule_of(finding),
+        "severity": finding.severity,
+        "title": title_of(finding),
+        "disposition": finding.disposition,
+        "became": finding.round_status,
+        "user_decided": decided,
+    })
+}
+
+/// `acme/portal#12 71/6 R7 should fixed, held_back, developer: cut — A retry has no key`
+///
+/// `71/6` is how `rules propose --finding` takes it.
+fn found_line(found: &FoundFinding, decided: Option<&str>) -> String {
+    let finding = &found.finding;
+    let mut became = finding.round_status.to_string();
+    if finding.disposition != Disposition::InDraft {
+        became.push_str(&format!(", {}", finding.disposition));
+    }
+    if let Some(decided) = decided {
+        became.push_str(&format!(", developer: {decided}"));
+    }
+    format!(
+        "{}#{} {}/{} {} {} {became} — {}",
+        found.repo,
+        found.pr,
+        finding.review_id,
+        finding.seq,
+        rule_of(finding).as_deref().unwrap_or("-"),
+        finding.severity,
+        title_of(finding)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
 }
 
 /// Add a finding once, resting on the rule it names. `false` when it was there already.
@@ -394,8 +529,8 @@ pub(crate) fn with_its_rule(store: &Store, review: i64, mut new: NewFinding) -> 
         }
         let repo = store.get_review(review)?.repo;
         match super::rules::in_force_by_name(store, &repo, &named)? {
-            Named::Here(id) => new.rule_id = Some(id),
-            Named::InTheRulebook(key) => new.rule = Some(key),
+            NamedRule::Here(id) => new.rule_id = Some(id),
+            NamedRule::InTheRulebook(key) => new.rule = Some(key),
         }
     }
     Ok(new)

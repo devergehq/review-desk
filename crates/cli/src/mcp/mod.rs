@@ -28,7 +28,7 @@ tool does that, so when something waits for them, say so and wait.
 Start with review_find for what waits for an agent, or review_open for a pull request. \
 review_read gives a summary, and more when you name parts. Read `messages` between steps: the \
 user may have asked something. Then answer with review_message. Before a blind look at the \
-problem, read only the part `problem`.
+problem, read only the part `problem`. review_search looks through the findings of all reviews.
 
 A list is recorded whole or not at all, and the same call sent again records nothing twice. Once \
 the user has approved the draft on the page, post it with review_post. A review of their own pull \

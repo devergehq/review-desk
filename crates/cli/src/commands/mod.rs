@@ -80,7 +80,7 @@ enum Command {
         #[command(subcommand)]
         command: evidence::EvidenceCommand,
     },
-    /// Add findings and change what is to become of them.
+    /// Add findings, change what is to become of them, and search those of all reviews.
     Finding {
         #[command(subcommand)]
         command: finding::FindingCommand,
@@ -117,10 +117,11 @@ enum Command {
         #[command(subcommand)]
         command: message::MessageCommand,
     },
-    /// Answer an agent's MCP client on standard input and output, with eight tools.
+    /// Answer an agent's MCP client on standard input and output, with ten tools.
     ///
     /// They do what a review's session does with these commands. None of them confirms,
-    /// approves, decides or posts.
+    /// approves or decides, and one posts only what the developer approved or a review of
+    /// their own pull request.
     Mcp,
     /// Ask what is waiting for an agent.
     Work {
