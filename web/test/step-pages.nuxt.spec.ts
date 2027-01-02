@@ -2447,11 +2447,13 @@ describe('nothing on these pages is handed to the browser as markup', () => {
     expect(flow.text).not.toContain('<MermaidFigure')
     /*
      * Nothing loads mermaid but the component that is mermaid. It is a dynamic `import()`
-     * rather than a static one, deliberately — mermaid is not in the app shell's graph.
+     * rather than a static one, deliberately — mermaid is not in the app shell's graph. It is
+     * also where a diagram that is too long is refused, so every file of the app is read.
      */
-    const loads = sources
-      .filter(file => /import\(['"]mermaid['"]\)/.test(file.text))
-      .map(file => file.name)
+    const loads = readdirSync(resolve('app'), { recursive: true, encoding: 'utf8' })
+      .filter(name => /\.(ts|vue)$/.test(name))
+      .filter(name => /(from|import|import\()\s*['"]mermaid['"]/.test(
+        readFileSync(resolve('app', name), 'utf8')))
     expect(loads).toEqual(['components/MermaidFigure.vue'])
   })
 
