@@ -256,6 +256,7 @@ function headline(brief: Brief): string {
           -->
           <MermaidFigure
             v-if="data.brief.diagram"
+            :key="data.brief.diagram"
             :source="data.brief.diagram"
             label="How the problem happens today, as the session drew it"
           />

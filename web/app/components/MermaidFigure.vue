@@ -7,13 +7,14 @@
  * mermaid is loaded on mount and never during the build: the app is generated static and
  * the diagram source is a record, not a template.
  *
- * ## Three things a source can be
+ * ## Four things a source can be
  *
  * | The source | What is shown |
  * |---|---|
  * | A diagram mermaid draws | the drawing |
  * | A diagram mermaid knows and cannot draw | the source, and a note that it could not be drawn |
  * | Not a diagram at all | the source, as a sketch, and a line saying it is shown as written |
+ * | Too long to draw | a note with the two numbers, and the source under it. mermaid never gets it |
  *
  * The third is the common one and it is **not** a failure. A review session writes the
  * record, and a session that drew a flow by hand in text wrote content — showing it as
@@ -109,6 +110,8 @@ const svg = ref('')
 const failed = ref(false)
 /** mermaid does not recognise this as a diagram: it is text, and it is shown as written. */
 const sketch = ref(false)
+/** Too long to draw, so mermaid is never called with it. See `utils/diagramLimit.ts`. */
+const tooLong = ref(false)
 
 /**
  * The id mermaid is asked to use, and so the id of everything it may leave behind.
@@ -133,6 +136,12 @@ function sweep(): void {
 }
 
 onMounted(async () => {
+  /* First, so that mermaid is not even loaded for it. */
+  if (isTooLongToDraw(props.source)) {
+    tooLong.value = true
+    return
+  }
+
   try {
     const mermaid = (await import('mermaid')).default
     mermaid.initialize({
@@ -479,13 +488,20 @@ onBeforeUnmount(() => {
       v-html="svg"
     />
     <!-- eslint-enable vue/no-v-html -->
+    <!-- Above the source, unlike the other notes: under a text this long nobody would find it. -->
+    <figcaption
+      v-if="tooLong"
+      class="rd-meta too-long"
+    >
+      {{ tooLongNote(source) }}
+    </figcaption>
     <!--
       Interpolated, never `v-html`. The source is text a review session wrote and this is
       the branch that shows it verbatim, so it is the one place where treating it as markup
       would turn a record into a script.
     -->
     <pre
-      v-else
+      v-if="!svg"
       :class="sketch ? 'written' : 'fallback'"
     ><code>{{ source }}</code></pre>
     <figcaption
@@ -655,6 +671,10 @@ onBeforeUnmount(() => {
  */
 .hint {
   margin-top: 2px;
+}
+
+.too-long {
+  margin-bottom: 8px;
 }
 
 .canvas:hover + .hint,
