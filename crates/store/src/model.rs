@@ -1511,6 +1511,11 @@ pub struct Finding {
 }
 
 impl Finding {
+    /// What the finding is called: its title, or its claim while nobody has written one.
+    pub fn name(&self) -> &str {
+        self.title.as_deref().unwrap_or(&self.claim)
+    }
+
     /// Whether this finding is posted as an open finding in this round's draft.
     ///
     /// **Two facts, and both have to hold**: the disposition says the draft is where it

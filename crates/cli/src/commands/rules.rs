@@ -261,7 +261,7 @@ fn propose(args: &ProposeArgs) -> Result<Report> {
         let finding = store.get_finding(review_id, seq)?;
         let review = store.get_review(review_id)?;
         let place = format!("{}#{}", review.repo, review.pr);
-        let claim = finding.title.as_deref().unwrap_or(&finding.claim);
+        let claim = finding.name();
         evidence.push(format!(
             "--evidence={place} | {} (Review Desk finding {named})",
             claim.split_whitespace().collect::<Vec<_>>().join(" ")

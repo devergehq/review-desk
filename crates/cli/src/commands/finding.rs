@@ -455,9 +455,9 @@ pub(crate) fn search(
     Ok(Report::new(document, lines.join("\n")))
 }
 
-/// The title, or the start of the claim while nobody has written one.
+/// The finding's name, short enough for a list.
 pub(crate) fn title_of(finding: &Finding) -> String {
-    clipped(finding.title.as_deref().unwrap_or(&finding.claim))
+    clipped(finding.name())
 }
 
 /// The rule as `rules list` shows it.

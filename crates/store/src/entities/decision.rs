@@ -563,10 +563,7 @@ fn words_for(decision: &Decision, finding: &Finding) -> Result<composition::Bloc
     // the review's voice, and on the review board A8 was drawn from one ran to 56 words — a
     // heading nobody would post. Every finding written before migration 11 has no title,
     // which is what the fallback is for.
-    let agent_title = finding
-        .title
-        .clone()
-        .unwrap_or_else(|| finding.claim.clone());
+    let agent_title = finding.name().to_string();
     let agent_text = finding
         .why_it_matters
         .clone()
