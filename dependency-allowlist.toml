@@ -65,7 +65,7 @@ look_again = 2027-10-08
 # The two entries that followed (glob GHSA-3g3m-2fjr-6pw4, minimatch GHSA-g3hv-75wg-m249)
 # were deleted on 18 December 2026. New advisories against the same glob 13 and minimatch 10
 # made them the blocker on PR #124, and Patrick asked for overrides rather than more entries:
-# `web/pnpm-workspace.yaml` now floors glob at 14.0.6 and minimatch at 11.0.10, each scoped
-# to the one parent holding it back, and the full suites passed on that tree. That reverses
+# `web/pnpm-workspace.yaml` has a floor for each, with its version and reason, scoped to the
+# one parent holding it back, and the full suites passed on that tree. That reverses
 # the 22 November "no pnpm.overrides" note, which is why it is said here. No advisory is
 # currently allowlisted.
