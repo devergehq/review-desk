@@ -2785,6 +2785,45 @@ pub struct WorkFilter {
     pub repo: Option<String>,
 }
 
+/// A rule that a finding names, which is kept in one of two places.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NamedRule {
+    /// One kept in this record, by its number.
+    Here(i64),
+    /// One in the rulebook, by its key.
+    InTheRulebook(String),
+}
+
+/// What to look for among the findings of all reviews.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FindingSearch {
+    /// Words that all have to be in the title or the claim. A part of a word counts.
+    pub words: Option<String>,
+    /// Only reviews of this repository.
+    pub repo: Option<String>,
+    /// Only findings that name this rule.
+    pub rule: Option<NamedRule>,
+}
+
+/// A finding with the pull request it is on, which the finding itself does not say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundFinding {
+    pub repo: String,
+    pub pr: i64,
+    pub round: i64,
+    /// Without its hunk, fix references and evidence ids, which a list does not show.
+    pub finding: Finding,
+}
+
+/// What a search found, and how much it looked through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundFindings {
+    pub findings: Vec<FoundFinding>,
+    /// Every review in the searched repositories, also those without a finding. It is what makes
+    /// an empty answer readable: nothing in 300 reviews, or no review to look in.
+    pub reviews_searched: i64,
+}
+
 /// How many rules one repository may hold in force before the set stops being one
 /// anybody can remember.
 pub const ACTIVE_RULES_CAP: i64 = 20;

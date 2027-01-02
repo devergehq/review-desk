@@ -11,6 +11,7 @@ pub(crate) mod draft;
 pub(crate) mod evidence_run;
 mod finding;
 mod finding_evidence;
+mod finding_search;
 mod fresh_session;
 mod harvest;
 pub(crate) mod house_style;
@@ -56,6 +57,21 @@ use crate::normalise;
 /// Checking one form and storing another is the same bug wearing a hat, which is why the
 /// canonical spelling is what comes back rather than the caller's.
 pub(crate) fn pull_request_on_the_record(repo: &str, pr: i64) -> Result<String> {
+    let normalised = repo_on_the_record(repo)?;
+
+    if pr < 1 {
+        return Err(StoreError::InvalidValue {
+            field: "pr",
+            value: pr.to_string(),
+            expected: "a pull request number of 1 or more".to_string(),
+        });
+    }
+
+    Ok(normalised)
+}
+
+/// The repository alone, for a question that is about no one pull request.
+pub(crate) fn repo_on_the_record(repo: &str) -> Result<String> {
     let normalised = normalise::repo(repo);
     // **The characters and the segments, through the one copy of that rule.** This checked
     // only that both halves were non-empty, so `acme/portal#x` was stored — and a header
@@ -76,14 +92,6 @@ pub(crate) fn pull_request_on_the_record(repo: &str, pr: i64) -> Result<String> 
                 "hyphen, and neither half `.` nor `..`",
             )
             .to_string(),
-        });
-    }
-
-    if pr < 1 {
-        return Err(StoreError::InvalidValue {
-            field: "pr",
-            value: pr.to_string(),
-            expected: "a pull request number of 1 or more".to_string(),
         });
     }
 

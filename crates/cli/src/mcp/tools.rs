@@ -1,4 +1,4 @@
-//! The nine tools as a session sees them.
+//! The ten tools as a session sees them.
 //!
 //! Millryte passes on only the tools, arguments and values that are on its own list, and
 //! compares that list with this one before a release. It reads `type`, `description`,
@@ -83,6 +83,25 @@ pub(super) fn all() -> Vec<Value> {
             object([
                 ("repo", said("owner/repo")),
                 ("pr", counted("Pull request. Needs `repo`")),
+                ("from", from()),
+            ]),
+        ),
+        (
+            "review_search",
+            "Search the findings of all reviews, to see whether a mistake has been made before. \
+             Newest first, a finding of several rounds once. Two are a repeated mistake only on \
+             two pull requests, and if they are the same is for you to judge: read one in full \
+             with review_read and `finding`. Changes nothing and marks nothing as read.",
+            object([
+                (
+                    "words",
+                    said(
+                        "All of them have to be in the title or the claim. Part of a word \
+                         counts. Needed without `rule`",
+                    ),
+                ),
+                ("repo", said("owner/repo. Left out, all of them")),
+                ("rule", said("Only findings that name this rule: `R7`")),
                 ("from", from()),
             ]),
         ),

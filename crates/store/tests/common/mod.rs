@@ -77,3 +77,41 @@ pub fn shown(store: &review_desk_store::Store, review_id: i64) -> review_desk_st
 pub fn brief_shown(store: &review_desk_store::Store, review_id: i64) -> String {
     store.brief_sha256(review_id).unwrap_or_default()
 }
+
+/// Every row of every table, as text, for comparing a database with itself.
+pub fn dump(path: &std::path::Path) -> String {
+    let conn = rusqlite::Connection::open(path).expect("a read connection");
+    let mut tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .expect("the table list")
+        .query_map([], |row| row.get(0))
+        .expect("the table names")
+        .collect::<rusqlite::Result<Vec<String>>>()
+        .expect("the table names");
+    tables.retain(|name| !name.starts_with("sqlite_"));
+    assert!(
+        tables.len() > 5,
+        "a dump of nothing proves nothing: {tables:?}"
+    );
+
+    let mut out = String::new();
+    for table in tables {
+        let mut statement = conn
+            .prepare(&format!("SELECT * FROM \"{table}\""))
+            .expect("select the table");
+        let columns = statement.column_count();
+        let rows = statement
+            .query_map([], |row| {
+                let mut line = String::new();
+                for index in 0..columns {
+                    line.push_str(&format!("{:?}|", row.get_ref(index)?));
+                }
+                Ok(line)
+            })
+            .expect("the rows")
+            .collect::<rusqlite::Result<Vec<String>>>()
+            .expect("the rows");
+        out.push_str(&format!("{table}: {}\n", rows.join(" / ")));
+    }
+    out
+}
